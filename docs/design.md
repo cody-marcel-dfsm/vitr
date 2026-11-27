@@ -1,6 +1,6 @@
 # Vitr design
 
-Status: draft for review.
+Status: implemented in 0.1.0.dev0, except delta-review cohorts and a built-in vector index retriever.
 
 ## Purpose
 
@@ -76,6 +76,7 @@ Every model step returns a status and, when complete, a verdict.
 | `COMPLETE` | `REJECTED` | The assessment finished with blocking findings. | 1 |
 | `INCOMPLETE` | none | The assessment did not finish. | 2 |
 | `ERROR` | none | The reviewer process failed. | 3 |
+| `POLICY` | none | The project's policy does not allow the step in this context. | 4 |
 
 `INCOMPLETE` and `ERROR` never approve and never invent a defect.
 
@@ -128,13 +129,14 @@ Every proposal and review records these classifications, so that deployment work
 - Every acceptance criterion is covered by at least one test. The project's layer rules apply, for example features need functional and integration tests.
 - The seal is `sha256("vitr-spec/1\0" + canonical JSON of every other field)`. It detects accidental edits. Authenticity comes from Git history.
 - A specification never contains secrets, personal data or verbatim private corpus text. Vitr scans for these before sealing.
-- A change in direction produces a new specification through `vitr propose --revise`, which records the specification it replaces.
+- A change in direction produces a new specification through `vitr propose --revise`, which records the seal of the specification it replaces in `replaces`.
+- Specifications are written to the `[project] specs` directory (default `specs/`) unless `--out` names a path.
 
 ## Request identity
 
 Request identity lets Vitr tell when it is asked the same thing twice.
 
-**What identifies a request.** Request identity applies to `review`. `request_sha256` is the SHA-256 digest of the review request text and the candidate's code: the content of every code path in the commit under review, as the project's `[code]` patterns define them. Every review result and receipt carries it, along with the commit it was read from. Two commits that differ only in non-code files have the same code, so a receipt for one is valid for the other.
+**What identifies a request.** Request identity applies to `review`. The review request text is the specification's seal followed by the words of the request. `request_sha256` is the SHA-256 digest of the review request text and the candidate's code: the content of every code path in the commit under review, as the project's `[code]` patterns define them. Every review result and receipt carries it, along with the commit it was read from. Two commits that differ only in non-code files have the same code, so a receipt for one is valid for the other.
 
 **Knowledge is live.** The corpus, index, configuration and reviewer instructions change continuously. Each assessment reads them as they are when it runs, and they are excluded from request identity. Results cite the documents they relied on in `references`.
 
@@ -159,7 +161,7 @@ The corpus is the project's knowledge, organized for learning how the project be
 - **Topic references:** a map from terms to document sections. When a request or proposal mentions a topic, its sections join the review, and each referenced heading must exist.
 - **History:** resolved issues and review findings, so known failure modes stay visible.
 - **Patterns:** curated code examples of the project's accepted approaches.
-- **Index:** an optional vector index over the corpus and patterns. When present it is the first retrieval step.
+- **Index:** an optional vector index over the corpus and patterns. When present it is the first retrieval step. Retrievers are extensions (`vitr.retrievers`).
 
 ## Delta review
 
@@ -243,12 +245,13 @@ Vitr discovers extensions through Python entry points:
 | `vitr ask "<question>"` | Answers from the corpus with sources. |
 | `vitr propose <file>` | Reviews a proposal and writes a sealed specification on approval. |
 | `vitr verify <spec>` | Checks a specification's shape, seal, coverage and base. Deterministic. |
-| `vitr test <spec>` | Runs the specification's tests and records the result. Deterministic. |
+| `vitr test <spec>` | Runs the specification's tests on the committed code and records the result against its code digest. Deterministic. |
 | `vitr review` | Reviews the finished change and writes a receipt on approval. |
 | `vitr index` | Builds or refreshes the corpus index. |
 | `vitr status` | Shows the current series, open findings and coverage. |
 | `vitr skills install` | Installs the client skills into the project's agent skill directories. |
 | `vitr skills check` | Reports installed client skills older than the installed Vitr. |
+| `vitr skills bundle <claude\|codex> <dir>` | Builds a plugin holding the client skills and the MCP server. |
 | `vitr mcp` | Serves `ask`, `propose`, `verify`, `test`, `review` and `status` as MCP tools. |
 
 ## Client skills

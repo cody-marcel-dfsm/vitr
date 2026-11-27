@@ -1,0 +1,154 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "status": {
+      "type": "string",
+      "enum": [
+        "COMPLETE",
+        "INCOMPLETE"
+      ]
+    },
+    "missing": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "risk": {
+            "type": "string",
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "summary": {
+            "type": "string"
+          },
+          "reproduction": {
+            "type": "string"
+          },
+          "required_behavior": {
+            "type": "string"
+          },
+          "affected_paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "acceptance_checks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "risk",
+          "summary",
+          "reproduction",
+          "required_behavior",
+          "affected_paths",
+          "acceptance_checks"
+        ]
+      }
+    },
+    "resolved": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "evidence"
+        ]
+      }
+    },
+    "classifications": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "api_version": {
+          "type": "string",
+          "enum": [
+            "none",
+            "change"
+          ]
+        },
+        "api_version_request": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "protected_effects": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "authentication": {
+          "type": "string",
+          "enum": [
+            "none",
+            "authentication"
+          ]
+        }
+      },
+      "required": [
+        "api_version",
+        "api_version_request",
+        "protected_effects",
+        "authentication"
+      ]
+    },
+    "references": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "repair_plan": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "summary": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "status",
+    "missing",
+    "findings",
+    "resolved",
+    "classifications",
+    "references",
+    "repair_plan",
+    "summary"
+  ]
+}

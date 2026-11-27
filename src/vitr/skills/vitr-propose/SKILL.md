@@ -1,0 +1,24 @@
+---
+name: vitr-propose
+description: Propose a change to the project's Vitr and receive a sealed specification to build to. Use before implementing any change in a project that has a vitr.toml.
+---
+
+# Propose a change
+
+Every change starts with a proposal. An approved proposal returns a sealed specification: the
+scope, acceptance criteria and tests you build to.
+
+1. Write the proposal as a short Markdown file:
+   - **Problem:** what is wrong or missing, with evidence.
+   - **Cause:** why it happens.
+   - **Recommended change:** what you will change and where.
+   Name the feedback or issue it addresses.
+2. Call the `propose` MCP tool with the proposal text, or run `vitr propose <file>`.
+3. Act on the result:
+   - `APPROVED` (exit 0): the specification is at `spec`. Commit it with the change.
+   - `REJECTED` (exit 1): every finding is listed. High-risk findings block. Change the proposal
+     to address them and propose again.
+   - `INCOMPLETE` (exit 2) or `ERROR` (exit 3): read `missing` or `message`, fix the cause, and
+     propose again. These never approve and never mean the proposal is wrong.
+4. If the direction changes while you build, propose again with `--revise <spec>` (the `revise`
+   argument). Never edit a sealed specification by hand; its seal will no longer match.

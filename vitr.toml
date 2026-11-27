@@ -1,0 +1,35 @@
+[project]
+name = "vitr"
+specs = "specs"
+
+[corpus]
+authorities = ["docs/CONSTITUTION.md", "docs/design.md"]
+decisions = "docs/decisions/"
+topics = "docs/vitr-topics.toml"
+
+[reviewer]
+instructions = "docs/vitr-reviewer.md"
+engines = ["claude", "codex"]
+
+[change_classes]
+docs = { tests = "changed" }
+bug_fix = { tests = "spec" }
+feature = { tests = "spec", layers = ["unit"] }
+
+[code]
+include = ["src/**", "tests/**", "pyproject.toml"]
+
+[tests]
+runner = "pytest"
+layers = { unit = "tests/" }
+
+[classifications]
+protected_effects = ["json-contract", "reviewer-isolation", "determinism-contract"]
+
+[policy.implementation]
+allow = ["deterministic", "model"]
+gate = ["deterministic", "model"]
+
+[policy.build]
+allow = ["deterministic"]
+gate = ["deterministic"]

@@ -1,0 +1,207 @@
+"""Loading and checking a project's `vitr.toml`."""
+
+from __future__ import annotations
+
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from .errors import ConfigError
+
+CONFIG_NAME = "vitr.toml"
+STATE_DIR = ".vitr"
+CLASSES = ("deterministic", "model")
+TEST_MODES = ("changed", "spec")
+
+
+@dataclass(frozen=True)
+class ChangeClass:
+    name: str
+    tests: str
+    stages: tuple[str, ...] = ()
+    layers: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Policy:
+    context: str
+    allow: tuple[str, ...]
+    gate: tuple[str, ...]
+    change_classes: tuple[str, ...] = ()
+    require: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Config:
+    root: Path
+    name: str
+    specs: str
+    authorities: tuple[str, ...]
+    decisions: str | None
+    history: str | None
+    patterns: str | None
+    topics: str | None
+    index: dict[str, Any] | None
+    instructions: str | None
+    engines: tuple[str, ...]
+    models: dict[str, str]
+    change_classes: dict[str, ChangeClass]
+    code_include: tuple[str, ...]
+    code_exclude: tuple[str, ...]
+    runner: str | None
+    layers: dict[str, str]
+    protected_effects: tuple[str, ...]
+    budgets: dict[str, int]
+    policies: dict[str, Policy] = field(default_factory=dict)
+
+    @property
+    def state(self) -> Path:
+        return self.root / STATE_DIR
+
+    def path(self, relative: str) -> Path:
+        return self.root / relative
+
+    def policy(self, context: str) -> Policy:
+        if context in self.policies:
+            return self.policies[context]
+        if context == "implementation":
+            return Policy(context, CLASSES, CLASSES)
+        raise ConfigError(f"vitr.toml has no [policy.{context}] section")
+
+    def budget(self, step: str) -> int:
+        return self.budgets[f"{step}_seconds"]
+
+
+DEFAULT_BUDGETS = {"ask_seconds": 120, "propose_seconds": 180, "review_seconds": 180}
+
+
+def find_root(start: Path) -> Path:
+    """Return the nearest directory at or above `start` that holds `vitr.toml`."""
+    start = start.resolve()
+    for directory in (start, *start.parents):
+        if (directory / CONFIG_NAME).is_file():
+            return directory
+    raise ConfigError(f"No {CONFIG_NAME} found at or above {start}; run `vitr init`")
+
+
+def load(root: Path) -> Config:
+    path = root / CONFIG_NAME
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise ConfigError(f"{path} does not exist; run `vitr init`") from None
+    except tomllib.TOMLDecodeError as error:
+        raise ConfigError(f"{path}: {error}") from None
+    return parse(root, data)
+
+
+def parse(root: Path, data: dict[str, Any]) -> Config:
+    project = _table(data, "project")
+    corpus = _table(data, "corpus")
+    reviewer = _table(data, "reviewer")
+    code = _table(data, "code")
+    tests = _table(data, "tests")
+    classifications = _table(data, "classifications")
+
+    name = project.get("name")
+    if not isinstance(name, str) or not name:
+        raise ConfigError("[project] name is required")
+
+    classes = {}
+    for class_name, value in _table(data, "change_classes").items():
+        if not isinstance(value, dict):
+            raise ConfigError(f"[change_classes] {class_name} must be a table")
+        mode = value.get("tests", "spec")
+        if mode not in TEST_MODES:
+            raise ConfigError(f"[change_classes] {class_name}.tests must be one of {', '.join(TEST_MODES)}")
+        classes[class_name] = ChangeClass(
+            class_name, mode, _strings(value, "stages", class_name), _strings(value, "layers", class_name))
+    if not classes:
+        raise ConfigError("[change_classes] must list at least one change class")
+
+    include = _strings(code, "include", "code")
+    if not include:
+        raise ConfigError("[code] include must list the project's code paths")
+
+    layers = tests.get("layers", {})
+    if not isinstance(layers, dict) or not all(isinstance(v, str) for v in layers.values()):
+        raise ConfigError("[tests] layers must map layer names to directories")
+    for change_class in classes.values():
+        unknown = [layer for layer in change_class.layers if layer not in layers]
+        if unknown:
+            raise ConfigError(f"[change_classes] {change_class.name} names unknown layers: {', '.join(unknown)}")
+
+    budgets = dict(DEFAULT_BUDGETS)
+    for key, value in _table(data, "budgets").items():
+        if key not in DEFAULT_BUDGETS or not isinstance(value, int) or value <= 0:
+            raise ConfigError(f"[budgets] {key} is not a known positive budget")
+        budgets[key] = value
+
+    policies = {}
+    for context, value in _table(data, "policy").items():
+        allow = _strings(value, "allow", f"policy.{context}")
+        gate = _strings(value, "gate", f"policy.{context}")
+        for listed in (*allow, *gate):
+            if listed not in CLASSES:
+                raise ConfigError(f"[policy.{context}] names unknown class {listed!r}")
+        if not set(gate) <= set(allow):
+            raise ConfigError(f"[policy.{context}] gate must be a subset of allow")
+        require = _strings(value, "require", f"policy.{context}")
+        if not set(require) <= set(CLASSES):
+            raise ConfigError(f"[policy.{context}] require names an unknown class")
+        policies[context] = Policy(
+            context, allow, gate, _strings(value, "change_classes", f"policy.{context}"), require)
+
+    engines = _strings(reviewer, "engines", "reviewer") or ("claude",)
+    models = reviewer.get("models", {})
+    if not isinstance(models, dict) or not all(isinstance(v, str) for v in models.values()):
+        raise ConfigError("[reviewer] models must map engine names to model ids")
+
+    index = corpus.get("index")
+    if index is not None and (not isinstance(index, dict) or not isinstance(index.get("kind"), str)):
+        raise ConfigError("[corpus] index must be a table with a kind")
+
+    return Config(
+        root=root,
+        name=name,
+        specs=_string(project, "specs") or "specs",
+        authorities=_strings(corpus, "authorities", "corpus"),
+        decisions=_string(corpus, "decisions"),
+        history=_string(corpus, "history"),
+        patterns=_string(corpus, "patterns"),
+        topics=_string(corpus, "topics"),
+        index=index,
+        instructions=_string(reviewer, "instructions"),
+        engines=engines,
+        models=dict(models),
+        change_classes=classes,
+        code_include=include,
+        code_exclude=_strings(code, "exclude", "code"),
+        runner=_string(tests, "runner"),
+        layers=dict(layers),
+        protected_effects=_strings(classifications, "protected_effects", "classifications"),
+        budgets=budgets,
+        policies=policies,
+    )
+
+
+def _table(data: dict[str, Any], key: str) -> dict[str, Any]:
+    value = data.get(key, {})
+    if not isinstance(value, dict):
+        raise ConfigError(f"[{key}] must be a table")
+    return value
+
+
+def _string(table: dict[str, Any], key: str) -> str | None:
+    value = table.get(key)
+    if value is not None and not isinstance(value, str):
+        raise ConfigError(f"{key} must be a string")
+    return value
+
+
+def _strings(table: dict[str, Any], key: str, where: str) -> tuple[str, ...]:
+    value = table.get(key, [])
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        raise ConfigError(f"[{where}] {key} must be a list of strings")
+    return tuple(value)

@@ -1,0 +1,13 @@
+## Step: review
+
+Review the finished change against its specification and the corpus. The candidate's files are
+in your working directory, exactly as of the commit under review. The diff from the
+specification's base is included.
+
+- Check every acceptance criterion against the code and its tests.
+- Trace real entry points, construction, consumers and failure paths the change touches.
+- For each open finding from earlier rounds, decide whether the candidate resolves it, and give
+  the evidence in `resolved`.
+- In a delta round, examine the changed paths, the code that depends on them, and every open
+  finding. Unchanged coverage carries forward.
+- Report new problems in `findings`. To update an open finding, reuse its id.

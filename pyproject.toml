@@ -4,16 +4,30 @@ build-backend = "hatchling.build"
 
 [project]
 name = "vitr"
-version = "0.0.1"
+dynamic = ["version"]
 description = "Model-driven architecture review against each project's own knowledge, producing sealed specifications."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.11"
 classifiers = [
-    "Development Status :: 1 - Planning",
+    "Development Status :: 2 - Pre-Alpha",
     "Intended Audience :: Developers",
     "Topic :: Software Development :: Quality Assurance",
 ]
 
+[project.urls]
+Homepage = "https://github.com/cody-marcel-dfsm/vitr"
+
 [project.scripts]
 vitr = "vitr:main"
+
+[project.entry-points."vitr.engines"]
+claude = "vitr.engines.claude:run"
+codex = "vitr.engines.codex:run"
+
+[project.entry-points."vitr.runners"]
+pytest = "vitr.runners:pytest"
+node = "vitr.runners:node"
+
+[tool.hatch.version]
+path = "src/vitr/__init__.py"
