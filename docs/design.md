@@ -146,7 +146,7 @@ Input binding identifies exactly what an assessment was given, so that Vitr can 
 
 Repeat events, together with first-pass outcomes and findings marked `missed`, are Vitr's quality record. `vitr status` and the run records report them, so projects can improve their reviewer instructions and corpus where Vitr fails.
 
-The same digest also detects requests that share an intent with different wording: proposals for the same change against the same base and scope are linked as related attempts.
+Reworded requests for the same change have different digests. Vitr links them as related attempts when they share a base commit and scope, and counts them in the same quality record.
 
 ## Corpus
 
