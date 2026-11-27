@@ -1,6 +1,6 @@
 # Vitr design
 
-Status: implemented in 0.1.0.dev0, except delta-review cohorts and a built-in vector index retriever.
+Status: implemented in 0.1.0.dev0, except a built-in vector index retriever.
 
 ## Purpose
 
@@ -167,7 +167,15 @@ The corpus is the project's knowledge, organized for learning how the project be
 
 A review series keeps, for every code path and validation, the content digest it was reviewed at. A later round re-examines code paths whose content changed, along with the paths that depend on them, and every open finding. Unchanged coverage and passing validations carry forward with their original evidence. The final approval always covers the whole current candidate.
 
-Large candidates are split into cohorts that review in parallel: cross-cutting and governance material, implementation and its consumers, and verification and recovery. One decision combines the cohort results.
+Large candidates are split into cohorts that review in parallel. `[review] cohort_paths` (default 40) is the number of changed code paths above which a review splits, and `[review] cohorts` maps cohort names to path patterns, in order. Without it, the cohorts are `governance` and `implementation` with no patterns, and `verification` with the project's `[tests] layers` directories. A project's own table replaces the defaults, and `implementation` always exists.
+
+- Each changed code path joins the first cohort whose patterns match it, otherwise `implementation`.
+- A review splits only when the changed paths exceed the threshold and two or more cohorts are non-empty. A round that needs a combined repair plan is always reviewed by one reviewer.
+- Each cohort's reviewer runs in parallel with the whole candidate available, its own run directory, its cohort's changed paths and diff, every open finding and any earlier attempts.
+- One decision combines the cohorts in cohort order. New findings are numbered in that order. An open finding that any cohort re-reports stays open under its id. References and classifications combine by union.
+- If any cohort does not complete, the review is `ERROR` when an engine failed and `INCOMPLETE` otherwise. It has no verdict, and the series is unchanged.
+- The result, run record and receipt list each cohort's name, engine and model. The top-level `model` is the one model used, or the distinct models in cohort order.
+- Cohorts never affect request identity.
 
 ## Project configuration
 
@@ -207,6 +215,10 @@ protected_effects = ["credential-trust", "permission-authority", "tenant-isolati
 
 [budgets]
 review_seconds = 180
+
+[review]
+cohort_paths = 40
+cohorts = { governance = ["docs/**", "src/policy/**"], implementation = ["src/**"], verification = ["tests/**"] }
 
 [policy.implementation]
 allow = ["deterministic", "model"]

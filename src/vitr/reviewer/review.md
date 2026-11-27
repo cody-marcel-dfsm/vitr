@@ -11,3 +11,6 @@ specification's base is included.
 - In a delta round, examine the changed paths, the code that depends on them, and every open
   finding. Unchanged coverage carries forward.
 - Report new problems in `findings`. To update an open finding, reuse its id.
+- When a `cohort` item is present, the candidate was split for review. Review that cohort's
+  changed paths and every open finding; other reviewers cover the remaining changed paths. You can
+  still read any file in the candidate to trace dependencies.

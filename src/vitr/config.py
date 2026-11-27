@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -13,6 +14,8 @@ CONFIG_NAME = "vitr.toml"
 STATE_DIR = ".vitr"
 CLASSES = ("deterministic", "model")
 TEST_MODES = ("changed", "spec")
+DEFAULT_COHORT_PATHS = 40
+COHORT_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
 @dataclass(frozen=True)
@@ -53,6 +56,8 @@ class Config:
     layers: dict[str, str]
     protected_effects: tuple[str, ...]
     budgets: dict[str, int]
+    cohort_paths: int = DEFAULT_COHORT_PATHS
+    cohorts: tuple[tuple[str, tuple[str, ...]], ...] = ()
     policies: dict[str, Policy] = field(default_factory=dict)
 
     @property
@@ -158,6 +163,8 @@ def parse(root: Path, data: dict[str, Any]) -> Config:
     if not isinstance(models, dict) or not all(isinstance(v, str) for v in models.values()):
         raise ConfigError("[reviewer] models must map engine names to model ids")
 
+    cohort_paths, cohorts = _review(_table(data, "review"), layers)
+
     index = corpus.get("index")
     if index is not None and (not isinstance(index, dict) or not isinstance(index.get("kind"), str)):
         raise ConfigError("[corpus] index must be a table with a kind")
@@ -182,8 +189,33 @@ def parse(root: Path, data: dict[str, Any]) -> Config:
         layers=dict(layers),
         protected_effects=_strings(classifications, "protected_effects", "classifications"),
         budgets=budgets,
+        cohort_paths=cohort_paths,
+        cohorts=cohorts,
         policies=policies,
     )
+
+
+def _review(review: dict[str, Any], layers: dict[str, str]):
+    """The review split threshold and the ordered cohorts a large review divides into."""
+    threshold = review.get("cohort_paths", DEFAULT_COHORT_PATHS)
+    if not isinstance(threshold, int) or isinstance(threshold, bool) or threshold <= 0:
+        raise ConfigError("[review] cohort_paths must be a positive integer")
+    table = review.get("cohorts")
+    if table is None:
+        verification = tuple(directory.rstrip("/") + "/**" for directory in layers.values())
+        return threshold, (("governance", ()), ("implementation", ()), ("verification", verification))
+    if not isinstance(table, dict):
+        raise ConfigError("[review] cohorts must map cohort names to path patterns")
+    cohorts = []
+    for name, patterns in table.items():
+        if not COHORT_NAME.match(name):
+            raise ConfigError(f"[review] cohorts name {name!r} must use only letters, digits, _ and -")
+        if not isinstance(patterns, list) or not all(isinstance(p, str) for p in patterns):
+            raise ConfigError(f"[review] cohorts.{name} must be a list of path patterns")
+        cohorts.append((name, tuple(patterns)))
+    if "implementation" not in table:
+        cohorts.append(("implementation", ()))
+    return threshold, tuple(cohorts)
 
 
 def _table(data: dict[str, Any], key: str) -> dict[str, Any]:

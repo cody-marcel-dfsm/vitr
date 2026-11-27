@@ -1,0 +1,309 @@
+{
+  "acceptance": [
+    {
+      "criterion": "`vitr.toml` accepts a `[review]` table: `cohort_paths` is a positive integer and `cohorts` maps cohort names (letters, digits, `_`, `-` only) to lists of path patterns. Any other shape, or a name that is not a plain name, raises ConfigError naming the key. The parsed values are on Config.",
+      "id": "A1"
+    },
+    {
+      "criterion": "Without `[review] cohorts`, the cohorts are `governance`, `implementation`, `verification`, in that order. `verification` patterns are derived from the project's `[tests] layers` directories; `governance` and `implementation` have no patterns. Vitr's code holds no literal project path pattern. A project-defined `cohorts` table replaces the defaults in its written order, and `implementation` always exists (added with no patterns when the project does not define it). `cohort_paths` has one documented default.",
+      "id": "A2"
+    },
+    {
+      "criterion": "Every changed code path (including deleted paths) is assigned to exactly one cohort: the first cohort in order whose patterns match it, otherwise `implementation`. Assignment is deterministic.",
+      "id": "A3"
+    },
+    {
+      "criterion": "When the number of changed code paths is at or below `cohort_paths`, or fewer than two cohorts are non-empty, `review` makes one engine call and its prompt, result, series and receipt are as they are today, with no `cohorts` key.",
+      "id": "A4"
+    },
+    {
+      "criterion": "When the changed code paths exceed `cohort_paths` and two or more cohorts are non-empty, `review` launches one reviewer request per non-empty cohort concurrently, using the one named engine. Each request has its own run directory under the run (`cohorts/<name>/`, holding its own prompt, answer and engine output), the whole exported candidate as its working directory, the same role, project instructions and review schema, and data items carrying: the cohort name, only that cohort's changed paths and their diff, every open finding, earlier attempts when present, and the review request. Cohort names and patterns appear only inside data fences.",
+      "id": "A5"
+    },
+    {
+      "criterion": "When every cohort is COMPLETE, one decision combines them in cohort order, whatever order the reviewers finished in: new findings receive series ids in cohort order; an open finding re-reported by any cohort keeps its id and stays open even if another cohort reported it resolved; a finding is resolved only when a cohort resolved it and no cohort re-reported it; references are the union without duplicates; classifications combine as `change` if any, the union of protected effects, and `authentication` if any; project checks run once on the combined answer. The verdict is REJECTED exactly when an open high-risk finding remains; one round is appended to the series; an approval writes one receipt.",
+      "id": "A6"
+    },
+    {
+      "criterion": "When any cohort does not complete, every other cohort still runs to its end, and the review result is ERROR if any cohort's engine failed, otherwise INCOMPLETE. It has no verdict and no receipt, the series is unchanged, and `missing` or `message` names the cohorts that did not complete.",
+      "id": "A7"
+    },
+    {
+      "criterion": "A split review's result and run record carry `cohorts`: for each cohort run, its name, changed paths, status, engine and model, in cohort order. An approval's receipt carries each cohort's name, engine and model. The top-level `model` is the single model when all cohorts agree, otherwise the distinct models in cohort order joined by `, `.",
+      "id": "A8"
+    },
+    {
+      "criterion": "`request_sha256` and `code_sha256` of a split review equal those of an unsplit review of the same specification, request text and code; changing `[review]` changes neither. A repeated split review records one repeat event for the run and gives the earlier attempts to every cohort.",
+      "id": "A9"
+    },
+    {
+      "criterion": "A round that requires a repair plan (two or more rejected rounds) is reviewed by one reviewer whatever the threshold, so one plan covers every open finding and how the repairs interact.",
+      "id": "A10"
+    }
+  ],
+  "base": "aad68340e8a0ca26d4a660e7b2ddc740b39f67cf",
+  "change_class": "feature",
+  "classifications": {
+    "api_version": "none",
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract"
+    ]
+  },
+  "data_types": [
+    "vitr.config.Config",
+    "vitr.toml [review]",
+    "review result (cohorts)",
+    "run record (cohorts)",
+    "vitr-receipt/1 (cohorts)"
+  ],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "T2 passes",
+        "No path literal for cohorts appears in src/vitr/"
+      ],
+      "affected_paths": [
+        "src/vitr/config.py"
+      ],
+      "id": "F001",
+      "origin": "initial",
+      "reproduction": "Read the proposal's \"defaulting to the design's three cohorts\" against docs/CONSTITUTION.md rule 1; src/vitr/config.py holds no project path today.",
+      "required_behavior": "Default cohort names come from the design; default patterns come only from what the project's vitr.toml already names (verification from `[tests] layers`), and governance has no paths until the project names them. Vitr's code contains no literal project path pattern.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "The proposal defaults the three cohorts to path patterns but does not say what those patterns are. Path patterns written into Vitr's code would be a guess at a project's layout, which the constitution (rule 1) and the reviewer instructions treat as project-specific knowledge in Vitr's code."
+    },
+    {
+      "acceptance_checks": [
+        "T6 passes"
+      ],
+      "affected_paths": [
+        "src/vitr/steps.py"
+      ],
+      "id": "F002",
+      "origin": "initial",
+      "reproduction": "In src/vitr/steps.py lines 326-343, apply answer A with `resolved: [F001]` and then answer B with a finding whose id is F001: F001 is resolved and a second finding is numbered.",
+      "required_behavior": "Cohort answers merge in cohort order regardless of finish order; a re-reported open finding keeps its id and stays open; a finding resolves only when no cohort re-reported it.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "The merge of cohort answers is underspecified. Every cohort receives every open finding but sees only its own paths, so one cohort can report a finding resolved while another re-reports it. Today's merge in `steps.review` applies resolutions first and then treats a re-reported id that is no longer open as a new finding, which would duplicate it under a new id. Merging in thread-completion order would also make ids vary between runs."
+    },
+    {
+      "acceptance_checks": [
+        "T7 passes"
+      ],
+      "affected_paths": [
+        "src/vitr/steps.py"
+      ],
+      "id": "F003",
+      "origin": "initial",
+      "reproduction": "Compare the proposal with docs/design.md Verdicts and Delta review (\"The final approval always covers the whole current candidate\") and with `steps.failure`, which maps a timeout to INCOMPLETE and other engine failures to ERROR.",
+      "required_behavior": "ERROR if any cohort's engine failed, otherwise INCOMPLETE; no verdict, no receipt, series unchanged; every cohort runs to its end and is recorded; the unfinished cohorts are named.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "The proposal says a review is COMPLETE only when every cohort completed, but not what happens otherwise: which status results when cohorts mix a timeout and an engine failure, whether completed cohorts' findings enter the series, and whether the remaining cohorts still run. A partial merge would leave a series round that did not cover the whole candidate."
+    },
+    {
+      "acceptance_checks": [
+        "T1 and T5 pass"
+      ],
+      "affected_paths": [
+        "src/vitr/steps.py",
+        "src/vitr/config.py",
+        "tests/helpers.py"
+      ],
+      "id": "F004",
+      "origin": "initial",
+      "reproduction": "Read src/vitr/steps.py lines 66-75 and src/vitr/engines/__init__.py lines 38-54; call them from two threads with the same `run_dir`.",
+      "required_behavior": "Each cohort has its own run directory under the run, named by a validated cohort name; all store and series writes happen after the threads join; the tests use an engine double that answers by cohort.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "`_assess` and `engines.launch` write `prompt.md`, `answer.json`, `engine.stdout` and `engine.stderr` into the one run directory. Parallel cohorts sharing it would overwrite each other's records, and the test double `ScriptedEngine` pops answers in call order, which threads make arbitrary."
+    },
+    {
+      "acceptance_checks": [
+        "T2, T3 and T4 pass"
+      ],
+      "affected_paths": [
+        "src/vitr/config.py",
+        "src/vitr/steps.py",
+        "docs/design.md"
+      ],
+      "id": "F005",
+      "origin": "initial",
+      "reproduction": "Read the proposal's recommended change for each case.",
+      "required_behavior": "First matching cohort in order wins; `implementation` always exists; `cohort_paths` has one documented default; fewer than two non-empty cohorts reviews unsplit.",
+      "risk": "low",
+      "state": "open",
+      "summary": "Cohort assignment is not fully defined: a path matching two cohorts, a project `cohorts` table with no `implementation` cohort, the default of `cohort_paths`, and a split that leaves only one non-empty cohort are all unstated."
+    },
+    {
+      "acceptance_checks": [
+        "T10 passes"
+      ],
+      "affected_paths": [
+        "src/vitr/steps.py"
+      ],
+      "id": "F006",
+      "origin": "initial",
+      "reproduction": "Read docs/design.md Findings, last paragraph, against one reviewer per cohort.",
+      "required_behavior": "A round that requires a repair plan is reviewed by one reviewer.",
+      "risk": "low",
+      "state": "open",
+      "summary": "The design requires one combined repair plan after two rejected rounds, covering every open finding and how the repairs interact. Separate cohort reviewers would each write a plan and none would see the whole."
+    },
+    {
+      "acceptance_checks": [
+        "T6 and T8 pass"
+      ],
+      "affected_paths": [
+        "src/vitr/steps.py",
+        "docs/design.md"
+      ],
+      "id": "F007",
+      "origin": "initial",
+      "reproduction": "Read the receipt built in src/vitr/steps.py lines 351-355 and docs/design.md Determinism contract, Provenance.",
+      "required_behavior": "The receipt lists each cohort's engine and model; the top-level `model` follows one stated rule; classifications and references combine by union. The added fields are additive to the JSON contract.",
+      "risk": "low",
+      "state": "open",
+      "summary": "The result and receipt carry one `model` string, but cohorts are separate reviewer processes that each report a model. The proposal records each cohort's model in the run only, leaving the receipt's provenance and the combination of classifications and references undefined."
+    },
+    {
+      "acceptance_checks": [
+        "docs/design.md describes `[review]` and the Status line is current"
+      ],
+      "affected_paths": [
+        "docs/design.md"
+      ],
+      "id": "F008",
+      "origin": "initial",
+      "reproduction": "Read the Status line and Project configuration section of docs/design.md.",
+      "required_behavior": "The status line no longer lists delta-review cohorts as unbuilt, and the `[review]` table, its default threshold and the assignment and combination rules are described.",
+      "risk": "low",
+      "state": "open",
+      "summary": "docs/design.md states cohorts are not implemented and its configuration example has no `[review]` table; the change must update both so the authority matches the code."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "docs/CONSTITUTION.md",
+    "docs/design.md",
+    "docs/decisions/0001-model-steps-governed-by-policy.md",
+    "docs/decisions/0002-fresh-assessment-and-repeats.md",
+    "docs/decisions/0003-reviews-bind-to-code.md",
+    "docs/decisions/0004-clean-open-source-design.md",
+    "docs/decisions/0005-client-skills-packaging.md"
+  ],
+  "scope": [
+    "src/vitr/config.py",
+    "src/vitr/steps.py",
+    "src/vitr/reviewer/review.md",
+    "src/vitr/init.py",
+    "tests/helpers.py",
+    "tests/test_cohorts.py",
+    "tests/test_core.py",
+    "docs/design.md"
+  ],
+  "seal": "7f41558badad7e32b82b9c0df783ce951a741a1bdd0f7bb5be4685efe43fb795",
+  "stamp": {
+    "engine": "claude",
+    "model": "claude-fable-5-2",
+    "time": "2026-11-27T23:03:28Z",
+    "vitr": "0.1.0.dev0"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "A valid `[review]` table reaches Config; a non-positive threshold, a non-list pattern value and a cohort name with a path separator each raise ConfigError.",
+      "target": "tests/test_cohorts.py::CohortConfigTests::test_review_table_is_parsed_and_checked"
+    },
+    {
+      "covers": [
+        "A2"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Defaults are the three cohorts in order, with verification patterns following the project's test layer directories when those change, and a custom table gains an implicit `implementation`.",
+      "target": "tests/test_cohorts.py::CohortConfigTests::test_default_cohorts_come_from_the_project"
+    },
+    {
+      "covers": [
+        "A3"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "A path matching two cohorts joins the first, an unmatched path and a deleted path join as specified, and no path is in two cohorts.",
+      "target": "tests/test_cohorts.py::CohortAssignmentTests::test_each_path_joins_one_cohort"
+    },
+    {
+      "covers": [
+        "A4"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "At the threshold, and above it with one non-empty cohort, there is one engine request and the result has no `cohorts` key.",
+      "target": "tests/test_cohorts.py::CohortReviewTests::test_small_candidate_reviews_as_before"
+    },
+    {
+      "covers": [
+        "A5"
+      ],
+      "id": "T5",
+      "layer": "unit",
+      "purpose": "Above the threshold there is one request per non-empty cohort, each with a distinct run directory and a prompt holding its own paths and diff, every open finding and none of the other cohorts' diff.",
+      "target": "tests/test_cohorts.py::CohortReviewTests::test_large_candidate_runs_one_reviewer_per_cohort"
+    },
+    {
+      "covers": [
+        "A6"
+      ],
+      "id": "T6",
+      "layer": "unit",
+      "purpose": "Finding ids are the same whichever cohort answers first; a finding one cohort resolves and another re-reports stays open under its id; a high finding from one cohort rejects; a clean set approves with one round and one receipt; classifications and references are combined.",
+      "target": "tests/test_cohorts.py::CohortReviewTests::test_cohorts_combine_into_one_decision"
+    },
+    {
+      "covers": [
+        "A7"
+      ],
+      "id": "T7",
+      "layer": "unit",
+      "purpose": "A timed-out cohort gives INCOMPLETE and a failed engine gives ERROR, with no verdict, no receipt, an unchanged series, the other cohort still run, and the unfinished cohort named.",
+      "target": "tests/test_cohorts.py::CohortReviewTests::test_unfinished_cohort_never_approves"
+    },
+    {
+      "covers": [
+        "A8"
+      ],
+      "id": "T8",
+      "layer": "unit",
+      "purpose": "The result, the saved run record and the receipt list each cohort with its status, engine and model, and the top-level model follows the agreement rule.",
+      "target": "tests/test_cohorts.py::CohortReviewTests::test_cohorts_are_recorded"
+    },
+    {
+      "covers": [
+        "A9"
+      ],
+      "id": "T9",
+      "layer": "unit",
+      "purpose": "The same specification, request and code have the same `request_sha256` split and unsplit and under a changed `[review]` table; a repeat records one event and each cohort prompt carries the earlier attempts.",
+      "target": "tests/test_cohorts.py::CohortReviewTests::test_identity_ignores_cohorts"
+    },
+    {
+      "covers": [
+        "A10"
+      ],
+      "id": "T10",
+      "layer": "unit",
+      "purpose": "After two rejected rounds a candidate above the threshold makes one engine request carrying the repair-plan item.",
+      "target": "tests/test_cohorts.py::CohortReviewTests::test_repair_plan_round_is_one_reviewer"
+    }
+  ],
+  "title": "Review cohorts for large candidates",
+  "verdict": "APPROVED"
+}

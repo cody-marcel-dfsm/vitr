@@ -35,6 +35,9 @@ layers = {{ unit = "tests/" }}
 [classifications]
 protected_effects = []
 
+[review]
+cohort_paths = 40
+
 [policy.implementation]
 allow = ["deterministic", "model"]
 gate = ["deterministic", "model"]

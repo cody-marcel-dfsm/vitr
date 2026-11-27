@@ -5,6 +5,7 @@ from __future__ import annotations
 import shutil
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -253,6 +254,54 @@ def _summary(record: dict[str, Any]) -> dict[str, Any]:
         "findings": [{k: f.get(k) for k in ("id", "risk", "summary", "state")} for f in record.get("findings", [])]}
 
 
+def assign_cohorts(config: Config, paths: list[str]) -> dict[str, list[str]]:
+    """Each path joins the first cohort whose patterns match it, otherwise `implementation`."""
+    assigned = {name: [] for name, _ in config.cohorts}
+    for path in sorted(paths):
+        name = next((name for name, patterns in config.cohorts if patterns and gitio.matches(path, patterns)),
+                    "implementation")
+        assigned[name].append(path)
+    return assigned
+
+
+def _combine_classifications(answers: list[dict[str, Any]]) -> dict[str, Any]:
+    items = [a["classifications"] for a in answers]
+    combined = {
+        "api_version": "change" if any(c["api_version"] == "change" for c in items) else "none",
+        "protected_effects": list(dict.fromkeys(e for c in items for e in c["protected_effects"])),
+        "authentication": "authentication" if any(c["authentication"] == "authentication" for c in items) else "none",
+    }
+    requests = [c.get("api_version_request") for c in items if c.get("api_version_request")]
+    combined["api_version_request"] = "; ".join(dict.fromkeys(requests)) or None
+    return combined
+
+
+def _merge(config: Config, series: dict[str, Any], answers: list[dict[str, Any]], changed: list[str],
+           first_round: bool, run_id: str) -> None:
+    """Fold the answers, in order, into the series' findings under stable ids."""
+    reported = [*(f for a in answers for f in a["findings"]),
+                *_project_checks(config, "review", {"findings": [f for a in answers for f in a["findings"]]})]
+    reopened = {f.get("id") for f in reported
+                if f.get("id") in series["findings"] and series["findings"][f["id"]]["state"] == "open"}
+    for item in (r for a in answers for r in a["resolved"]):
+        finding = series["findings"].get(item["id"])
+        if finding and finding["state"] == "open" and item["id"] not in reopened:
+            finding.update(state="resolved", evidence=item["evidence"], resolved_in=run_id)
+    for item in reported:
+        if item.get("id") in reopened:
+            series["findings"][item["id"]].update({k: v for k, v in item.items() if k != "id"})
+            continue
+        if first_round:
+            origin = "initial"
+        elif set(item["affected_paths"]) & set(changed):
+            origin = "repair"
+        else:
+            origin = "missed"
+        finding_id = _number(series)
+        series["findings"][finding_id] = {**item, "id": finding_id, "origin": origin,
+                                          "state": "open", "found_in": run_id}
+
+
 def review(config: Config, path: Path, commit: str = "HEAD", request: str = "",
            engine: str | None = None, context: str = "implementation") -> dict[str, Any]:
     store = records.Store(config)
@@ -290,69 +339,105 @@ def review(config: Config, path: Path, commit: str = "HEAD", request: str = "",
             changed = sorted(p for p in set(code) | set(base_code) if code.get(p) != base_code.get(p))
         rejected_rounds = sum(1 for r in rounds if r["verdict"] == "REJECTED")
         open_findings = [f for f in series["findings"].values() if f["state"] == "open"]
+        since = rounds[-1]["commit"] if rounds else document["base"]
+
+        cohorts = {n: p for n, p in assign_cohorts(config, changed).items() if p}
+        split = rejected_rounds < 2 and len(changed) > config.cohort_paths and len(cohorts) >= 2
+        if not split:
+            cohorts = {None: changed}
 
         knowledge = corpus.gather(config, document["title"] + "\n" + request)
-        prompt = Prompt(config, "review")
-        prompt.corpus(config, knowledge)
-        prompt.data("specification", document)
-        prompt.data("candidate", {"commit": commit, "round": len(rounds) + 1, "changed_code_paths": changed,
-                                  "unchanged_code_paths_carried_forward": len(code) - len([p for p in changed if p in code])})
-        diff = gitio.diff(config.root, rounds[-1]["commit"] if rounds else document["base"], commit, changed)
-        prompt.data("diff", diff if len(diff) <= DIFF_LIMIT else diff[:DIFF_LIMIT] + "\n[diff truncated; read the files]")
-        if open_findings:
-            prompt.data("open findings", open_findings)
-        if same or related:
-            prompt.data("earlier attempts at this request", {
-                "repeats": [_summary(r) for r in same], "related_on_same_code": [_summary(r) for r in related],
-                "instruction": "These attempts did not settle the request. Address why."})
-        if rejected_rounds >= 2:
-            prompt.data("repair plan required", "Two or more rounds were rejected. Before new findings, write "
-                        "`repair_plan`: one plan covering every open finding and how the repairs interact.")
-        if request.strip():
-            prompt.data("review request", request)
 
+        def build(cohort: str | None, paths: list[str]) -> Prompt:
+            prompt = Prompt(config, "review")
+            prompt.corpus(config, knowledge)
+            prompt.data("specification", document)
+            candidate = {"commit": commit, "round": len(rounds) + 1, "changed_code_paths": paths,
+                         "unchanged_code_paths_carried_forward": len(code) - len([p for p in changed if p in code])}
+            if cohort is not None:
+                prompt.data("cohort", {"name": cohort, "instruction": "Review this cohort's changed paths and every "
+                                       "open finding. Other cohorts review the remaining changed paths."})
+                candidate["changed_code_paths_in_other_cohorts"] = len(changed) - len(paths)
+            prompt.data("candidate", candidate)
+            diff = gitio.diff(config.root, since, commit, paths)
+            prompt.data("diff", diff if len(diff) <= DIFF_LIMIT else diff[:DIFF_LIMIT] + "\n[diff truncated; read the files]")
+            if open_findings:
+                prompt.data("open findings", open_findings)
+            if same or related:
+                prompt.data("earlier attempts at this request", {
+                    "repeats": [_summary(r) for r in same], "related_on_same_code": [_summary(r) for r in related],
+                    "instruction": "These attempts did not settle the request. Address why."})
+            if rejected_rounds >= 2:
+                prompt.data("repair plan required", "Two or more rounds were rejected. Before new findings, write "
+                            "`repair_plan`: one plan covering every open finding and how the repairs interact.")
+            if request.strip():
+                prompt.data("review request", request)
+            return prompt
+
+        prompts = {cohort: build(cohort, paths) for cohort, paths in cohorts.items()}
         run_dir = store.run_dir(run_id)
         candidate_dir = run_dir / "candidate"
         gitio.export(config.root, commit, candidate_dir)
         if same:
             record["repeat"] = store.record_repeat(run_id, same, records.initial_cause(same))
         record["related"] = [r["run"] for r in related]
-        answer, model = _assess(config, "review", name, prompt, run_dir, cwd=candidate_dir)
-        result = {"step": "review", "class": "model", "engine": name, "model": model, "gate": gate,
-                  "status": answer["status"], "verdict": None, "missing": answer.get("missing"),
-                  "spec": document["seal"], "commit": commit, "code_sha256": code_sha,
-                  "request_sha256": request_sha, "summary": answer.get("summary")}
-        if answer["status"] == "COMPLETE":
-            for item in answer["resolved"]:
-                finding = series["findings"].get(item["id"])
-                if finding and finding["state"] == "open":
-                    finding.update(state="resolved", evidence=item["evidence"], resolved_in=run_id)
-            for item in [*answer["findings"], *_project_checks(config, "review", answer)]:
-                existing = series["findings"].get(item.get("id") or "")
-                if existing and existing["state"] == "open":
-                    existing.update({k: v for k, v in item.items() if k != "id"})
-                    continue
-                if not rounds:
-                    origin = "initial"
-                elif set(item["affected_paths"]) & set(changed):
-                    origin = "repair"
-                else:
-                    origin = "missed"
-                finding_id = _number(series)
-                series["findings"][finding_id] = {**item, "id": finding_id, "origin": origin,
-                                                  "state": "open", "found_in": run_id}
+
+        def assess(cohort: str | None) -> dict[str, Any]:
+            directory = run_dir if cohort is None else run_dir / "cohorts" / cohort
+            directory.mkdir(parents=True, exist_ok=True)
+            try:
+                answer, model = _assess(config, "review", name, prompts[cohort], directory, cwd=candidate_dir)
+            except EngineTimeout as error:
+                return {"status": "INCOMPLETE", "message": str(error), "model": None}
+            except VitrError as error:
+                return {"status": "ERROR", "message": str(error), "model": None}
+            return {"status": answer["status"], "answer": answer, "model": model, "missing": answer.get("missing")}
+
+        if split:
+            with ThreadPoolExecutor(max_workers=len(cohorts)) as pool:
+                outcomes = dict(zip(cohorts, pool.map(assess, cohorts)))
+        else:
+            outcome = assess(None)
+            if outcome["status"] == "ERROR":
+                raise VitrError(outcome["message"])
+            if outcome["status"] == "INCOMPLETE" and "answer" not in outcome:
+                raise EngineTimeout(outcome["message"])
+            outcomes = {None: outcome}
+
+        models = list(dict.fromkeys(o["model"] for o in outcomes.values() if o["model"]))
+        result = {"step": "review", "class": "model", "engine": name, "model": ", ".join(models) or None,
+                  "gate": gate, "status": "COMPLETE", "verdict": None, "missing": None,
+                  "spec": document["seal"], "commit": commit, "code_sha256": code_sha, "request_sha256": request_sha}
+        if split:
+            result["cohorts"] = [{"name": cohort, "changed_code_paths": cohorts[cohort], "status": o["status"],
+                                  "engine": name, "model": o["model"]} for cohort, o in outcomes.items()]
+        unfinished = [c for c, o in outcomes.items() if o["status"] != "COMPLETE"]
+        if unfinished:
+            failed = any(o["status"] == "ERROR" for o in outcomes.values())
+            details = "; ".join(f"{c or 'review'}: {outcomes[c].get('message') or outcomes[c].get('missing')}"
+                                for c in unfinished)
+            result.update(status="ERROR" if failed else "INCOMPLETE")
+            result["message" if failed else "missing"] = (f"Cohorts did not complete: {details}" if split else details)
+        else:
+            answers = [o["answer"] for o in outcomes.values()]
+            _merge(config, series, answers, changed, not rounds, run_id)
             still_open = [f for f in series["findings"].values() if f["state"] == "open"]
             verdict = "REJECTED" if any(f["risk"] == "high" for f in still_open) else "APPROVED"
-            result.update(verdict=verdict, findings=still_open, references=answer["references"],
-                          classifications=answer["classifications"], repair_plan=answer.get("repair_plan"))
+            references = list(dict.fromkeys(r for a in answers for r in a["references"]))
+            plans = [a.get("repair_plan") for a in answers if a.get("repair_plan")]
+            result.update(verdict=verdict, findings=still_open, references=references,
+                          classifications=_combine_classifications(answers), repair_plan="\n\n".join(plans) or None,
+                          summary="\n\n".join(a.get("summary") or "" for a in answers).strip())
             rounds.append({"run": run_id, "commit": commit, "code_sha256": code_sha, "code": code, "verdict": verdict})
             store.save_series(series)
             if verdict == "APPROVED":
                 receipt = {"kind": "vitr-receipt/1", "spec": document["seal"], "commit": commit,
                            "code_sha256": code_sha, "request_sha256": request_sha, "context": context,
-                           "decided_by": "model", "gate": gate, "engine": name, "model": model,
-                           "vitr": __version__, "time": utc_now(), "references": answer["references"],
+                           "decided_by": "model", "gate": gate, "engine": name, "model": result["model"],
+                           "vitr": __version__, "time": utc_now(), "references": references,
                            "open_findings": [f["id"] for f in still_open]}
+                if split:
+                    receipt["cohorts"] = [{k: c[k] for k in ("name", "engine", "model")} for c in result["cohorts"]]
                 result["receipt"] = str(store.save_receipt(receipt))
         if "repeat" in record:
             result["repeat"] = record["repeat"]

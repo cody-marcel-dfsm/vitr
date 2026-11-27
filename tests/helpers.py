@@ -120,3 +120,30 @@ def review_answer(findings=(), resolved=()) -> dict:
     return {"status": "COMPLETE", "missing": None, "findings": list(findings), "resolved": list(resolved),
             "classifications": CLASSIFICATIONS, "references": ["docs/architecture.md"],
             "repair_plan": None, "summary": "reviewed"}
+
+
+class CohortEngine:
+    """Answers each cohort with its own scripted answer; records requests by cohort."""
+
+    def __init__(self, answers: dict, models: dict | None = None, before: dict | None = None):
+        self.answers = answers
+        self.models = models or {}
+        self.before = before or {}
+        self.requests = {}
+
+    @staticmethod
+    def cohort(request):
+        return request.run_dir.name if request.run_dir.parent.name == "cohorts" else None
+
+    def __call__(self, request):
+        cohort = self.cohort(request)
+        self.requests[cohort] = request
+        if cohort in self.before:
+            self.before[cohort]()
+        answer = self.answers[cohort]
+        if isinstance(answer, Exception):
+            raise answer
+        return EngineAnswer(json.loads(json.dumps(answer)), self.models.get(cohort, "test-model"))
+
+    def patch(self):
+        return mock.patch("vitr.extensions.engine", lambda name: self)
