@@ -239,7 +239,7 @@ Vitr discovers extensions through Python entry points:
 
 | Command | Does |
 |---|---|
-| `vitr init` | Writes a starter `vitr.toml` and reviewer instructions. |
+| `vitr init` | Writes a starter `vitr.toml` and reviewer instructions, and installs the client skills. |
 | `vitr ask "<question>"` | Answers from the corpus with sources. |
 | `vitr propose <file>` | Reviews a proposal and writes a sealed specification on approval. |
 | `vitr verify <spec>` | Checks a specification's shape, seal, coverage and base. Deterministic. |
@@ -247,6 +247,23 @@ Vitr discovers extensions through Python entry points:
 | `vitr review` | Reviews the finished change and writes a receipt on approval. |
 | `vitr index` | Builds or refreshes the corpus index. |
 | `vitr status` | Shows the current series, open findings and coverage. |
+| `vitr skills install` | Installs the client skills into the project's agent skill directories. |
+| `vitr skills check` | Reports installed client skills older than the installed Vitr. |
+| `vitr mcp` | Serves `ask`, `propose`, `verify`, `test`, `review` and `status` as MCP tools. |
+
+## Client skills
+
+Vitr carries two kinds of model instructions, packaged apart.
+
+**Reviewer instructions.** Vitr's reviewer role, review rules and response schemas ship as package data (`vitr/reviewer/`, `vitr/schemas/`). Vitr loads them from the installed package and gives them, with the project's reviewer instructions, only to the reviewer process it launches. They are never installed into an agent's skill directories.
+
+**Client skills.** Skills for the agents that do the work: when to ask, how to write a proposal, how to build to a sealed specification and run `vitr test`, how to request a review and act on its findings, and how to read verdicts. They are ordinary `SKILL.md` skills kept in one source folder, `skills/`, and reach agents three ways:
+
+- **Package data.** The wheel carries `skills/`. `vitr skills install` copies them into `.agents/skills/` and `.claude/skills/`, stamped with the Vitr version. `vitr init` runs it.
+- **Plugins.** The release workflow builds the same folder into a Claude Code plugin and a Codex plugin for installation from a plugin marketplace.
+- **MCP.** `vitr mcp` exposes Vitr's commands as tools. The skills say when to use each one; the `vitr` command and the MCP tools return the same JSON.
+
+A project's own knowledge lives in its corpus and reviewer instructions. Its working practice lives in its own `AGENTS.md` and skills, which refer to Vitr's skills.
 
 ## Packaging
 
