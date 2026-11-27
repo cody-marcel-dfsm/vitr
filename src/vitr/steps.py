@@ -397,8 +397,8 @@ def review(config: Config, path: Path, commit: str = "HEAD", request: str = "",
 
         def assess(cohort: str | None) -> dict[str, Any]:
             directory = run_dir if cohort is None else run_dir / "cohorts" / cohort
-            directory.mkdir(parents=True, exist_ok=True)
             try:
+                directory.mkdir(parents=True, exist_ok=True)
                 answer, model = _assess(config, "review", name, prompts[cohort], directory, cwd=candidate_dir)
             except EngineTimeout as error:
                 return {"status": "INCOMPLETE", "message": str(error), "model": None}

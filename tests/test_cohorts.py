@@ -245,6 +245,31 @@ class CohortReviewTests(unittest.TestCase):
         self.assertEqual(result["status"], "ERROR")
         self.assertEqual([c["status"] for c in result["cohorts"]], ["COMPLETE", "ERROR", "COMPLETE"])
         self.assertIn("implementation: disk full", result["message"])
+        self.assertNotIn("receipt", result)
+
+    def test_cohort_run_directory_failure_is_attributed(self):
+        self.large()
+        engine = CohortEngine({c: review_answer() for c in ("governance", "implementation", "verification")})
+        real = Path.mkdir
+
+        def mkdir(path, *args, **kwargs):
+            if path.name == "verification" and path.parent.name == "cohorts":
+                raise OSError("read-only")
+            return real(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "mkdir", mkdir):
+            result = self.review(engine)
+        self.assertEqual([c["status"] for c in result["cohorts"]], ["COMPLETE", "COMPLETE", "ERROR"])
+        self.assertIn("verification: read-only", result["message"])
+        self.assertNotIn("receipt", result)
+
+    def test_unsplit_check_receives_the_reviewer_answer(self):
+        seen = []
+        self.change("src/a.py")
+        answer = {**review_answer([finding("low")]), "summary": "exact"}
+        with mock.patch("vitr.extensions.checks", lambda: [lambda c, step, data: seen.append(data) or []]):
+            self.review(ScriptedEngine(answer))
+        self.assertEqual(seen[-1], answer)
 
 
 if __name__ == "__main__":
