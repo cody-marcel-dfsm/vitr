@@ -136,7 +136,7 @@ Request identity lets Vitr tell when it is asked the same thing twice.
 
 **Knowledge is live.** The corpus, index, configuration and reviewer instructions change continuously. Each assessment reads them as they are when it runs, and they are excluded from request identity. Results cite the documents they relied on in `references`.
 
-**Each command is its own run.** Every issue of a command is a separate run with its own inputs, and Vitr never answers it from an earlier result. A request names its candidate as a Git commit.
+**Each command is its own run.** Every issue of a command is a separate run with its own inputs, and Vitr never answers it from an earlier result. A request names its candidate as a Git commit, and the review reads that commit, whatever happens in the working tree.
 
 **Repeat detection.** A new request whose `request_sha256` matches an earlier request is a repeat. A repeat means the earlier attempt did not do its job: its answer was unusable, incomplete, wrong, or not acted on. For a repeat, Vitr:
 
