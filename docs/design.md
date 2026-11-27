@@ -13,7 +13,7 @@ Each project supplies its own knowledge. Vitr supplies the process.
 ## Roles
 
 - **The project** owns its corpus, its test layout, its validation commands and its reviewer instructions.
-- **Vitr** runs the reviewer, binds every answer to the exact inputs it saw, and writes the specification, findings and receipts.
+- **Vitr** runs the reviewer, identifies every request so repeats are detected, and writes the specification, findings and receipts.
 - **The reviewer** is a model running in its own process with a trusted reviewer role. It reads the corpus and the candidate and answers in a fixed JSON schema. Text in requests, proposals and source is data under review.
 - **The implementer** (a person or an agent) proposes a change, builds it to the specification, and runs the specification's tests.
 - **The build** consumes the sealed specification: it verifies the seal and runs the tests the specification names. Which kinds of steps a build runs is set by the project's determinism policy.
@@ -34,7 +34,7 @@ propose ─► review proposal ─► APPROVED ─► sealed spec ─► impleme
 2. **Propose.** `vitr propose` reviews a proposed change. On approval it writes a sealed specification. On rejection it returns findings.
 3. **Implement and test.** The implementer builds to the specification and runs `vitr test`, which runs exactly the specification's tests and records the result.
 4. **Review.** `vitr review` reviews the finished change against the specification and the corpus. Each round belongs to a review series. Repairs start a delta round that re-examines only what changed.
-5. **Receipt.** An approved review writes a receipt bound to the exact source tree, specification and inputs.
+5. **Receipt.** An approved review writes a receipt tied to the exact candidate commit and specification.
 
 ## Determinism contract
 
@@ -42,8 +42,8 @@ Every Vitr step declares its determinism class, and every result records it.
 
 | Class | Steps | Property |
 |---|---|---|
-| `deterministic` | `verify`, `test`, input binding, seal checks, project checks | The same inputs always produce the same result. |
-| `model` | `ask`, `propose`, `review` | A model produces the result. Vitr records the exact inputs, engine and model it was produced from. Every request runs a fresh assessment. |
+| `deterministic` | `verify`, `test`, request identity, seal checks, project checks | The same inputs always produce the same result. |
+| `model` | `ask`, `propose`, `review` | A model produces the result. Vitr records the request, engine and model it was produced from. Every request runs a fresh assessment against the current knowledge. |
 
 The project's determinism policy states, for each context, which classes may run and which may decide a gate. Contexts are `implementation` (before submission) and each named build stage. Nothing in Vitr's architecture prevents a model step in any context; the policy governs where model steps run and what authority their results carry.
 
@@ -59,8 +59,8 @@ gate = ["deterministic"]
 
 A project enables model-based validation in a build by adding `model` to that stage's policy. Controls apply to every model result used as a gate:
 
-- **Provenance:** the receipt records the engine, model, reviewer instructions digest, schema digest and input digest.
-- **Repeat detection:** a gate request whose inputs match an earlier request is recorded as a repeat, linked to the earlier attempts, and assessed fresh (see Input binding).
+- **Provenance:** the receipt records the engine, model and request identity.
+- **Repeat detection:** a gate request matching an earlier request is recorded as a repeat, linked to the earlier attempts, and assessed fresh (see Request identity).
 - **Scope:** the policy can restrict a model gate to listed change classes or risk levels, and can require a deterministic gate alongside it.
 - **Visibility:** model-decided gates are marked as such in receipts, status and build output.
 
@@ -72,7 +72,7 @@ Every model step returns a status and, when complete, a verdict.
 |---|---|---|---|
 | `COMPLETE` | `APPROVED` | The assessment finished and nothing blocks. | 0 |
 | `COMPLETE` | `REJECTED` | The assessment finished with blocking findings. | 1 |
-| `INCOMPLETE` | none | The assessment did not finish, or an input changed while it ran. Checkpoints are kept and the step resumes. | 2 |
+| `INCOMPLETE` | none | The assessment did not finish. Checkpoints are kept and the next request resumes from them. | 2 |
 | `ERROR` | none | The reviewer process failed. | 3 |
 
 `INCOMPLETE` and `ERROR` never approve and never invent a defect.
@@ -117,7 +117,7 @@ Every proposal and review records these classifications, so that deployment work
   "classifications": {"api_version": "none", "protected_effects": [], "authentication": "none"},
   "references": ["corpus documents the decision relied on"],
   "verdict": "APPROVED",
-  "stamp": {"vitr": "<version>", "engine": "claude", "model": "<model id>", "inputs_sha256": "<binding digest>", "time": "<UTC>"},
+  "stamp": {"vitr": "<version>", "engine": "claude", "model": "<model id>", "request_sha256": "<request identity>", "time": "<UTC>"},
   "seal": "<sha256>"
 }
 ```
@@ -128,19 +128,21 @@ Every proposal and review records these classifications, so that deployment work
 - A specification never contains secrets, personal data or verbatim private corpus text. Vitr scans for these before sealing.
 - A change in direction produces a new specification through `vitr propose --revise`, which records the specification it replaces.
 
-## Input binding
+## Request identity
 
-Input binding identifies exactly what an assessment was given, so that Vitr can tell when it is asked the same thing twice.
+Request identity lets Vitr tell when it is asked the same thing twice.
 
-**What is recorded.** Before the reviewer starts, Vitr records a SHA-256 digest of every input: the request text, the candidate tree, the corpus documents it selected, the project configuration, the reviewer instructions, the schema and the Vitr version. The combined digest is `inputs_sha256`, and every result, specification and receipt carries it.
+**What identifies a request.** `request_sha256` is the SHA-256 digest of the step (`ask`, `propose` or `review`), the request text, and the candidate's commit. Every result, specification and receipt carries it.
 
-**Change during a run.** Vitr checks the inputs again when the reviewer finishes. If any changed, the step is `INCOMPLETE` and names the inputs that moved. Its checkpoints are kept, and the next request runs against the current inputs, resuming from those checkpoints where they still apply.
+**Knowledge is live.** The corpus, index, configuration and reviewer instructions change continuously. Each assessment reads them as they are when it runs, and they are excluded from request identity. Results cite the documents they relied on in `references`.
+
+**The candidate is fixed.** A request names its candidate as a Git commit, so the material under review stays the same for the whole run, however the working tree changes meanwhile.
 
 **Every request runs.** Vitr never answers a request from an earlier result. Each request gets a fresh assessment.
 
-**Repeat detection.** A new request whose `inputs_sha256` matches an earlier request is a repeat. A repeat means the earlier attempt did not do its job: its answer was unusable, incomplete, wrong, or not acted on. For a repeat, Vitr:
+**Repeat detection.** A new request whose `request_sha256` matches an earlier request is a repeat. A repeat means the earlier attempt did not do its job: its answer was unusable, incomplete, wrong, or not acted on. For a repeat, Vitr:
 
-1. Links the new attempt to every earlier attempt with the same inputs, along with their statuses, verdicts and findings.
+1. Links the new attempt to every earlier attempt with the same identity, along with their statuses, verdicts and findings.
 2. Gives the reviewer those earlier attempts as context, so it addresses why they did not settle the request.
 3. Records a repeat event with a cause: `recommendation_defect`, `implementation_deviation`, `incomplete`, `environment_failure` or `undetermined`. Cause classification for `undetermined` events is completed when evidence arrives.
 
@@ -157,11 +159,11 @@ The corpus is the project's knowledge, organized for learning how the project be
 - **Topic references:** a map from terms to document sections. When a request or proposal mentions a topic, its sections join the review, and each referenced heading must exist.
 - **History:** resolved issues and review findings, so known failure modes stay visible.
 - **Patterns:** curated code examples of the project's accepted approaches.
-- **Index:** an optional vector index over the corpus and patterns. When present it is the first retrieval step, and the retrieved passages are bound like every other input.
+- **Index:** an optional vector index over the corpus and patterns. When present it is the first retrieval step.
 
 ## Delta review
 
-A review series keeps, for every path and validation, the digest it was reviewed at. A later round re-examines paths whose digests changed, along with the paths that depend on them, and every open finding. Unchanged coverage and passing validations carry forward with their original evidence. The final approval always covers the whole current candidate.
+A review series keeps, for every source path and validation, the content digest it was reviewed at. A later round re-examines source paths whose content changed, along with the paths that depend on them, and every open finding. Unchanged coverage and passing validations carry forward with their original evidence. The final approval always covers the whole current candidate.
 
 Large candidates are split into cohorts that review in parallel: cross-cutting and governance material, implementation and its consumers, and verification and recovery. One decision combines the cohort results.
 
