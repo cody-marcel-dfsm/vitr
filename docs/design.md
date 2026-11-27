@@ -34,7 +34,9 @@ propose ─► review proposal ─► APPROVED ─► sealed spec ─► impleme
 2. **Propose.** `vitr propose` reviews a proposed change. On approval it writes a sealed specification. On rejection it returns findings.
 3. **Implement and test.** The implementer builds to the specification and runs `vitr test`, which runs exactly the specification's tests and records the result.
 4. **Review.** `vitr review` reviews the finished change against the specification and the corpus. Each round belongs to a review series. Repairs start a delta round that re-examines only what changed.
-5. **Receipt.** An approved review writes a receipt tied to the exact candidate commit and specification.
+5. **Receipt.** An approved review writes a receipt tied to the candidate's code and the specification.
+
+A proposal returns a sealed specification. A review reviews the code of a change list. Non-code files in a change list (documentation and other material the project classifies as non-code) have no effect on the validity of its code: changing them leaves the review, its receipt and the deterministic tests that validate the build unaffected.
 
 ## Determinism contract
 
@@ -132,7 +134,7 @@ Every proposal and review records these classifications, so that deployment work
 
 Request identity lets Vitr tell when it is asked the same thing twice.
 
-**What identifies a request.** Request identity applies to `review`. `request_sha256` is the SHA-256 digest of the review request text and the candidate commit under review. Every review result and receipt carries it.
+**What identifies a request.** Request identity applies to `review`. `request_sha256` is the SHA-256 digest of the review request text and the candidate's code: the content of every code path in the commit under review, as the project's `[code]` patterns define them. Every review result and receipt carries it, along with the commit it was read from. Two commits that differ only in non-code files have the same code, so a receipt for one is valid for the other.
 
 **Knowledge is live.** The corpus, index, configuration and reviewer instructions change continuously. Each assessment reads them as they are when it runs, and they are excluded from request identity. Results cite the documents they relied on in `references`.
 
@@ -146,7 +148,7 @@ Request identity lets Vitr tell when it is asked the same thing twice.
 
 Repeat events, together with first-pass outcomes and findings marked `missed`, are Vitr's quality record. `vitr status` and the run records report them, so projects can improve their reviewer instructions and corpus where Vitr fails.
 
-Reworded review requests for the same candidate have different digests. Vitr links them as related attempts when they share the candidate commit, and counts them in the same quality record.
+Reworded review requests for the same candidate have different digests. Vitr links them as related attempts when they share the candidate's code, and counts them in the same quality record.
 
 ## Corpus
 
@@ -161,7 +163,7 @@ The corpus is the project's knowledge, organized for learning how the project be
 
 ## Delta review
 
-A review series keeps, for every source path and validation, the content digest it was reviewed at. A later round re-examines source paths whose content changed, along with the paths that depend on them, and every open finding. Unchanged coverage and passing validations carry forward with their original evidence. The final approval always covers the whole current candidate.
+A review series keeps, for every code path and validation, the content digest it was reviewed at. A later round re-examines code paths whose content changed, along with the paths that depend on them, and every open finding. Unchanged coverage and passing validations carry forward with their original evidence. The final approval always covers the whole current candidate.
 
 Large candidates are split into cohorts that review in parallel: cross-cutting and governance material, implementation and its consumers, and verification and recovery. One decision combines the cohort results.
 
@@ -190,6 +192,9 @@ docs = { tests = "changed" }
 bug_fix = { tests = "spec" }
 deep_bug_fix = { tests = "spec", stages = ["sanity", "integration"] }
 feature = { tests = "spec", stages = ["sanity", "integration"], layers = ["unit", "functional", "integration"] }
+
+[code]
+include = ["src/**", "tests/**", "pyproject.toml"]
 
 [tests]
 runner = "pytest"
