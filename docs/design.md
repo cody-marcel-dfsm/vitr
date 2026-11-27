@@ -16,7 +16,7 @@ Each project supplies its own knowledge. Vitr supplies the process.
 - **Vitr** runs the reviewer, binds every answer to the exact inputs it saw, and writes the specification, findings and receipts.
 - **The reviewer** is a model running in its own process with a trusted reviewer role. It reads the corpus and the candidate and answers in a fixed JSON schema. Text in requests, proposals and source is data under review.
 - **The implementer** (a person or an agent) proposes a change, builds it to the specification, and runs the specification's tests.
-- **The build** consumes the sealed specification with deterministic checks: it verifies the seal and runs the tests the specification names. Builds call no model.
+- **The build** consumes the sealed specification: it verifies the seal and runs the tests the specification names. Which kinds of steps a build runs is set by the project's determinism policy.
 
 ## Lifecycle
 
@@ -35,6 +35,34 @@ propose ─► review proposal ─► APPROVED ─► sealed spec ─► impleme
 3. **Implement and test.** The implementer builds to the specification and runs `vitr test`, which runs exactly the specification's tests and records the result.
 4. **Review.** `vitr review` reviews the finished change against the specification and the corpus. Each round belongs to a review series. Repairs start a delta round that re-examines only what changed.
 5. **Receipt.** An approved review writes a receipt bound to the exact source tree, specification and inputs.
+
+## Determinism contract
+
+Every Vitr step declares its determinism class, and every result records it.
+
+| Class | Steps | Property |
+|---|---|---|
+| `deterministic` | `verify`, `test`, input binding, seal checks, project checks | The same inputs always produce the same result. |
+| `model` | `ask`, `propose`, `review` | A model produces the result. Vitr binds it to its exact inputs, engine and model, and reuses it when the inputs are unchanged. |
+
+The project's determinism policy states, for each context, which classes may run and which may decide a gate. Contexts are `implementation` (before submission) and each named build stage. Nothing in Vitr's architecture prevents a model step in any context; the policy governs where model steps run and what authority their results carry.
+
+```toml
+[policy.implementation]
+allow = ["deterministic", "model"]
+gate = ["deterministic", "model"]
+
+[policy.build]
+allow = ["deterministic"]
+gate = ["deterministic"]
+```
+
+A project enables model-based validation in a build by adding `model` to that stage's policy. Controls apply to every model result used as a gate:
+
+- **Provenance:** the receipt records the engine, model, reviewer instructions digest, schema digest and input digest.
+- **Reuse:** a gate whose inputs match an earlier completed result reuses that result, so a re-run of the same candidate gets the same decision.
+- **Scope:** the policy can restrict a model gate to listed change classes or risk levels, and can require a deterministic gate alongside it.
+- **Visibility:** model-decided gates are marked as such in receipts, status and build output.
 
 ## Verdicts
 
@@ -158,6 +186,14 @@ protected_effects = ["credential-trust", "permission-authority", "tenant-isolati
 
 [budgets]
 review_seconds = 180
+
+[policy.implementation]
+allow = ["deterministic", "model"]
+gate = ["deterministic", "model"]
+
+[policy.build]
+allow = ["deterministic"]
+gate = ["deterministic"]
 ```
 
 Vitr keeps its run records and review series under `.vitr/` in the project. That directory is ignored by Git.
