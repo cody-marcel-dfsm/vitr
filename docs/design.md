@@ -117,7 +117,7 @@ Every proposal and review records these classifications, so that deployment work
   "classifications": {"api_version": "none", "protected_effects": [], "authentication": "none"},
   "references": ["corpus documents the decision relied on"],
   "verdict": "APPROVED",
-  "stamp": {"vitr": "<version>", "engine": "claude", "model": "<model id>", "request_sha256": "<request identity>", "time": "<UTC>"},
+  "stamp": {"vitr": "<version>", "engine": "claude", "model": "<model id>", "time": "<UTC>"},
   "seal": "<sha256>"
 }
 ```
@@ -132,7 +132,7 @@ Every proposal and review records these classifications, so that deployment work
 
 Request identity lets Vitr tell when it is asked the same thing twice.
 
-**What identifies a request.** `request_sha256` is the SHA-256 digest of the step (`ask`, `propose` or `review`), the request text, and the candidate's commit. Every result, specification and receipt carries it.
+**What identifies a request.** Request identity applies to `review`. `request_sha256` is the SHA-256 digest of the review request text and the candidate commit under review. Every review result and receipt carries it.
 
 **Knowledge is live.** The corpus, index, configuration and reviewer instructions change continuously. Each assessment reads them as they are when it runs, and they are excluded from request identity. Results cite the documents they relied on in `references`.
 
@@ -146,7 +146,7 @@ Request identity lets Vitr tell when it is asked the same thing twice.
 
 Repeat events, together with first-pass outcomes and findings marked `missed`, are Vitr's quality record. `vitr status` and the run records report them, so projects can improve their reviewer instructions and corpus where Vitr fails.
 
-Reworded requests for the same change have different digests. Vitr links them as related attempts when they share a base commit and scope, and counts them in the same quality record.
+Reworded review requests for the same candidate have different digests. Vitr links them as related attempts when they share the candidate commit, and counts them in the same quality record.
 
 ## Corpus
 
