@@ -276,14 +276,27 @@ def _combine_classifications(answers: list[dict[str, Any]]) -> dict[str, Any]:
     return combined
 
 
-def _merge(config: Config, series: dict[str, Any], answers: list[dict[str, Any]], changed: list[str],
+def combine(answers: list[dict[str, Any]]) -> dict[str, Any]:
+    """One reviewer answer from the cohorts' answers, in cohort order."""
+    if len(answers) == 1:
+        return answers[0]
+    plans = [a["repair_plan"] for a in answers if a.get("repair_plan")]
+    summaries = [a["summary"] for a in answers if a.get("summary")]
+    return {"status": "COMPLETE", "missing": None,
+            "findings": [f for a in answers for f in a["findings"]],
+            "resolved": [r for a in answers for r in a["resolved"]],
+            "classifications": _combine_classifications(answers),
+            "references": list(dict.fromkeys(r for a in answers for r in a["references"])),
+            "repair_plan": "\n\n".join(plans) or None, "summary": "\n\n".join(summaries) or None}
+
+
+def _merge(config: Config, series: dict[str, Any], answer: dict[str, Any], changed: list[str],
            first_round: bool, run_id: str) -> None:
-    """Fold the answers, in order, into the series' findings under stable ids."""
-    reported = [*(f for a in answers for f in a["findings"]),
-                *_project_checks(config, "review", {"findings": [f for a in answers for f in a["findings"]]})]
+    """Fold the combined answer into the series' findings under stable ids."""
+    reported = [*answer["findings"], *_project_checks(config, "review", answer)]
     reopened = {f.get("id") for f in reported
                 if f.get("id") in series["findings"] and series["findings"][f["id"]]["state"] == "open"}
-    for item in (r for a in answers for r in a["resolved"]):
+    for item in answer["resolved"]:
         finding = series["findings"].get(item["id"])
         if finding and finding["state"] == "open" and item["id"] not in reopened:
             finding.update(state="resolved", evidence=item["evidence"], resolved_in=run_id)
@@ -389,7 +402,7 @@ def review(config: Config, path: Path, commit: str = "HEAD", request: str = "",
                 answer, model = _assess(config, "review", name, prompts[cohort], directory, cwd=candidate_dir)
             except EngineTimeout as error:
                 return {"status": "INCOMPLETE", "message": str(error), "model": None}
-            except VitrError as error:
+            except (VitrError, OSError, ValueError) as error:
                 return {"status": "ERROR", "message": str(error), "model": None}
             return {"status": answer["status"], "answer": answer, "model": model, "missing": answer.get("missing")}
 
@@ -414,20 +427,21 @@ def review(config: Config, path: Path, commit: str = "HEAD", request: str = "",
         unfinished = [c for c, o in outcomes.items() if o["status"] != "COMPLETE"]
         if unfinished:
             failed = any(o["status"] == "ERROR" for o in outcomes.values())
-            details = "; ".join(f"{c or 'review'}: {outcomes[c].get('message') or outcomes[c].get('missing')}"
-                                for c in unfinished)
             result.update(status="ERROR" if failed else "INCOMPLETE")
-            result["message" if failed else "missing"] = (f"Cohorts did not complete: {details}" if split else details)
+            if split:
+                details = "; ".join(f"{c}: {outcomes[c].get('message') or outcomes[c].get('missing')}" for c in unfinished)
+                result["message" if failed else "missing"] = f"Cohorts did not complete: {details}"
+            else:
+                result.update(missing=outcomes[None].get("missing"), summary=outcomes[None]["answer"].get("summary"))
         else:
-            answers = [o["answer"] for o in outcomes.values()]
-            _merge(config, series, answers, changed, not rounds, run_id)
+            answer = combine([o["answer"] for o in outcomes.values()])
+            _merge(config, series, answer, changed, not rounds, run_id)
             still_open = [f for f in series["findings"].values() if f["state"] == "open"]
             verdict = "REJECTED" if any(f["risk"] == "high" for f in still_open) else "APPROVED"
-            references = list(dict.fromkeys(r for a in answers for r in a["references"]))
-            plans = [a.get("repair_plan") for a in answers if a.get("repair_plan")]
+            references = answer["references"]
             result.update(verdict=verdict, findings=still_open, references=references,
-                          classifications=_combine_classifications(answers), repair_plan="\n\n".join(plans) or None,
-                          summary="\n\n".join(a.get("summary") or "" for a in answers).strip())
+                          classifications=answer["classifications"], repair_plan=answer.get("repair_plan"),
+                          summary=answer.get("summary"))
             rounds.append({"run": run_id, "commit": commit, "code_sha256": code_sha, "code": code, "verdict": verdict})
             store.save_series(series)
             if verdict == "APPROVED":

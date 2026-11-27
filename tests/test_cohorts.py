@@ -1,5 +1,6 @@
 import threading
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from vitr import steps
@@ -207,6 +208,43 @@ class CohortReviewTests(unittest.TestCase):
         self.assertIn("repair plan required", engine.requests[0].prompt)
         self.assertNotIn("cohorts", result)
         self.assertEqual(result["repair_plan"], "one plan")
+
+    def test_project_checks_receive_the_combined_answer(self):
+        seen = []
+
+        def check(config, step, data):
+            if step == "review":
+                seen.append(data)
+                return ["blocked"] if data["classifications"]["authentication"] == "authentication" else []
+            return []
+
+        self.large()
+        engine = CohortEngine({"governance": review_answer(), "implementation": review_answer([finding("low")]),
+                               "verification": {**review_answer(), "classifications": {**CLASSIFICATIONS, "authentication": "authentication"}}})
+        with mock.patch("vitr.extensions.checks", lambda: [check]):
+            result = self.review(engine)
+        self.assertEqual(len(seen), 1, "checks run once")
+        self.assertEqual(set(seen[0]), set(review_answer()))
+        self.assertEqual(len(seen[0]["findings"]), 1)
+        self.assertEqual(result["verdict"], "REJECTED")
+
+    def test_unsplit_incomplete_answer_is_reported_as_given(self):
+        self.change("src/a.py")
+        answer = {**review_answer(), "status": "INCOMPLETE", "missing": "could not read x", "summary": "partial"}
+        result = self.review(ScriptedEngine(answer))
+        self.assertEqual((result["status"], result["missing"], result["summary"]), ("INCOMPLETE", "could not read x", "partial"))
+        self.change("src/a.py")
+        result = self.review(ScriptedEngine({**review_answer(), "summary": None}))
+        self.assertIsNone(result["summary"])
+
+    def test_any_cohort_failure_is_attributed(self):
+        self.large()
+        engine = CohortEngine({"governance": review_answer(), "implementation": OSError("disk full"),
+                               "verification": review_answer()})
+        result = self.review(engine)
+        self.assertEqual(result["status"], "ERROR")
+        self.assertEqual([c["status"] for c in result["cohorts"]], ["COMPLETE", "ERROR", "COMPLETE"])
+        self.assertIn("implementation: disk full", result["message"])
 
 
 if __name__ == "__main__":
