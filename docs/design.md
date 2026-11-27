@@ -72,7 +72,7 @@ Every model step returns a status and, when complete, a verdict.
 |---|---|---|---|
 | `COMPLETE` | `APPROVED` | The assessment finished and nothing blocks. | 0 |
 | `COMPLETE` | `REJECTED` | The assessment finished with blocking findings. | 1 |
-| `INCOMPLETE` | none | The assessment did not finish. Checkpoints are kept and the next request resumes from them. | 2 |
+| `INCOMPLETE` | none | The assessment did not finish. | 2 |
 | `ERROR` | none | The reviewer process failed. | 3 |
 
 `INCOMPLETE` and `ERROR` never approve and never invent a defect.
@@ -136,9 +136,7 @@ Request identity lets Vitr tell when it is asked the same thing twice.
 
 **Knowledge is live.** The corpus, index, configuration and reviewer instructions change continuously. Each assessment reads them as they are when it runs, and they are excluded from request identity. Results cite the documents they relied on in `references`.
 
-**The candidate is fixed.** A request names its candidate as a Git commit, so the material under review stays the same for the whole run, however the working tree changes meanwhile.
-
-**Every request runs.** Vitr never answers a request from an earlier result. Each request gets a fresh assessment.
+**Each command is its own run.** Every issue of a command is a separate run with its own inputs, and Vitr never answers it from an earlier result. A request names its candidate as a Git commit.
 
 **Repeat detection.** A new request whose `request_sha256` matches an earlier request is a repeat. A repeat means the earlier attempt did not do its job: its answer was unusable, incomplete, wrong, or not acted on. For a repeat, Vitr:
 
