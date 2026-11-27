@@ -43,7 +43,7 @@ Every Vitr step declares its determinism class, and every result records it.
 | Class | Steps | Property |
 |---|---|---|
 | `deterministic` | `verify`, `test`, input binding, seal checks, project checks | The same inputs always produce the same result. |
-| `model` | `ask`, `propose`, `review` | A model produces the result. Vitr binds it to its exact inputs, engine and model, and reuses it when the inputs are unchanged. |
+| `model` | `ask`, `propose`, `review` | A model produces the result. Vitr records the exact inputs, engine and model it was produced from. Every request runs a fresh assessment. |
 
 The project's determinism policy states, for each context, which classes may run and which may decide a gate. Contexts are `implementation` (before submission) and each named build stage. Nothing in Vitr's architecture prevents a model step in any context; the policy governs where model steps run and what authority their results carry.
 
@@ -60,7 +60,7 @@ gate = ["deterministic"]
 A project enables model-based validation in a build by adding `model` to that stage's policy. Controls apply to every model result used as a gate:
 
 - **Provenance:** the receipt records the engine, model, reviewer instructions digest, schema digest and input digest.
-- **Reuse:** a gate whose inputs match an earlier completed result reuses that result, so a re-run of the same candidate gets the same decision.
+- **Repeat detection:** a gate request whose inputs match an earlier request is recorded as a repeat, linked to the earlier attempts, and assessed fresh (see Input binding).
 - **Scope:** the policy can restrict a model gate to listed change classes or risk levels, and can require a deterministic gate alongside it.
 - **Visibility:** model-decided gates are marked as such in receipts, status and build output.
 
@@ -130,9 +130,23 @@ Every proposal and review records these classifications, so that deployment work
 
 ## Input binding
 
-Vitr records a SHA-256 digest of every input before the reviewer starts: the candidate tree, the corpus documents it selected, the project configuration, the reviewer instructions, the schema and the Vitr version. It checks them again when the reviewer finishes. Any change makes the step `INCOMPLETE`.
+Input binding identifies exactly what an assessment was given, so that Vitr can tell when it is asked the same thing twice.
 
-The combined digest is `inputs_sha256`. A step whose inputs match an earlier completed step reuses that result, so identical inputs always produce the identical answer.
+**What is recorded.** Before the reviewer starts, Vitr records a SHA-256 digest of every input: the request text, the candidate tree, the corpus documents it selected, the project configuration, the reviewer instructions, the schema and the Vitr version. The combined digest is `inputs_sha256`, and every result, specification and receipt carries it.
+
+**Change during a run.** Vitr checks the inputs again when the reviewer finishes. If any changed, the step is `INCOMPLETE` and names the inputs that moved. Its checkpoints are kept, and the next request runs against the current inputs, resuming from those checkpoints where they still apply.
+
+**Every request runs.** Vitr never answers a request from an earlier result. Each request gets a fresh assessment.
+
+**Repeat detection.** A new request whose `inputs_sha256` matches an earlier request is a repeat. A repeat means the earlier attempt did not do its job: its answer was unusable, incomplete, wrong, or not acted on. For a repeat, Vitr:
+
+1. Links the new attempt to every earlier attempt with the same inputs, along with their statuses, verdicts and findings.
+2. Gives the reviewer those earlier attempts as context, so it addresses why they did not settle the request.
+3. Records a repeat event with a cause: `recommendation_defect`, `implementation_deviation`, `incomplete`, `environment_failure` or `undetermined`. Cause classification for `undetermined` events is completed when evidence arrives.
+
+Repeat events, together with first-pass outcomes and findings marked `missed`, are Vitr's quality record. `vitr status` and the run records report them, so projects can improve their reviewer instructions and corpus where Vitr fails.
+
+The same digest also detects requests that share an intent with different wording: proposals for the same change against the same base and scope are linked as related attempts.
 
 ## Corpus
 
