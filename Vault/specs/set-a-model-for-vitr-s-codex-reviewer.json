@@ -1,0 +1,76 @@
+{
+  "acceptance": [
+    {
+      "criterion": "The `[reviewer]` table of the root `vitr.toml` has `models = { codex = \"gpt-6.1-sol\" }`, and the file still loads without a configuration error (for example `vitr status` succeeds).",
+      "id": "A1"
+    },
+    {
+      "criterion": "The diff against the base adds only that one line to `vitr.toml`; no path matching the `[code]` patterns (source, tests, `pyproject.toml`, workflows) changes, so the code digest is the same as the base's.",
+      "id": "A2"
+    },
+    {
+      "criterion": "A model step run with `--engine codex` no longer stops with the engine's missing-model error; the configured model id is passed to the codex CLI and recorded as the result's `model`.",
+      "id": "A3"
+    }
+  ],
+  "base": "08970d4d65a9747525c3f22ccedf6ddc407b3e64",
+  "change_class": "docs",
+  "classifications": {
+    "api_version": "none",
+    "authentication": "none",
+    "protected_effects": []
+  },
+  "data_types": [],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "The Project configuration example in the design shows a `[reviewer] models` entry, and the Engines section states that codex needs one."
+      ],
+      "affected_paths": [
+        "Vault/docs/design/review-process.md"
+      ],
+      "id": "F001",
+      "origin": "initial",
+      "reproduction": "Search `Vault/docs/design/review-process.md` for `models` under Project configuration and Engines: the key is not described, while `config.py` parses `[reviewer] models` and the codex engine requires `models.codex`.",
+      "required_behavior": "The design documents `[reviewer] models` as a map from engine name to model id and states that the codex engine requires an entry. This can follow in a separate docs change; it does not block this one.",
+      "risk": "low",
+      "state": "open",
+      "summary": "The `[reviewer] models` key this change relies on is implemented (`src/vitr/config.py`, `src/vitr/engines/codex.py`) but is absent from the design's Project configuration example and Engines section, although the design is meant to define every contract."
+    },
+    {
+      "acceptance_checks": [
+        "`git diff 08970d4 -- vitr.toml` shows one added line under `[reviewer]` and `git diff --stat 08970d4` lists no code path.",
+        "`vitr ask --engine codex \"<question>\"` returns a result whose `model` is the configured id instead of the missing-model error."
+      ],
+      "affected_paths": [
+        "vitr.toml"
+      ],
+      "id": "F002",
+      "origin": "initial",
+      "reproduction": "Search `tests/` for a test that reads the root `vitr.toml` or `models.codex`: there is none. The specification therefore names no tests.",
+      "required_behavior": "The implementer confirms the criteria by hand: the file loads, the diff is the single line, and one `--engine codex` step runs and records the configured model.",
+      "risk": "low",
+      "state": "open",
+      "summary": "No automated test covers this change: the class is `docs` (tests = changed), `vitr.toml` is not a code path, and no existing test loads the repository's own configuration. The model id itself could not be validated in review; a wrong id would fail plainly when the codex engine runs."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md"
+  ],
+  "scope": [
+    "vitr.toml"
+  ],
+  "seal": "c8d1b5d4daa22c0963832e258675659e13b205288e2a19d49512543ba14bb9ed",
+  "stamp": {
+    "engine": "claude",
+    "model": "claude-fable-5-2",
+    "time": "2026-11-28T05:21:59Z",
+    "vitr": "0.1.0.dev0"
+  },
+  "tests": [],
+  "title": "Set a model for Vitr's codex reviewer",
+  "verdict": "APPROVED"
+}

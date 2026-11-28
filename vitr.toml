@@ -10,6 +10,7 @@ topics = "Vault/docs/vitr-topics.toml"
 [reviewer]
 instructions = "Vault/docs/vitr-reviewer.md"
 engines = ["claude", "codex"]
+models = { codex = "gpt-6.1-sol" }
 
 [change_classes]
 docs = { tests = "changed" }
