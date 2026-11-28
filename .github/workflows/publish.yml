@@ -5,11 +5,19 @@ on:
     types: [published]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
+  test:
+    uses: ./.github/workflows/tests.yml
+
   publish:
+    needs: test
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
+      contents: read
       id-token: write
     steps:
       - uses: actions/checkout@v4
@@ -18,4 +26,35 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install build
       - run: python -m build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
+
+  bundles:
+    needs: publish
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - run: python -m pip install dist/*.whl
+      - name: Build the plugin bundles
+        run: |
+          version=$(python -c "import vitr; print(vitr.__version__)")
+          for client in claude codex; do
+            vitr skills bundle "$client" "bundles/$client"
+            (cd "bundles/$client" && zip -r "../../vitr-$client-plugin-$version.zip" .)
+          done
+      - name: Attach the bundles to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" vitr-*-plugin-*.zip --repo "${{ github.repository }}"

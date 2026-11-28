@@ -1,0 +1,177 @@
+{
+  "acceptance": [
+    {
+      "criterion": ".github/workflows/tests.yml runs on every push and pull request, on Python 3.11 and 3.13. Each matrix job checks out the repository, runs `pip install -e .`, installs pytest explicitly as a workflow step, and runs `python -m pytest`. A failing test fails the job.",
+      "id": "A1"
+    },
+    {
+      "criterion": "The test steps are defined once: tests.yml is also callable from another workflow, and publish.yml runs it as its first job instead of repeating the steps. The publish job needs that job, so nothing is built or uploaded to PyPI when a test fails.",
+      "id": "A2"
+    },
+    {
+      "criterion": "The publish job keeps the `pypi` environment and trusted publishing, and is the only job granted the id-token write permission. Its build and upload steps are otherwise unchanged.",
+      "id": "A3"
+    },
+    {
+      "criterion": "A bundles job needs the publish job. It installs the built wheel (not an editable install), runs `vitr skills bundle claude <dir>` and `vitr skills bundle codex <dir>` into separate directories, and zips each into `vitr-<client>-plugin-<version>.zip`, where <version> is the version the installed package reports. Each archive holds the plugin manifest directory, the MCP server file and the skills folder exactly as the command wrote them.",
+      "id": "A4"
+    },
+    {
+      "criterion": "The bundles job attaches both archives to the release that triggered the workflow with `gh release upload`, authenticating with the workflow's own GitHub credential by reference. It runs only for a release event; a manual dispatch never attempts an upload with no release to attach to.",
+      "id": "A5"
+    },
+    {
+      "criterion": "Permissions are least-privilege: both workflows default to read-only contents, the contents write permission is granted only to the bundles job, and the test jobs hold neither write permission nor the id-token permission. No credential, key or personal data appears in either file.",
+      "id": "A6"
+    },
+    {
+      "criterion": "No path matched by [code] include (src/**, tests/**, pyproject.toml) changes, so no dependency or extra is added to the package, and the existing test suite passes unchanged.",
+      "id": "A7"
+    }
+  ],
+  "base": "af0c287970bd53b707db98fff38311110bea02e8",
+  "change_class": "docs",
+  "classifications": {
+    "api_version": "none",
+    "authentication": "none",
+    "protected_effects": []
+  },
+  "data_types": [],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "The tests workflow passes on a push for both Python versions",
+        "`git diff <base> -- pyproject.toml` is empty"
+      ],
+      "affected_paths": [
+        ".github/workflows/tests.yml",
+        ".github/workflows/publish.yml"
+      ],
+      "id": "F001",
+      "origin": "initial",
+      "reproduction": "Read pyproject.toml: there is no dependencies list and no optional-dependencies table. In a fresh virtual environment run `pip install -e .` and then `python -m pytest`.",
+      "required_behavior": "The workflow installs pytest itself as a step before running the suite. pyproject.toml stays unchanged: pytest is not added as a core dependency, and the proposal's promise of no code path change holds.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "The test job as proposed cannot run. `pip install -e .` installs only Vitr, which declares no dependencies and no test extra, so `python -m pytest` fails with a missing module on a fresh runner. Every push, pull request and release would fail, and the release would never publish."
+    },
+    {
+      "acceptance_checks": [
+        "The bundles job carries a condition on the release event",
+        "A published release shows both plugin archives as assets"
+      ],
+      "affected_paths": [
+        ".github/workflows/publish.yml"
+      ],
+      "id": "F002",
+      "origin": "initial",
+      "reproduction": "Read the `on:` block of .github/workflows/publish.yml at the base commit: it lists both the release event and workflow_dispatch. On a dispatch run the release tag in the event context is empty.",
+      "required_behavior": "The bundles job runs only for a release event and uploads to that release's tag. A manual dispatch skips the upload instead of failing.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "publish.yml is also triggered by manual dispatch, where there is no release. The proposed bundles job would run `gh release upload` with no release tag and fail after the package has already been uploaded to PyPI."
+    },
+    {
+      "acceptance_checks": [
+        "publish.yml contains no pytest command of its own",
+        "tests.yml declares the workflow_call trigger"
+      ],
+      "affected_paths": [
+        ".github/workflows/tests.yml",
+        ".github/workflows/publish.yml"
+      ],
+      "id": "F003",
+      "origin": "initial",
+      "reproduction": "Compare the proposal's description of the two workflows with the constitution's governance principle on one owner per concern.",
+      "required_behavior": "tests.yml owns the test steps and is callable; publish.yml calls it as the job the publish job needs.",
+      "risk": "low",
+      "state": "open",
+      "summary": "Running \"the same tests\" in publish.yml by copying the steps gives the test recipe two owners that will drift (Python versions, install steps)."
+    },
+    {
+      "acceptance_checks": [
+        "The version in each archive's file name equals the version in its plugin manifest"
+      ],
+      "affected_paths": [
+        ".github/workflows/publish.yml"
+      ],
+      "id": "F004",
+      "origin": "initial",
+      "reproduction": "Read src/vitr/skills.py `bundle`: the manifest version is the package's own version. Read src/vitr/cli.py: `vitr --version` prints it.",
+      "required_behavior": "The archive name uses the version reported by the installed wheel, so name and manifest agree. Preferably the wheel is built once and passed between jobs as an artifact, so the bundles come from the same build that was published.",
+      "risk": "low",
+      "state": "open",
+      "summary": "The archive name's version has no stated source. The release tag and the package version can differ, while the plugin manifest inside always carries the package version; and the bundles job rebuilds the wheel separately from the one published."
+    },
+    {
+      "acceptance_checks": [
+        "Each workflow has a top-level permissions block with read-only contents",
+        "Only the bundles job lists contents write, and only the publish job lists the id-token permission"
+      ],
+      "affected_paths": [
+        ".github/workflows/tests.yml",
+        ".github/workflows/publish.yml"
+      ],
+      "id": "F005",
+      "origin": "initial",
+      "reproduction": "Read the proposal: only two job-level grants are named. Read .github/workflows/publish.yml at the base commit: it has no workflow-level permissions block.",
+      "required_behavior": "Both workflows default to read-only contents. Write permissions are granted per job only: id-token to publish, contents write to bundles. The upload step names the workflow credential only by reference.",
+      "risk": "low",
+      "state": "open",
+      "summary": "The proposal sets permissions only for the publish and bundles jobs. Without a workflow-level default, the test jobs, which run repository and pull-request code, receive whatever the repository default grants."
+    },
+    {
+      "acceptance_checks": [
+        "No file under tests/ changes",
+        "A push run of the tests workflow and a release run of the publish workflow both complete with the expected jobs"
+      ],
+      "affected_paths": [
+        ".github/workflows/tests.yml",
+        ".github/workflows/publish.yml",
+        "tests/"
+      ],
+      "id": "F006",
+      "origin": "initial",
+      "reproduction": "Read vitr.toml [code] include and [change_classes]; read src/vitr/spec.py `verify`, which enforces coverage only for classes with tests = spec.",
+      "required_behavior": "No test that reads .github/ is added. A1 to A6 are confirmed by reading the two files and by observing a push run and a release run.",
+      "risk": "low",
+      "state": "open",
+      "summary": "Criteria A1 to A6 have no automated test. Workflow files are non-code under [code] include, and a test under tests/ that read them would let non-code files affect the tests, which constitution rule 5 forbids. The project has no class for build configuration; `docs` (tests = changed) is the only class whose rules fit a change with no code path, so the specification stays valid with these criteria confirmed by inspection and by the first workflow runs."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0003-reviews-bind-to-code.md",
+    "Vault/docs/decisions/0005-client-skills-packaging.md",
+    "Vault/docs/vitr-reviewer.md"
+  ],
+  "scope": [
+    ".github/workflows/tests.yml",
+    ".github/workflows/publish.yml",
+    "Vault/proposals/0003-release-workflow.md",
+    "Vault/specs/**"
+  ],
+  "seal": "842767c4983d49894782c02ff6155a85b9631e9f135b675aef8d69bbf9e79eb2",
+  "stamp": {
+    "engine": "claude",
+    "model": "claude-fable-5-2",
+    "time": "2026-11-28T01:55:57Z",
+    "vitr": "0.1.0.dev0"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A7"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "The existing suite passes with no code path changed; it is also the exact suite the new workflows run, including the bundle test that exercises the command the bundles job calls.",
+      "target": "tests"
+    }
+  ],
+  "title": "Test every push and release, and attach plugin bundles to releases",
+  "verdict": "APPROVED"
+}
