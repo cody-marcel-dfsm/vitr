@@ -1,6 +1,6 @@
 # Vitr design
 
-Status: implemented in 0.1.0.dev0, except a built-in vector index retriever.
+Status: implemented in 0.1.0.dev0.
 
 ## Purpose
 
@@ -163,6 +163,13 @@ The corpus is the project's knowledge, organized for learning how the project be
 - **Patterns:** curated code examples of the project's accepted approaches.
 - **Index:** an optional vector index over the corpus and patterns. When present it is the first retrieval step. Retrievers are extensions (`vitr.retrievers`).
 
+**The index.** `[corpus] index` names a retriever by `kind`; the other keys belong to that retriever. A retriever is a factory that takes the project configuration and returns an object with two methods:
+
+- `build(documents)` takes every corpus document as `(path, text)` and returns the integers `documents` (source documents in the index afterwards), `chunks_added` and `chunks_removed`.
+- `query(text, limit)` returns at most `limit` items, nearest first, each with the string keys `source` and `text`. Each item reaches the reviewer as a data item labelled `retrieved <source>`.
+
+The built-in `chroma` retriever (`pip install vitr[chroma]`) reads `path` (relative to the project root, default `.vitr/index`) and `collection` (default `vitr`). It splits each document into fixed-size character chunks with overlap, with sources `<path>#<n>`, and refreshes incrementally: an unchanged document is left as indexed, a changed one has its chunks replaced, and a removed one has its chunks deleted. An index is built with `vitr index` before any step can retrieve from it; until then every step that reads the corpus fails plainly with an `ERROR` telling the user to run `vitr index`, and so does any failure of the index or its embedding model. A missing `chromadb` package fails the same way, naming `vitr[chroma]`. The retriever turns off Chroma's anonymized telemetry.
+
 ## Delta review
 
 A review series keeps, for every code path and validation, the content digest it was reviewed at. A later round re-examines code paths whose content changed, along with the paths that depend on them, and every open finding. Unchanged coverage and passing validations carry forward with their original evidence. The final approval always covers the whole current candidate.
@@ -248,7 +255,7 @@ The reviewer runs in a separate process with no session history. The project's r
 Vitr discovers extensions through Python entry points:
 
 - `vitr.engines`: reviewer process adapters.
-- `vitr.retrievers`: corpus retrieval, such as vector indexes.
+- `vitr.retrievers`: corpus retrieval, such as vector indexes (`chroma` ships with Vitr).
 - `vitr.runners`: test runners that run a specification's tests and record per-test results (`pytest` and `node --test` ship with Vitr).
 - `vitr.checks`: deterministic checks a project adds to proposal and review steps.
 
@@ -262,7 +269,7 @@ Vitr discovers extensions through Python entry points:
 | `vitr verify <spec>` | Checks a specification's shape, seal, coverage and base. Deterministic. |
 | `vitr test <spec>` | Runs the specification's tests on the committed code and records the result against its code digest. Deterministic. |
 | `vitr review` | Reviews the finished change and writes a receipt on approval. |
-| `vitr index` | Builds or refreshes the corpus index. |
+| `vitr index` | Builds or refreshes the corpus index, and reports `documents`, `chunks_added` and `chunks_removed`. Deterministic. |
 | `vitr status` | Shows the current series, open findings and coverage. |
 | `vitr skills install` | Installs the client skills into the project's agent skill directories. |
 | `vitr skills check` | Reports installed client skills older than the installed Vitr. |

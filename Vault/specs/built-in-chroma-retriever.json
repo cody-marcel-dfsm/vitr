@@ -1,0 +1,283 @@
+{
+  "acceptance": [
+    {
+      "criterion": "The core stays on the standard library: pyproject.toml declares no runtime dependencies, declares the optional extra chroma = [\"chromadb>=1.0\"], and registers a `chroma` entry in the `vitr.retrievers` group that extensions.load resolves to a callable taking the Config. Importing `vitr` and importing `vitr.retrievers.chroma` does not import `chromadb`.",
+      "id": "A1"
+    },
+    {
+      "criterion": "When `chromadb` cannot be imported, using the chroma retriever raises a ConfigError whose message names `vitr[chroma]`; `vitr index` then returns status ERROR with that message, and no other retriever or index is substituted.",
+      "id": "A2"
+    },
+    {
+      "criterion": "The retriever reads `index.path` relative to the project root (default `.vitr/index`) and `index.collection` (default `vitr`) from the Config; a value that is not a non-empty string raises ConfigError.",
+      "id": "A3"
+    },
+    {
+      "criterion": "build splits each document into fixed-size character chunks with overlap that together cover the whole text; chunk ids are `<path>#<n>` with n counting from 0 per document, and each chunk's metadata holds the source path and the SHA-256 of the document's full text. A document shorter than one chunk yields one chunk.",
+      "id": "A4"
+    },
+    {
+      "criterion": "build is incremental: a source whose text digest is unchanged is neither deleted nor re-embedded; a changed source has all its earlier chunks removed and its new chunks added, leaving no stale chunk when it shrinks; a source no longer among the documents has all its chunks removed.",
+      "id": "A5"
+    },
+    {
+      "criterion": "build returns a mapping of integers `documents` (source documents in the index after the build), `chunks_added` and `chunks_removed`. The `vitr index` result keeps `step`, `class` (deterministic), `status`, `verdict` and an integer `documents`, and adds integer `chunks_added` and `chunks_removed`. A second build with no corpus change reports 0 added and 0 removed.",
+      "id": "A6"
+    },
+    {
+      "criterion": "query(text, limit) returns at most `limit` items, nearest first, each a mapping with exactly the string keys `source` (`<path>#<n>`) and `text` (the chunk text). It returns fewer items when the collection holds fewer chunks and an empty list for an existing, empty collection.",
+      "id": "A7"
+    },
+    {
+      "criterion": "query against an index whose collection does not exist raises a VitrError telling the user to run `vitr index`. With the index configured but not built, `vitr propose` returns status ERROR with that message, writes no specification, and the reviewer engine is not run.",
+      "id": "A8"
+    },
+    {
+      "criterion": "A failure raised by chromadb or the embedding function during build or query surfaces as a VitrError, so `vitr index`, `ask`, `propose` and `review` return an ERROR result object instead of an uncaught exception.",
+      "id": "A9"
+    },
+    {
+      "criterion": "After `vitr index` on a project with a configured chroma index, `vitr propose` gives the reviewer the retrieved chunks as data items labelled `retrieved <path>#<n>`, using an embedding function injected through the factory so no model is downloaded in tests.",
+      "id": "A10"
+    },
+    {
+      "criterion": "The tests workflow runs the suite both on a core-only install (without the chroma extra, excluding only tests/test_chroma.py) and on an install with `.[chroma]` (the whole suite). tests/test_chroma.py fails, not skips, when chromadb is absent.",
+      "id": "A11"
+    }
+  ],
+  "base": "5f7203d89c16e02100dafe48cb1b540d14378a08",
+  "change_class": "feature",
+  "classifications": {
+    "api_version": "none",
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract"
+    ]
+  },
+  "data_types": [
+    "vitr index result (adds chunks_added, chunks_removed)",
+    "vitr.retrievers retriever interface (factory(config), build(documents) -> counts mapping, query(text, limit) -> items)",
+    "[corpus] index table (kind, path, collection)"
+  ],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "tests/test_retrieval.py::test_index_result_reports_counts passes",
+        "The design describes the index result and the retriever interface"
+      ],
+      "affected_paths": [
+        "src/vitr/steps.py",
+        "src/vitr/retrievers/chroma.py",
+        "Vault/docs/design/review-process.md"
+      ],
+      "id": "F001",
+      "origin": "initial",
+      "reproduction": "Read src/vitr/steps.py:496-504: `count = retriever.build(...)` goes straight into `\"documents\": count`. The proposal names three numbers and no result shape.",
+      "required_behavior": "State the contract before implementing: build returns a mapping of integers `documents`, `chunks_added`, `chunks_removed`; the `vitr index` result keeps an integer `documents` and adds integer `chunks_added` and `chunks_removed`. The design documents this result and the retriever interface.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "The `vitr index` result is not designed. The proposal has build return the documents indexed plus chunks added and removed, but steps.index places whatever build returns into the result's `documents` field, so a non-integer return would change that field's type, and the chunk counts have no named place in the result."
+    },
+    {
+      "acceptance_checks": [
+        "tests/test_chroma.py::test_chroma_failures_are_vitr_errors passes"
+      ],
+      "affected_paths": [
+        "src/vitr/retrievers/chroma.py"
+      ],
+      "id": "F002",
+      "origin": "initial",
+      "reproduction": "Read src/vitr/steps.py:502, :107, :179 and src/vitr/cli.py:88: only VitrError (and OSError in the CLI) is turned into an ERROR result. Raise any other exception from a retriever's build or query.",
+      "required_behavior": "The chroma retriever converts failures from chromadb and the embedding function during build and query into VitrError with the underlying message, so every step returns an ERROR result.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "Only the missing package and the missing collection are given plain failures. Any other chromadb or embedding failure (a failed first-use model download, a corrupt or incompatible index directory, an embedding dimension mismatch) is not a VitrError, and steps.index, ask, propose and review catch only VitrError, so the step would end in a traceback with no result object and, for model steps, no run record."
+    },
+    {
+      "acceptance_checks": [
+        "tests/test_retrieval.py::test_workflow_tests_core_and_extra passes",
+        "tests/test_retrieval.py::test_core_does_not_import_chromadb passes on an install without the extra"
+      ],
+      "affected_paths": [
+        ".github/workflows/tests.yml",
+        "tests/test_chroma.py",
+        "tests/test_retrieval.py"
+      ],
+      "id": "F003",
+      "origin": "initial",
+      "reproduction": "Read .github/workflows/tests.yml:22 (bare install today) and src/vitr/runners/__init__.py:15 (outcome is decided by the exit code only; a skipped test exits 0).",
+      "required_behavior": "The workflow runs the suite on a core-only install, excluding only the chroma test file, and on an install with the extra, running everything. Tests that need chromadb import it directly and fail when it is absent; the tests that need no chromadb (core import, entry point, missing package, index result) live in a file that runs on the core-only install.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "Installing `.[chroma]` in the only test job removes the evidence that the core runs on the standard library alone: today the workflow installs the bare package, which proves it. Separately, if the chroma tests skip when chromadb is absent, `vitr test` records a pass for them, because the pytest runner treats exit code 0 as passed."
+    },
+    {
+      "acceptance_checks": [
+        "The design's status line no longer lists the retriever as unimplemented and its configuration and extension sections describe the keys, interface and result",
+        "The architecture module table has a retrievers/ row"
+      ],
+      "affected_paths": [
+        "Vault/docs/design/review-process.md",
+        "Vault/docs/architecture.md"
+      ],
+      "id": "F004",
+      "origin": "initial",
+      "reproduction": "Compare the proposal's last sentences with the design's Corpus, Project configuration and Extension points sections: none describes `collection`, the retriever's build and query, or the index result.",
+      "required_behavior": "The design documents the `[corpus] index` keys for the chroma kind, the retriever interface, the `vitr index` result and the plain failure when the index has not been built. The architecture module table lists `retrievers/`, and its extension paragraph names the built-in `chroma` retriever beside the built-in engines and runners.",
+      "risk": "low",
+      "state": "open",
+      "summary": "The proposal's documentation updates stop at the design's status line and the architecture module table. The new `index.collection` key, the `index.path` default, the retriever interface and the fact that an index must be built with `vitr index` before a step can retrieve are contracts the design owns and would be left undocumented."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0004-clean-open-source-design.md"
+  ],
+  "scope": [
+    "src/vitr/retrievers/__init__.py",
+    "src/vitr/retrievers/chroma.py",
+    "src/vitr/steps.py",
+    "pyproject.toml",
+    ".github/workflows/tests.yml",
+    "tests/test_retrieval.py",
+    "tests/test_chroma.py",
+    "README.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/architecture.md",
+    "Vault/proposals/0006-chroma-retriever.md",
+    "Vault/specs/**"
+  ],
+  "seal": "6d405efaf712e5206829b695d86cbeaf5af4e76f2e82e12fb13bd7fe1f4a4310",
+  "stamp": {
+    "engine": "claude",
+    "model": "claude-fable-5-2",
+    "time": "2026-11-28T15:31:20Z",
+    "vitr": "0.1.0.dev0"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "In a fresh interpreter, importing vitr and vitr.retrievers.chroma leaves chromadb out of sys.modules.",
+      "target": "tests/test_retrieval.py::test_core_does_not_import_chromadb"
+    },
+    {
+      "covers": [
+        "A1"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "pyproject.toml has no runtime dependencies, has the chroma extra, and the vitr.retrievers chroma entry resolves through extensions.load.",
+      "target": "tests/test_retrieval.py::test_chroma_entry_point_and_extra"
+    },
+    {
+      "covers": [
+        "A2"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "With chromadb made unimportable, the retriever raises ConfigError naming vitr[chroma] and vitr index returns ERROR with that message.",
+      "target": "tests/test_retrieval.py::test_missing_package_fails_plainly"
+    },
+    {
+      "covers": [
+        "A6"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "With a stand-in retriever, steps.index returns integer documents, chunks_added and chunks_removed beside the unchanged step fields.",
+      "target": "tests/test_retrieval.py::test_index_result_reports_counts"
+    },
+    {
+      "covers": [
+        "A11"
+      ],
+      "id": "T5",
+      "layer": "unit",
+      "purpose": "The tests workflow contains a core-only install that excludes only tests/test_chroma.py and an install of the chroma extra that runs everything; tests/test_chroma.py imports chromadb without a skip.",
+      "target": "tests/test_retrieval.py::test_workflow_tests_core_and_extra"
+    },
+    {
+      "covers": [
+        "A3"
+      ],
+      "id": "T6",
+      "layer": "unit",
+      "purpose": "Default and configured path and collection are honored, and invalid values raise ConfigError.",
+      "target": "tests/test_chroma.py::test_index_settings"
+    },
+    {
+      "covers": [
+        "A4"
+      ],
+      "id": "T7",
+      "layer": "unit",
+      "purpose": "Chunk sizes, overlap, full coverage of the text, ids and metadata are as specified, including a short document.",
+      "target": "tests/test_chroma.py::test_chunking"
+    },
+    {
+      "covers": [
+        "A5",
+        "A6"
+      ],
+      "id": "T8",
+      "layer": "unit",
+      "purpose": "Unchanged sources are not re-embedded, changed and removed sources lose their old chunks, and the returned counts match, including a no-change rebuild.",
+      "target": "tests/test_chroma.py::test_incremental_build"
+    },
+    {
+      "covers": [
+        "A7"
+      ],
+      "id": "T9",
+      "layer": "unit",
+      "purpose": "Items have exactly source and text, come nearest first under a deterministic embedding, respect the limit, and an empty collection returns an empty list.",
+      "target": "tests/test_chroma.py::test_query_shape_and_order"
+    },
+    {
+      "covers": [
+        "A8"
+      ],
+      "id": "T10",
+      "layer": "unit",
+      "purpose": "Querying before any build raises a VitrError that says to run vitr index.",
+      "target": "tests/test_chroma.py::test_query_without_index"
+    },
+    {
+      "covers": [
+        "A8"
+      ],
+      "id": "T11",
+      "layer": "unit",
+      "purpose": "propose with an unbuilt index returns ERROR, writes no specification and never calls the engine.",
+      "target": "tests/test_chroma.py::test_propose_without_index_is_error"
+    },
+    {
+      "covers": [
+        "A9"
+      ],
+      "id": "T12",
+      "layer": "unit",
+      "purpose": "An exception from the embedding function or the chromadb client during build and query becomes a VitrError and an ERROR step result.",
+      "target": "tests/test_chroma.py::test_chroma_failures_are_vitr_errors"
+    },
+    {
+      "covers": [
+        "A10",
+        "A6"
+      ],
+      "id": "T13",
+      "layer": "unit",
+      "purpose": "vitr index builds a real collection with an injected embedding function, and the following propose prompt carries the retrieved items under their source labels.",
+      "target": "tests/test_chroma.py::test_index_then_propose_receives_retrieved"
+    }
+  ],
+  "title": "Built-in Chroma retriever",
+  "verdict": "APPROVED"
+}

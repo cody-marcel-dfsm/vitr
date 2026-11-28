@@ -15,6 +15,9 @@ classifiers = [
     "Topic :: Software Development :: Quality Assurance",
 ]
 
+[project.optional-dependencies]
+chroma = ["chromadb>=1.0"]
+
 [project.urls]
 Homepage = "https://github.com/cody-marcel-dfsm/vitr"
 
@@ -28,6 +31,9 @@ codex = "vitr.engines.codex:run"
 [project.entry-points."vitr.runners"]
 pytest = "vitr.runners:pytest"
 node = "vitr.runners:node"
+
+[project.entry-points."vitr.retrievers"]
+chroma = "vitr.retrievers.chroma:Chroma"
 
 [tool.hatch.version]
 path = "src/vitr/__init__.py"

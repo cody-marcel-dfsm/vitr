@@ -37,6 +37,7 @@ config  corpus   prompt   records   spec, gitio          support
 | `spec.py` | The seal, the privacy scan and verification of a specification. |
 | `records.py` | The `.vitr/` store: runs, review series, repeats, test results and receipts. |
 | `runners/` | Running one test target and reporting its outcome. |
+| `retrievers/` | The built-in `chroma` vector index: incremental builds and nearest-first queries. It imports `chromadb` only when the index is opened. |
 | `skills.py`, `init.py` | Installing and bundling the client skills, and writing a starter project. |
 | `reviewer/`, `schemas/` | Package data given only to the reviewer process: its role, step instructions and response schemas. |
 | `skills/` | Package data for implementing agents: the client skills. |
@@ -105,5 +106,5 @@ Extension groups, commands and packaging are defined in the design's
 [Commands](design/review-process.md#commands),
 [Client skills](design/review-process.md#client-skills) and
 [Packaging](design/review-process.md#packaging) sections. The built-in engines (`claude`,
-`codex`) and runners (`pytest`, `node`) are registered in `pyproject.toml` like any third-party
+`codex`), runners (`pytest`, `node`) and retriever (`chroma`) are registered in `pyproject.toml` like any third-party
 extension.

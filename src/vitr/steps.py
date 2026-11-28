@@ -498,7 +498,9 @@ def index(config: Config) -> dict[str, Any]:
         if not config.index:
             raise VitrError("[corpus] index is not configured in vitr.toml")
         retriever = extensions.retriever(config)
-        count = retriever.build(corpus.documents(config))
+        counts = retriever.build(corpus.documents(config))
     except VitrError as error:
         return failure("index", "deterministic", error)
-    return {"step": "index", "class": "deterministic", "status": "COMPLETE", "verdict": None, "documents": count}
+    return {"step": "index", "class": "deterministic", "status": "COMPLETE", "verdict": None,
+            "documents": counts["documents"], "chunks_added": counts["chunks_added"],
+            "chunks_removed": counts["chunks_removed"]}
