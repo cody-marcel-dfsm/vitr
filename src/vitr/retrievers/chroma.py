@@ -58,24 +58,29 @@ class Chroma:
         return {} if self.embedding_function is None else {"embedding_function": self.embedding_function}
 
     def build(self, documents: list[tuple[str, str]]) -> dict[str, int]:
-        client = self._client()
         try:
+            client = self._client()
             collection = client.get_or_create_collection(self.name, metadata={"hnsw:space": "cosine"},
                                                          **self._options())
             stored = collection.get(include=["metadatas"])
-            indexed: dict[str, tuple[str, list[str]]] = {}
+            indexed: dict[str, list[tuple[str, dict]]] = {}
             for ident, metadata in zip(stored["ids"], stored["metadatas"]):
-                digest, ids = indexed.setdefault(metadata["source"], (metadata["sha256"], []))
-                ids.append(ident)
+                indexed.setdefault(metadata["source"], []).append((ident, metadata))
             current = {path: (sha256(text), text) for path, text in documents}
-            stale = [ident for source, (digest, ids) in indexed.items()
-                     if source not in current or current[source][0] != digest for ident in ids]
+
+            def complete(source: str) -> bool:
+                entries = indexed[source]
+                return all(m["sha256"] == current[source][0] and m["chunks"] == len(entries) for _, m in entries)
+
+            stale = [ident for source, entries in indexed.items()
+                     if source not in current or not complete(source) for ident, _ in entries]
             added = []
             for path, (digest, text) in current.items():
-                if path in indexed and indexed[path][0] == digest:
+                if path in indexed and complete(path):
                     continue
-                for number, chunk in enumerate(chunks(text)):
-                    added.append((f"{path}#{number}", chunk, {"source": path, "sha256": digest}))
+                parts = chunks(text)
+                for number, chunk in enumerate(parts):
+                    added.append((f"{path}#{number}", chunk, {"source": path, "sha256": digest, "chunks": len(parts)}))
             if stale:
                 collection.delete(ids=stale)
             batch = client.get_max_batch_size()
@@ -90,10 +95,13 @@ class Chroma:
         return {"documents": len(current), "chunks_added": len(added), "chunks_removed": len(stale)}
 
     def query(self, text: str, limit: int) -> list[dict[str, str]]:
-        client = self._client()
+        missing = f"The chroma index {self.path} has no collection {self.name!r}; run `vitr index`"
+        if not self.path.is_dir():
+            raise VitrError(missing)
         try:
+            client = self._client()
             if self.name not in [getattr(c, "name", c) for c in client.list_collections()]:
-                raise VitrError(f"The chroma index {self.path} has no collection {self.name!r}; run `vitr index`")
+                raise VitrError(missing)
             collection = client.get_collection(self.name, **self._options())
             count = collection.count()
             if count == 0:
