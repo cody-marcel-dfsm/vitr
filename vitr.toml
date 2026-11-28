@@ -17,7 +17,7 @@ bug_fix = { tests = "spec" }
 feature = { tests = "spec", layers = ["unit"] }
 
 [code]
-include = ["src/**", "tests/**", "pyproject.toml"]
+include = ["src/**", "tests/**", "pyproject.toml", ".github/workflows/**"]
 
 [tests]
 runner = "pytest"

@@ -1,0 +1,98 @@
+{
+  "acceptance": [
+    {
+      "criterion": "In vitr.toml, `[code] include` is exactly `[\"src/**\", \"tests/**\", \"pyproject.toml\", \".github/workflows/**\"]`. No `exclude` is added and no other table or key in vitr.toml changes.",
+      "id": "A1"
+    },
+    {
+      "criterion": "Every file under .github/workflows/ in a commit (today tests.yml and publish.yml) is a code path: a commit that differs from another only in a workflow file has a different code digest and a different review request identity for the same specification and request words, so its review is not recorded as a repeat, and `vitr test` refuses to run while a workflow file has uncommitted changes.",
+      "id": "A2"
+    },
+    {
+      "criterion": "The code set gains nothing else: vitr.toml, everything under Vault/, and other files outside the four patterns (including .github files outside workflows/) stay non-code, so two commits that differ only in those files keep the same code digest and request identity.",
+      "id": "A3"
+    },
+    {
+      "criterion": "No file under src/, tests/, .github/workflows/ or pyproject.toml changes, the generic `[code]` example in Vault/docs/design/review-process.md stays as it is, and the existing test suite passes unchanged.",
+      "id": "A4"
+    }
+  ],
+  "base": "8c4d67af5d35444046e1ad5d3ac69ff3177cf302",
+  "change_class": "docs",
+  "classifications": {
+    "api_version": "none",
+    "authentication": "none",
+    "protected_effects": []
+  },
+  "data_types": [],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "`git diff <base> -- src tests pyproject.toml .github` is empty",
+        "The review result for a later commit that edits only a workflow file carries a request identity different from its parent's"
+      ],
+      "affected_paths": [
+        "vitr.toml",
+        "tests/"
+      ],
+      "id": "F001",
+      "origin": "initial",
+      "reproduction": "Read vitr.toml `[change_classes]` and `[code]`; read src/vitr/spec.py `verify`, which enforces coverage only for classes with tests = spec; read tests/helpers.py, where every test builds its own project and configuration.",
+      "required_behavior": "No test that reads the repository's vitr.toml or .github/ is added. A1 is confirmed by reading vitr.toml. A2 and A3 are confirmed by inspection of the pattern against src/vitr/gitio.py `_pattern` (`.github/workflows/**` matches every path below that directory, and the leading dot is matched literally) and by observing that the review of this change lists no workflow path as missing from the code set.",
+      "risk": "low",
+      "state": "open",
+      "summary": "Criteria A1 to A3 have no automated test. The change touches only vitr.toml, which is non-code, and a test under tests/ that read the repository's own vitr.toml would let a non-code file affect the tests, which constitution rule 5 forbids. The project has no class for configuration changes; `docs` (tests = changed) is the only class whose rules fit a change with no code path."
+    },
+    {
+      "acceptance_checks": [
+        "`vitr test` for this specification is run after vitr.toml is committed and its result is recorded against the new code digest",
+        "No file under `.vitr/` is edited by hand"
+      ],
+      "affected_paths": [
+        "vitr.toml"
+      ],
+      "id": "F002",
+      "origin": "initial",
+      "reproduction": "Read src/vitr/steps.py: the code set is computed from `config.code_include` each time a step runs, and `_dirty_code` builds its pathspecs from the same list. Read the design's Request identity section: the digest covers every code path as `[code]` defines it. Read the architecture's Records table: test results are stored per specification seal and code digest.",
+      "required_behavior": "Earlier records are left as written; nothing is migrated or rewritten. After the edit, run `vitr test` for this specification on the commit that carries it, so the recorded result uses the new digest.",
+      "risk": "low",
+      "state": "open",
+      "summary": "The wider code set takes effect when vitr.toml is edited in the working tree, not \"from this commit on\": configuration is read live. From that moment every commit holding workflow files gets a new code digest, so test results and receipts already recorded under `.vitr/` for such commits (including the base commit) no longer match a recomputed digest or identity. Any specification still in progress needs `vitr test` run again before its review, and workflow edits must now be committed before `vitr test` runs."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0002-fresh-assessment-and-repeats.md",
+    "Vault/docs/decisions/0003-reviews-bind-to-code.md",
+    "Vault/docs/vitr-reviewer.md",
+    "Vault/specs/test-every-push-and-release-and-attach-plugin-bundles-to-rel.json"
+  ],
+  "scope": [
+    "vitr.toml",
+    "Vault/proposals/0004-workflows-are-code.md",
+    "Vault/specs/**"
+  ],
+  "seal": "9e15feaab8510d2358574d89eed15d43f7a64348591b331c5c6c4dcc56e8125b",
+  "stamp": {
+    "engine": "claude",
+    "model": "claude-fable-5-2",
+    "time": "2026-11-28T02:41:08Z",
+    "vitr": "0.1.0.dev0"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A4"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "The existing suite passes with no source or test file changed. It runs against throwaway projects with their own configuration, so it also shows that Vitr's own vitr.toml does not affect the tests.",
+      "target": "tests"
+    }
+  ],
+  "title": "Classify GitHub workflows as code in Vitr's own configuration",
+  "verdict": "APPROVED"
+}
