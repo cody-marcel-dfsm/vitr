@@ -196,6 +196,7 @@ index = { kind = "chroma", path = ".vitr/index" }
 [reviewer]
 instructions = "docs/vitr-reviewer.md"
 engines = ["claude", "codex"]
+models = { codex = "model-id" }
 
 [change_classes]
 docs = { tests = "changed" }
@@ -237,6 +238,8 @@ An engine adapter launches one reviewer process and returns its JSON answer.
 
 - **claude:** the Claude Code CLI in print mode, restricted to read-only tools, with the response schema enforced.
 - **codex:** the Codex CLI in its read-only sandbox, with the response schema enforced.
+
+`[reviewer] models` maps engine names to model ids. An engine with an entry runs that model. The claude engine without one runs the CLI's default model and records the model it reports. The codex engine requires an entry, because its output does not report the model, and records the configured id.
 
 The reviewer runs in a separate process with no session history. The project's reviewer instructions and Vitr's reviewer role are given only to that process. The engine and model used are recorded in every stamp. A missing engine fails the step plainly; Vitr does not switch to another engine on its own.
 
