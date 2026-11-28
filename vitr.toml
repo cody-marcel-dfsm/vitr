@@ -1,14 +1,14 @@
 [project]
 name = "vitr"
-specs = "specs"
+specs = "Vault/specs"
 
 [corpus]
-authorities = ["docs/CONSTITUTION.md", "docs/design.md"]
-decisions = "docs/decisions/"
-topics = "docs/vitr-topics.toml"
+authorities = ["Vault/docs/CONSTITUTION.md", "Vault/docs/architecture.md", "Vault/docs/design/review-process.md"]
+decisions = "Vault/docs/decisions/"
+topics = "Vault/docs/vitr-topics.toml"
 
 [reviewer]
-instructions = "docs/vitr-reviewer.md"
+instructions = "Vault/docs/vitr-reviewer.md"
 engines = ["claude", "codex"]
 
 [change_classes]

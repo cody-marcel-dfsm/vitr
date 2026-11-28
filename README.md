@@ -29,13 +29,15 @@ for Claude Code and Codex. `vitr mcp` serves the same steps as MCP tools.
 ## Vitr reviews itself
 
 This repository is a Vitr project. Its knowledge base is public: the
-[constitution](docs/CONSTITUTION.md), the [design](docs/design.md), the
-[decision records](docs/decisions/) and the [reviewer instructions](docs/vitr-reviewer.md).
+[constitution](Vault/docs/CONSTITUTION.md), the [architecture](Vault/docs/architecture.md), the
+[review process design](Vault/docs/design/review-process.md), the
+[decision records](Vault/docs/decisions/) and the [reviewer instructions](Vault/docs/vitr-reviewer.md).
+The [Vault index](Vault/README.md) lists everything, including proposals and sealed specifications.
 Changes to Vitr go through `vitr propose`, `vitr test` and `vitr review`.
 
 ## Status
 
-Pre-alpha. The design and its implementation are in [docs/design.md](docs/design.md).
+Pre-alpha. The design and its implementation are in [the review process design](Vault/docs/design/review-process.md).
 
 ## License
 

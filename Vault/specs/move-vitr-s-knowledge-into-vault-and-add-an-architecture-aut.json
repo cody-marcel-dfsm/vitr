@@ -1,0 +1,203 @@
+{
+  "acceptance": [
+    {
+      "criterion": "The design, decision records, reviewer instructions, topic map, proposals and specifications exist only under Vault/ at the paths the proposal names; no copy, stub or redirect remains under docs/, proposals/ or specs/ at the repository root.",
+      "id": "A1"
+    },
+    {
+      "criterion": "vitr.toml names only existing paths: [corpus] authorities lists Vault/docs/CONSTITUTION.md, Vault/docs/architecture.md and Vault/docs/design/review-process.md; decisions, topics and [reviewer] instructions point into Vault/docs/; [project] specs is Vault/specs. No other vitr.toml setting changes.",
+      "id": "A2"
+    },
+    {
+      "criterion": "Every reference in Vault/docs/vitr-topics.toml names an existing file and an existing heading, so corpus loading reports no topic problem; the existing twelve terms still resolve to the same sections of the moved design document.",
+      "id": "A3"
+    },
+    {
+      "criterion": "Vault/docs/CONSTITUTION.md keeps the ten existing rules with their numbers, wording and meaning unchanged. The added governance principles are limited to the six the proposal names, sit in a separate section, are written as rules for changes to Vitr itself, and state that the ten rules prevail where they differ. None weakens or contradicts a rule or an accepted decision record.",
+      "id": "A4"
+    },
+    {
+      "criterion": "The added constitution text and Vault/docs/architecture.md name no product, person or organization other than Vitr and the tools it already names, and contain no secrets, personal data or verbatim text from another project's documents.",
+      "id": "A5"
+    },
+    {
+      "criterion": "Vault/docs/architecture.md describes the modules, step flows, records and extension points as they exist at the base commit and does not contradict the design. Each JSON contract and rule is defined in one document and linked from the other, and the reviewer instructions say which document is applied as the architecture.",
+      "id": "A6"
+    },
+    {
+      "criterion": "Moved sealed specifications are byte-identical to their originals and `vitr verify` passes on each at its new path. README.md links resolve to the new paths, Vault/README.md indexes the Vault, and Vault/tmp/ is ignored by Git.",
+      "id": "A7"
+    },
+    {
+      "criterion": "No path matched by [code] include (src/**, tests/**, pyproject.toml) changes, including the starter configuration `vitr init` writes, and the existing test suite passes unchanged.",
+      "id": "A8"
+    }
+  ],
+  "base": "d49a6318058d1ad3d2573b8b744f24523b9b8b6b",
+  "change_class": "docs",
+  "classifications": {
+    "api_version": "none",
+    "authentication": "none",
+    "protected_effects": []
+  },
+  "data_types": [],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "Diff rules 1-10 of Vault/docs/CONSTITUTION.md against docs/CONSTITUTION.md at the base commit: no difference",
+        "Each added principle is one of the six named in the proposal and is worded as a rule for changes to Vitr",
+        "`git diff --stat <base> -- src tests pyproject.toml` is empty"
+      ],
+      "affected_paths": [
+        "Vault/docs/CONSTITUTION.md"
+      ],
+      "id": "F001",
+      "origin": "initial",
+      "reproduction": "Read the proposal's Recommended change against docs/CONSTITUTION.md rule 1 and its opening sentence (\"A change that breaks one is a high-risk finding\"), and against docs/decisions/0003-reviews-bind-to-code.md.",
+      "required_behavior": "The ten rules stay unchanged in number, wording and meaning. The added principles are only the six named, in their own section, written as rules for changes to Vitr itself, with the ten rules prevailing. They appear only in Vitr's own corpus, never in src/, package data or the `vitr init` template.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "The proposal replaces the constitution, the authority applied literally to every change, without giving the wording of the added governance principles. A review binds to code paths only, so this proposal is the only gate on that text. Its rationale (principles the reviewer is \"meant to enforce\", taken from other projects' constitutions) also sits close to rule 1: Vitr's reviewer enforces each project's own knowledge, and Vitr carries no other project's rules."
+    },
+    {
+      "acceptance_checks": [
+        "The author compares the added text with its source documents and confirms no shared sentences",
+        "A search of Vault/ finds no product, person or organization name beyond those already in the corpus at the base commit"
+      ],
+      "affected_paths": [
+        "Vault/docs/CONSTITUTION.md",
+        "Vault/docs/architecture.md"
+      ],
+      "id": "F002",
+      "origin": "initial",
+      "reproduction": "Read README.md \"Vitr reviews itself\" (the knowledge base is public) against the proposal's description of the principles' source.",
+      "required_behavior": "The principles are written fresh in generic terms, with no verbatim sentences from source documents and no name other than Vitr and the tools it already names.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "The added principles are \"adopted from established project constitutions\" and anonymized. This repository's knowledge base is public, so any sentence carried over verbatim, or any residual product, person or organization name, would publish another project's private content."
+    },
+    {
+      "acceptance_checks": [
+        "No JSON contract or extension point is fully specified in both documents",
+        "Module names and step flows in architecture.md match src/vitr/ at the base commit",
+        "`vitr ask` succeeds and cites the new authority paths"
+      ],
+      "affected_paths": [
+        "Vault/docs/architecture.md",
+        "Vault/docs/design/review-process.md",
+        "Vault/docs/vitr-reviewer.md",
+        "vitr.toml"
+      ],
+      "id": "F003",
+      "origin": "initial",
+      "reproduction": "Compare the proposal's contents for architecture.md with docs/design.md sections \"The sealed specification\", \"Extension points\" and \"Engines\", and read docs/vitr-reviewer.md line 3.",
+      "required_behavior": "Each contract and rule is defined in one document and linked from the other. architecture.md describes the code as it is at the base commit. The reviewer instructions name which document is applied as the architecture, and both documents are listed in [corpus] authorities.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "Adding Vault/docs/architecture.md beside the moved design creates two authorities covering the JSON contracts, records and extension points. The reviewer instructions say to apply \"the design as the architecture\", which becomes ambiguous, and duplicated definitions will drift."
+    },
+    {
+      "acceptance_checks": [
+        "`vitr ask \"What identifies a request?\"` completes without a configuration error",
+        "A search for `docs/`, `specs/` and `proposals/` outside Vault/ finds only Vault-prefixed paths in vitr.toml and README.md",
+        "`vitr verify Vault/specs/review-cohorts-for-large-candidates.json` passes"
+      ],
+      "affected_paths": [
+        "vitr.toml",
+        "Vault/docs/vitr-topics.toml",
+        "README.md"
+      ],
+      "id": "F004",
+      "origin": "initial",
+      "reproduction": "Read vitr.toml lines 3-11 and docs/vitr-topics.toml; src/vitr/corpus.py raises ConfigError from `gather` for a missing authority, directory, topic file or heading.",
+      "required_behavior": "After the change, vitr.toml and the topic map name only existing files and headings under Vault/, new specifications are written to Vault/specs, and nothing remains at the old paths.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "Every corpus path is read live and a missing one fails every step. The move must update all references together: the four [corpus] and [reviewer] paths, [project] specs (the proposal does not mention it explicitly), the twelve topic references to docs/design.md, and the README links."
+    },
+    {
+      "acceptance_checks": [
+        "`git diff -M --stat` shows the specification as a 100% rename",
+        "`vitr verify` passes on the moved file"
+      ],
+      "affected_paths": [
+        "Vault/specs/review-cohorts-for-large-candidates.json"
+      ],
+      "id": "F005",
+      "origin": "initial",
+      "reproduction": "Read specs/review-cohorts-for-large-candidates.json references; src/vitr/spec.py `seal` covers every field.",
+      "required_behavior": "Sealed specifications move byte-identical. Their old paths remain as a record of the base they were reviewed against.",
+      "risk": "low",
+      "state": "open",
+      "summary": "The existing sealed specification cites docs/ paths in its references and findings. Editing them to the new paths would break its seal."
+    },
+    {
+      "acceptance_checks": [
+        "A new numbered decision record exists and is listed by the corpus"
+      ],
+      "affected_paths": [
+        "Vault/docs/decisions/"
+      ],
+      "id": "F006",
+      "origin": "initial",
+      "reproduction": "List docs/decisions/: none covers where the corpus lives or what the constitution covers.",
+      "required_behavior": "A short decision record under Vault/docs/decisions/ states that Vitr's knowledge lives in Vault/ and that the constitution carries the added governance section.",
+      "risk": "low",
+      "state": "open",
+      "summary": "Knowledge placement and the widening of the constitution are owner decisions, but the proposal adds no decision record for them, so a later change could undo either without meeting a recorded decision."
+    },
+    {
+      "acceptance_checks": [
+        "No file under tests/ changes"
+      ],
+      "affected_paths": [
+        "tests/"
+      ],
+      "id": "F007",
+      "origin": "initial",
+      "reproduction": "Read docs/CONSTITUTION.md rule 5 and src/vitr/spec.py lines 132-138 (coverage is enforced only for `tests = \"spec\"`).",
+      "required_behavior": "No test that reads the repository's own corpus files is added; A1-A7 are confirmed by running `vitr ask` and `vitr verify` and by inspection.",
+      "risk": "low",
+      "state": "open",
+      "summary": "Criteria A1-A7 have no automated test. A test under tests/ that reads Vault/ would let non-code files affect the tests, which constitution rule 5 forbids. The project's `docs` class uses `tests = \"changed\"`, so the specification remains valid; these criteria are confirmed by the acceptance checks above."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "docs/CONSTITUTION.md",
+    "docs/design.md",
+    "docs/decisions/0003-reviews-bind-to-code.md",
+    "docs/decisions/0004-clean-open-source-design.md",
+    "docs/vitr-reviewer.md",
+    "docs/vitr-topics.toml"
+  ],
+  "scope": [
+    "Vault/**",
+    "docs/**",
+    "proposals/**",
+    "specs/**",
+    "vitr.toml",
+    "README.md",
+    ".gitignore"
+  ],
+  "seal": "8b8c9795cfbee5a6ab0051ed39bf285848096b727bff29ce8bce5c9865160a9a",
+  "stamp": {
+    "engine": "claude",
+    "model": "claude-fable-5-2",
+    "time": "2026-11-28T00:08:21Z",
+    "vitr": "0.1.0.dev0"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A8"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "The existing suite passes with no code path changed, showing the move did not alter Vitr's behavior or its starter configuration.",
+      "target": "tests"
+    }
+  ],
+  "title": "Move Vitr's knowledge into Vault and add an architecture authority",
+  "verdict": "APPROVED"
+}

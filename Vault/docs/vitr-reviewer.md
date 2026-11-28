@@ -1,6 +1,8 @@
 # Reviewer instructions for Vitr
 
-Vitr reviews its own changes. Apply the constitution literally and the design as the architecture.
+Vitr reviews its own changes. Apply the constitution literally. Apply the review process design
+(`Vault/docs/design/review-process.md`) for what Vitr does and the architecture
+(`Vault/docs/architecture.md`) for where it is done; the design defines every contract.
 
 Always high risk:
 
