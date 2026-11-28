@@ -185,3 +185,13 @@ def test_index_then_propose_receives_retrieved(indexed):
     prompt = engine.requests[0].prompt
     assert "retrieved docs/architecture.md#0" in prompt
     assert "retrieved docs/decisions/0001.md#0" in prompt
+
+
+def test_chunks_without_a_count_are_rebuilt(indexed):
+    config = indexed.config()
+    retriever = Chroma(config, Letters())
+    retriever.build([("a.md", "alpha")])
+    retriever._client().get_collection("vitr", embedding_function=Letters()).update(
+        ids=["a.md#0"], metadatas=[{"source": "a.md", "sha256": sha256("alpha"), "chunks": None}])
+    assert Chroma(config, Letters()).build([("a.md", "alpha")]) == {
+        "documents": 1, "chunks_added": 1, "chunks_removed": 1}

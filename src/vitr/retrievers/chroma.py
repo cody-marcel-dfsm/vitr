@@ -70,7 +70,7 @@ class Chroma:
 
             def complete(source: str) -> bool:
                 entries = indexed[source]
-                return all(m["sha256"] == current[source][0] and m["chunks"] == len(entries) for _, m in entries)
+                return all(m.get("sha256") == current[source][0] and m.get("chunks") == len(entries) for _, m in entries)
 
             stale = [ident for source, entries in indexed.items()
                      if source not in current or not complete(source) for ident, _ in entries]
