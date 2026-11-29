@@ -137,9 +137,9 @@ Every proposal and review records these classifications, so that deployment work
 `vitr check --base <commit> [--context <context>]` is how a build finds and runs the specification a change carries. It compares the tree at `base` with the tree at `HEAD`:
 
 - `code_paths` is the sorted list of `[code]` paths added, modified or removed in the range.
-- The range's specifications are the `.json` files under `[project] specs` added or modified in the range.
+- The range's specifications are the `.json` files under `[project] specs` (normalized to a root-relative path, so `./specs/` and `specs` name the same directory) added or modified in the range.
 - Code that changed with no changed specification rejects, with one problem naming the changed code. A range with no code change and no specification approves with nothing to run.
-- Each changed specification is verified. One that verifies has its tests run by `vitr test` at `HEAD`, recorded as that step records them. One that does not verify lists its problems and runs no tests. Every changed specification is checked, so one result reports every problem.
+- Each changed specification is verified. One that verifies has its tests run by `vitr test` at `HEAD`, recorded as that step records them. One that does not verify, or cannot be read as JSON, lists its problems and runs no tests. Every changed specification is checked, so one result reports every problem.
 - The check judges specifications as committed at `HEAD`. A changed specification whose working-tree content differs fails with `ERROR`. A test step that does not complete (uncommitted code, no runner, an interpreter that cannot start) makes the check `ERROR` with a message naming the specification. Neither is ever `APPROVED` or `REJECTED`.
 
 ```json

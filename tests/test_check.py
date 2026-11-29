@@ -221,3 +221,27 @@ def test_missing_interpreter_fails_plainly(project):
     assert "env/missing/python" in result["message"]
     assert all(call.args[0][0] != sys.executable for call in run.call_args_list)
     assert not (project.root / ".vitr/tests").exists() or not list((project.root / ".vitr/tests").iterdir())
+
+
+def test_unreadable_specification_is_named_and_others_still_run(project):
+    base = head(project)
+    valid = propose(project)
+    project.write("specs/garbled.json", "{not json")
+    project.commit("garbled spec")
+    result = steps.check(project.config(), base)
+    assert (result["status"], result["verdict"]) == ("COMPLETE", "REJECTED")
+    entries = {entry["path"]: entry for entry in result["specs"]}
+    assert entries["specs/garbled.json"]["test"] is None
+    assert "not a readable JSON specification" in entries["specs/garbled.json"]["problems"][0]
+    assert entries[valid]["test"] == "APPROVED"
+
+
+def test_specs_directory_is_normalized(project):
+    project.write("vitr.toml", CONFIG.replace('name = "sample"', 'name = "sample"\nspecs = "./specs/"'))
+    project.commit("dotted specs directory")
+    base = head(project)
+    spec = propose(project)
+    project.commit("spec")
+    result = steps.check(project.config(), base)
+    assert (result["status"], result["verdict"]) == ("COMPLETE", "APPROVED"), result
+    assert [entry["path"] for entry in result["specs"]] == [spec]

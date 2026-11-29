@@ -254,7 +254,7 @@ def check(config: Config, base: str, context: str = "implementation") -> dict[st
         changed = sorted(p for p in set(before) | set(after) if before.get(p) != after.get(p))
         code_paths = [p for p in changed if gitio.matches(p, config.code_include)
                       and not gitio.matches(p, config.code_exclude)]
-        directory = config.specs.strip("/") + "/"
+        directory = config.path(config.specs).resolve().relative_to(config.root.resolve()).as_posix() + "/"
         spec_paths = [p for p in changed if p in after and p.startswith(directory) and p.endswith(".json")]
         result = {"step": "check", "class": "deterministic", "status": "COMPLETE", "verdict": None,
                   "base": base, "commit": commit, "code_paths": code_paths, "specs": [], "problems": []}
@@ -265,7 +265,12 @@ def check(config: Config, base: str, context: str = "implementation") -> dict[st
             if not path.is_file() or path.read_bytes() != gitio.show(config.root, commit, relative):
                 raise VitrError(f"{relative} differs from its content at HEAD; commit it before checking")
         for relative in spec_paths:
-            document = read_json(config.root / relative)
+            try:
+                document = read_json(config.root / relative)
+            except ValueError as error:
+                result["specs"].append({"path": relative, "seal": None,
+                                        "problems": [f"not a readable JSON specification: {error}"], "test": None})
+                continue
             problems = specs.verify(document, config)
             entry = {"path": relative, "seal": document.get("seal") if isinstance(document, dict) else None,
                      "problems": problems, "test": None}
