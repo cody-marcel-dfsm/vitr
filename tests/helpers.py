@@ -147,3 +147,40 @@ class CohortEngine:
 
     def patch(self):
         return mock.patch("vitr.extensions.engine", lambda name: self)
+
+
+INDEXES = """
+[corpus.indexes.knowledge]
+kind = "files"
+sources = ["authorities", "decisions"]
+
+[corpus.indexes.code]
+kind = "files"
+sources = ["code"]
+"""
+
+
+class FileRetriever:
+    """A stand-in retriever: a build is the documents as JSON in its directory; a query returns them in order."""
+
+    def __init__(self, config=None, settings=None):
+        self.settings = settings
+
+    def build(self, documents, directory):
+        (Path(directory) / "documents.json").write_text(json.dumps(documents), encoding="utf-8")
+        return {"chunks": len(documents)}
+
+    def query(self, directory, text, limit):
+        documents = json.loads((Path(directory) / "documents.json").read_text(encoding="utf-8"))
+        return [{"source": path, "text": body} for path, body in documents][:limit]
+
+
+def use_retriever(make=lambda config, name: FileRetriever()):
+    """Serve every index with `make(config, name)` instead of an installed extension."""
+    return mock.patch("vitr.extensions.retriever", make)
+
+
+def indexed_project(extra: str = INDEXES) -> Project:
+    project = Project()
+    project.write("vitr.toml", CONFIG + extra)
+    return project

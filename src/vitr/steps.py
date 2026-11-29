@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from . import __version__, corpus, extensions, gitio, records, spec as specs
+from . import __version__, corpus, extensions, gitio, indexes, records, spec as specs
 from .canonical import read_json, sha256, utc_now, write_json
 from .config import Config, Policy
 from .engines import EngineRequest
@@ -512,10 +512,27 @@ def review(config: Config, path: Path, commit: str = "HEAD", request: str = "",
     return result
 
 
-# status and index -------------------------------------------------------
+# status and reindex -----------------------------------------------------
+
+def _index_status(config: Config) -> dict[str, Any]:
+    """Each configured index's live record with `fresh`, or None before its first build."""
+    out = {}
+    for name, index in config.indexes.items():
+        record = indexes.read_current(config, name)
+        if record is None:
+            out[name] = None
+            continue
+        current = corpus.digest(corpus.documents(config, index.sources))
+        out[name] = {**record, "fresh": indexes.compatible(record, index) and record["sources_sha256"] == current}
+    return out
+
 
 def status(config: Config) -> dict[str, Any]:
-    store = records.Store(config)
+    try:
+        store = records.Store(config)
+        index_status = _index_status(config)
+    except (VitrError, OSError, ValueError) as error:
+        return failure("status", "deterministic", error)
     all_series = store.all_series()
     series_out = []
     first_pass = 0
@@ -537,17 +554,94 @@ def status(config: Config) -> dict[str, Any]:
                         "repeats": len(store.repeats()),
                         "missed_findings": sum(s["missed"] for s in series_out),
                         "runs": {step: sum(1 for r in runs if r.get("step") == step) for step in MODEL_STEPS},
-                        "incomplete_or_error": sum(1 for r in runs if r.get("status") in ("INCOMPLETE", "ERROR"))}}
+                        "incomplete_or_error": sum(1 for r in runs if r.get("status") in ("INCOMPLETE", "ERROR"))},
+            "indexes": index_status}
 
 
-def index(config: Config) -> dict[str, Any]:
+RUN = "$run"
+
+
+def _message(error: BaseException) -> str:
+    return str(error) if isinstance(error, VitrError) else f"{type(error).__name__}: {error}"
+
+
+def _selected(config: Config, selection: list[str] | None) -> list[str]:
+    if selection is None:
+        return list(config.indexes)
+    if not isinstance(selection, (list, tuple)) or not all(isinstance(n, str) for n in selection):
+        raise VitrError("The indexes to rebuild must be a list of index names")
+    unknown = sorted({n for n in selection if n not in config.indexes})
+    if unknown:
+        raise VitrError(f"No configured index named {', '.join(unknown)}; [corpus.indexes] configures "
+                        f"{', '.join(config.indexes) or 'none'}")
+    return sorted(set(selection))
+
+
+def _chunks(counts: Any, kind: str) -> int:
+    if not isinstance(counts, dict) or set(counts) != {"chunks"} or not isinstance(counts["chunks"], int) \
+            or isinstance(counts["chunks"], bool) or counts["chunks"] < 0:
+        raise VitrError(f"The {kind} retriever's build returned {counts!r}; it must return exactly "
+                        "{\"chunks\": n} with a non-negative integer n")
+    return counts["chunks"]
+
+
+def _rebuild(config: Config, name: str, result: dict[str, Any]) -> None:
+    """Build index `name` fresh and publish it; on failure its live build stays as it was."""
+    index = config.indexes[name]
+    directory, previous = None, None
     try:
-        if not config.index:
-            raise VitrError("[corpus] index is not configured in vitr.toml")
-        retriever = extensions.retriever(config)
-        counts = retriever.build(corpus.documents(config))
-    except VitrError as error:
-        return failure("index", "deterministic", error)
-    return {"step": "index", "class": "deterministic", "status": "COMPLETE", "verdict": None,
-            "documents": counts["documents"], "chunks_added": counts["chunks_added"],
-            "chunks_removed": counts["chunks_removed"]}
+        try:
+            previous = indexes.read_current(config, name)
+        except VitrError:
+            previous = None
+        documents = corpus.documents(config, index.sources)
+        build_id, directory = indexes.new_build(config, name)
+        retriever = extensions.retriever(config, name)
+        chunks = _chunks(retriever.build(documents, directory), index.kind)
+        record = {"name": name, "id": build_id, "kind": index.kind, "sources": list(index.sources),
+                  "sources_sha256": corpus.digest(documents), "documents": len(documents), "chunks": chunks,
+                  "built": utc_now()}
+        indexes.publish(config, name, record)
+    except BaseException as error:
+        kept = "; its live build is unchanged" if _has_live(config, name) else ""
+        message = f"Rebuilding index {name} failed: {_message(error)}{kept}"
+        if directory is not None:
+            try:
+                indexes.discard(directory)
+            except OSError as cleanup:
+                message += f"; removing the failed build {directory.name} also failed: {cleanup}"
+        if not isinstance(error, Exception):
+            raise
+        result["errors"][name] = message
+        return
+    result["indexes"][name] = {**record, "replaced": previous["id"] if previous else None}
+    try:
+        indexes.remove_other_builds(config, name, build_id)
+    except (VitrError, OSError) as error:
+        result["errors"][name] = (f"Index {name} published build {build_id}, but removing its older builds "
+                                  f"failed: {_message(error)}")
+
+
+def _has_live(config: Config, name: str) -> bool:
+    return (indexes.index_dir(config, name) / indexes.CURRENT).is_file()
+
+
+def reindex(config: Config, selection: list[str] | None = None) -> dict[str, Any]:
+    """Rebuild every configured index, or the selected ones, completely from the current sources."""
+    result: dict[str, Any] = {"step": "reindex", "class": "deterministic", "status": "COMPLETE", "verdict": None,
+                              "indexes": {}, "errors": {}}
+    try:
+        names = _selected(config, selection)
+        records.Store(config)
+        with indexes.lock(config):
+            for name in names:
+                _rebuild(config, name, result)
+            try:
+                indexes.remove_unconfigured(config)
+            except (VitrError, OSError) as error:
+                result["errors"][RUN] = f"Removing the storage of unconfigured indexes failed: {_message(error)}"
+    except (VitrError, OSError) as error:
+        result["errors"][RUN] = _message(error)
+    if result["errors"]:
+        result["status"] = "ERROR"
+    return result

@@ -1,7 +1,8 @@
 """Extensions discovered through Python entry points.
 
 - `vitr.engines`: reviewer process adapters.
-- `vitr.retrievers`: corpus retrieval, such as vector indexes.
+- `vitr.retrievers`: index kinds. A factory `(config, settings)` returns an object with
+  `build(documents, directory) -> {"chunks": n}` and `query(directory, text, limit)`.
 - `vitr.runners`: test runners.
 - `vitr.checks`: deterministic checks added to proposal and review steps.
 """
@@ -36,9 +37,11 @@ def runner(name: str):
     return load("vitr.runners", name)
 
 
-def retriever(config: Config):
-    factory = load("vitr.retrievers", config.index["kind"])
-    return factory(config)
+def retriever(config: Config, name: str):
+    """The retriever of configured index `name`, given the index's own settings."""
+    index = config.indexes[name]
+    factory = load("vitr.retrievers", index.kind)
+    return factory(config, dict(index.settings))
 
 
 def checks() -> list[Any]:

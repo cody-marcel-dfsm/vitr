@@ -43,8 +43,10 @@ def _parser() -> argparse.ArgumentParser:
     review.add_argument("spec", type=Path)
     review.add_argument("--commit", default="HEAD", help="the candidate commit (default: HEAD)")
     review.add_argument("--request", default="", help="what to review, in words")
-    sub.add_parser("index", help="build or refresh the corpus index")
-    sub.add_parser("status", help="show review series, open findings and the quality record")
+    reindex = sub.add_parser("reindex", help="rebuild every configured index, or the named ones, from the current sources")
+    reindex.add_argument("--index", dest="indexes", action="append", metavar="NAME",
+                         help="rebuild this index; repeat for more (default: every configured index)")
+    sub.add_parser("status", help="show review series, open findings, the quality record and index freshness")
     skill = sub.add_parser("skills", help="manage the client skills")
     skill_sub = skill.add_subparsers(dest="skills_command", required=True)
     skill_sub.add_parser("install", help="install the client skills into this project")
@@ -83,8 +85,8 @@ def main(argv: list[str] | None = None) -> int:
             result = steps.check(config, args.base, args.context)
         elif args.command == "review":
             result = steps.review(config, args.spec, args.commit, args.request, args.engine, args.context)
-        elif args.command == "index":
-            result = steps.index(config)
+        elif args.command == "reindex":
+            result = steps.reindex(config, args.indexes)
         elif args.command == "status":
             result = steps.status(config)
         elif args.skills_command == "install":

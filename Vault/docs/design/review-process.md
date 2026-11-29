@@ -160,7 +160,7 @@ Request identity lets Vitr tell when it is asked the same thing twice.
 
 **What identifies a request.** Request identity applies to `review`. The review request text is the specification's seal followed by the words of the request. `request_sha256` is the SHA-256 digest of the review request text and the candidate's code: the content of every code path in the commit under review, as the project's `[code]` patterns define them. Every review result and receipt carries it, along with the commit it was read from. Two commits that differ only in non-code files have the same code, so a receipt for one is valid for the other.
 
-**Knowledge is live.** The corpus, index, configuration and reviewer instructions change continuously. Each assessment reads them as they are when it runs, and they are excluded from request identity. Results cite the documents they relied on in `references`.
+**Knowledge is live.** The corpus, its indexes, configuration and reviewer instructions change continuously. Each assessment reads them as they are when it runs, and they are excluded from request identity. Results cite the documents they relied on in `references`.
 
 **Each command is its own run.** Every issue of a command is a separate run with its own inputs, and Vitr never answers it from an earlier result. A request names its candidate as a Git commit, and the review reads that commit, whatever happens in the working tree.
 
@@ -183,14 +183,112 @@ The corpus is the project's knowledge, organized for learning how the project be
 - **Topic references:** a map from terms to document sections. When a request or proposal mentions a topic, its sections join the review, and each referenced heading must exist.
 - **History:** resolved issues and review findings, so known failure modes stay visible.
 - **Patterns:** curated code examples of the project's accepted approaches.
-- **Index:** an optional vector index over the corpus and patterns. When present it is the first retrieval step. Retrievers are extensions (`vitr.retrievers`).
+- **Indexes:** optional named vector indexes, each over the sources the project chooses. Every configured index is queried for every assessment. Index kinds are extensions (`vitr.retrievers`).
 
-**The index.** `[corpus] index` names a retriever by `kind`; the other keys belong to that retriever. A retriever is a factory that takes the project configuration and returns an object with two methods:
+### Indexes
 
-- `build(documents)` takes every corpus document as `(path, text)` and returns the integers `documents` (source documents in the index afterwards), `chunks_added` and `chunks_removed`.
-- `query(text, limit)` returns at most `limit` items, nearest first, each with the string keys `source` and `text`. Each item reaches the reviewer as a data item labelled `retrieved <source>`.
+Vitr manages the whole life cycle of every index: where it is stored, how it is built and replaced, and when it is removed.
 
-The built-in `chroma` retriever (`pip install vitr[chroma]`) reads `path` (relative to the project root, default `.vitr/index`) and `collection` (default `vitr`). It splits each document into fixed-size character chunks with overlap, with sources `<path>#<n>`, and refreshes incrementally: an unchanged, completely indexed document is left as it is, a changed or partly indexed one has its chunks replaced, and a removed one has its chunks deleted. A query never creates an index. An index is built with `vitr index` before any step can retrieve from it; until then every step that reads the corpus fails plainly with an `ERROR` telling the user to run `vitr index`, and so does any failure of the index or its embedding model. A missing `chromadb` package fails the same way, naming `vitr[chroma]`. The retriever turns off Chroma's anonymized telemetry.
+**Configuration.** Each `[corpus.indexes.<name>]` table configures one index. A name is non-empty and uses only ASCII letters, digits, `_` and `-`. `kind` names a `vitr.retrievers` extension. `sources` is a non-empty list drawn from `authorities`, `decisions`, `history`, `patterns` and `code`, each of which `[corpus]` (or `[code]`, for `code`) must configure. Any other keys are the retriever's own settings. `path` and `collection` are rejected, because Vitr chooses where every index lives, and so is a `[corpus] index` setting. Without `[corpus.indexes]` there are no indexes.
+
+```toml
+[corpus.indexes.knowledge]
+kind = "chroma"
+sources = ["authorities", "decisions", "history"]
+
+[corpus.indexes.code]
+kind = "chroma"
+sources = ["code", "patterns"]
+```
+
+**Source documents.** An index's documents are the current files of its sources, as unique project-relative POSIX paths in sorted order, each with its UTF-8 text. Authorities are the configured files. Decisions, history and patterns are the text files under their directories, as the corpus lists them. Code is the project's current files as Git lists them (tracked, and untracked files that are not ignored) that match `[code] include` and not `exclude`, outside `.vitr/`. A file named by more than one source counts once. A missing file, an unreadable file or text that is not UTF-8 fails plainly. `sources_sha256` is the SHA-256 digest of the canonical JSON of the list of `[path, sha256(text)]` pairs in that order, and `documents` is the list's length.
+
+**Storage.** Vitr owns `.vitr/index/` privately:
+
+- `.vitr/index/lock`: the reindex lock, a directory, so an index may itself be named `lock`.
+- `.vitr/index/<name>/builds/<id>/`: one complete build. The id is the UTC build time and a random suffix, such as `20261129T155115Z-3f2a9c01`.
+- `.vitr/index/<name>/current.json`: the live build's record, replaced atomically. A published build is never changed.
+
+```json
+{
+  "name": "knowledge",
+  "id": "20261129T155115Z-3f2a9c01",
+  "kind": "chroma",
+  "sources": ["authorities", "decisions", "history"],
+  "sources_sha256": "9d5ed678fe57bcca610140957afab571b3c1f4b2e9a3b1d1a2f8d2f0e6c1a0b7",
+  "documents": 42,
+  "chunks": 310,
+  "built": "2026-11-29T15:51:15Z"
+}
+```
+
+**Reindexing.** `vitr reindex` rebuilds every configured index, and `vitr reindex --index <name>`, repeated as needed, rebuilds the named ones; the MCP `reindex` tool takes the same selection as an optional `indexes` array. Each name is rebuilt once, in sorted name order. An unknown name fails the step before anything changes. The step holds an exclusive lock on `.vitr/index/lock` for its whole run, so concurrent reindexes run one after another, and the lock is released however the run ends. For each selected index, Vitr:
+
+1. Collects its source documents.
+2. Creates a new, empty build directory and has the retriever build the complete index there.
+3. Writes the new `current.json` atomically, which makes the new build live, even when the sources are unchanged.
+4. Removes that index's other builds.
+
+A failure before publication removes that attempt's directory, leaves the index's live build as it was, and the step goes on with the other selected indexes. After the selected indexes, still under the lock, Vitr removes everything in `.vitr/index/` that belongs to no configured index, keeping the lock; unselected configured indexes are untouched. A failure to remove old storage is reported without undoing a publication. Removal never follows links out of `.vitr/index/`.
+
+The result names every published index with its new record and the id it `replaced` (null for a first build), and every failure in `errors`, keyed by index name or by `$run` for a failure of the run itself. Any error makes the step `ERROR` (exit code 3) and keeps the successful publications in `indexes`; otherwise it is `COMPLETE` (exit code 0). With no configured indexes, a reindex succeeds with empty `indexes` after removing obsolete storage.
+
+```json
+{
+  "step": "reindex",
+  "class": "deterministic",
+  "status": "ERROR",
+  "verdict": null,
+  "indexes": {
+    "code": {
+      "name": "code",
+      "id": "20261129T155117Z-0b6d44e2",
+      "kind": "chroma",
+      "sources": ["code", "patterns"],
+      "sources_sha256": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+      "documents": 118,
+      "chunks": 905,
+      "built": "2026-11-29T15:51:17Z",
+      "replaced": "20261128T090000Z-77aa01cd"
+    }
+  },
+  "errors": {
+    "knowledge": "Rebuilding index knowledge failed: Building the chroma index failed: embedding service unavailable; its live build is unchanged"
+  }
+}
+```
+
+**Retrievers.** A retriever is a factory that takes the project configuration and the index's own settings and returns an object with two methods:
+
+- `build(documents, directory)` takes every source document as `(path, text)` and the new, empty build directory, builds the complete index there, and returns exactly `{"chunks": n}` with a non-negative integer `n`.
+- `query(directory, text, limit)` reads the build in `directory` and returns at most `limit` items, nearest first, each with exactly the string keys `source` and `text`.
+
+Vitr rejects any other result plainly and never substitutes another retriever or store.
+
+**Retrieval.** Every step that reads the corpus queries every configured index, in sorted name order, for at most eight items each, keeping each retriever's order. Vitr resolves `current.json` and the build it names before querying, and a query holds that build until it finishes, so replacing or removing a build never disturbs a query in progress. Each item reaches the reviewer as a data item labelled `retrieved <name> <source>`, and its text is part of the specification privacy scan. An index with no published build, or with a missing, corrupt or differently configured one, fails the step plainly with an `ERROR` naming the index and telling the user to run `vitr reindex`, as does any failure of a query; a query never creates or rebuilds an index and never falls back to another. Indexed code is supplemental knowledge: the candidate a review reads always comes from the named commit, and index records never enter request identity, receipts or test results.
+
+**Freshness.** `vitr status` reports `indexes`: each configured name maps to its live record plus `fresh`, or to null before its first build. `fresh` is true when the record's kind and sources match the configuration and its `sources_sha256` matches the digest of the sources as they are now. Status reads records and sources only; it builds nothing and loads no retriever. A corrupt record or a source that cannot be read makes status `ERROR`.
+
+```json
+{
+  "indexes": {
+    "code": null,
+    "knowledge": {
+      "name": "knowledge",
+      "id": "20261129T155115Z-3f2a9c01",
+      "kind": "chroma",
+      "sources": ["authorities", "decisions", "history"],
+      "sources_sha256": "9d5ed678fe57bcca610140957afab571b3c1f4b2e9a3b1d1a2f8d2f0e6c1a0b7",
+      "documents": 42,
+      "chunks": 310,
+      "built": "2026-11-29T15:51:15Z",
+      "fresh": false
+    }
+  }
+}
+```
+
+**The chroma retriever.** The built-in `chroma` kind (`pip install vitr[chroma]`) takes no settings. Each build is a complete Chroma store in its build directory, with one collection named `vitr`. It splits each document into fixed-size character chunks with overlap, with sources `<path>#<n>`, and embeds every chunk of every document on each build. A build of no documents queries as empty. A missing `chromadb` package fails plainly, naming `vitr[chroma]`, as do embedding and store failures. The retriever turns off Chroma's anonymized telemetry.
 
 ## Delta review
 
@@ -220,7 +318,10 @@ decisions = "docs/decisions/"
 history = "docs/issues/"
 patterns = "docs/patterns/"
 topics = "docs/vitr-topics.toml"
-index = { kind = "chroma", path = ".vitr/index" }
+
+[corpus.indexes.knowledge]
+kind = "chroma"
+sources = ["authorities", "decisions", "history"]
 
 [reviewer]
 instructions = "docs/vitr-reviewer.md"
@@ -262,7 +363,7 @@ gate = ["deterministic"]
 
 `[tests] python` is optional. It names the interpreter the `pytest` runner starts, for a project whose tests need their own installed packages. A value containing a path separator is a path resolved against the project root; any other value is a command name. Without it the runner uses the interpreter Vitr runs in. When the named interpreter cannot be started, `vitr test` returns `ERROR`; Vitr never runs the tests with another interpreter.
 
-Vitr keeps its run records and review series under `.vitr/` in the project. That directory is ignored by Git.
+Vitr keeps its run records, review series and indexes under `.vitr/` in the project. That directory is ignored by Git.
 
 ## Engines
 
@@ -280,7 +381,7 @@ The reviewer runs in a separate process with no session history. The project's r
 Vitr discovers extensions through Python entry points:
 
 - `vitr.engines`: reviewer process adapters.
-- `vitr.retrievers`: corpus retrieval, such as vector indexes (`chroma` ships with Vitr).
+- `vitr.retrievers`: index kinds, such as vector indexes (`chroma` ships with Vitr). See Indexes.
 - `vitr.runners`: test runners that run a specification's tests and record per-test results (`pytest` and `node --test` ship with Vitr; `pytest` starts `[tests] python` when it is set).
 - `vitr.checks`: deterministic checks a project adds to proposal and review steps.
 
@@ -295,12 +396,12 @@ Vitr discovers extensions through Python entry points:
 | `vitr test <spec>` | Runs the specification's tests on the committed code and records the result against its code digest. Deterministic. |
 | `vitr check --base <commit>` | Gates the range from `base` to `HEAD` for a build. Deterministic. See The range check. |
 | `vitr review` | Reviews the finished change and writes a receipt on approval. |
-| `vitr index` | Builds or refreshes the corpus index, and reports `documents`, `chunks_added` and `chunks_removed`. Deterministic. |
-| `vitr status` | Shows the current series, open findings and coverage. |
+| `vitr reindex [--index <name>]...` | Rebuilds every configured index, or the named ones, completely from the current sources, and publishes each new build atomically. Deterministic. See Indexes. |
+| `vitr status` | Shows the current series, open findings, coverage and each index's freshness. |
 | `vitr skills install` | Installs the client skills into the project's agent skill directories. |
 | `vitr skills check` | Reports installed client skills older than the installed Vitr. |
 | `vitr skills bundle <claude\|codex> <dir>` | Builds a plugin holding the client skills and the MCP server. |
-| `vitr mcp` | Serves `ask`, `propose`, `verify`, `test`, `check`, `review` and `status` as MCP tools. |
+| `vitr mcp` | Serves `ask`, `propose`, `verify`, `test`, `check`, `review`, `reindex` and `status` as MCP tools. |
 
 ## Client skills
 

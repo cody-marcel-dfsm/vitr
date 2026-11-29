@@ -12,7 +12,7 @@ command line (cli.py)      MCP server (mcp.py)          transports
             \                 /
              steps.py                                    behavior
    /      |        |        \         \
-config  corpus   prompt   records   spec, gitio          support
+config  corpus   prompt   records   indexes, spec, gitio   support
                    |
             extensions.py ── engines/, runners/, retrievers, checks
 ```
@@ -20,7 +20,7 @@ config  corpus   prompt   records   spec, gitio          support
 - **Transports** parse arguments and print the result. They hold no behavior, so the command line
   and the MCP tools always return the same JSON.
 - **`steps.py`** owns every step: `ask`, `propose`, `verify`, `test`, `check`, `review`, `status` and
-  `index`. Each returns one result object with `step`, `class`, `status` and `verdict`.
+  `reindex`. Each returns one result object with `step`, `class`, `status` and `verdict`.
 - **Support modules** each own one concern, listed below.
 - **Extensions** are found through entry points, so a project adds engines, runners, retrievers
   and checks without changing Vitr.
@@ -29,15 +29,16 @@ config  corpus   prompt   records   spec, gitio          support
 
 | Module | Owns |
 |---|---|
-| `config.py` | Reading and checking `vitr.toml`: change classes, code patterns, test layers, budgets, policies and review cohorts. |
-| `corpus.py` | Reading the project's knowledge for each assessment: authorities in full, topic sections, listings of decisions, history and patterns, and retrieval from an index. |
+| `config.py` | Reading and checking `vitr.toml`: change classes, code patterns, test layers, budgets, policies, review cohorts and named indexes. |
+| `corpus.py` | Reading the project's knowledge for each assessment: authorities in full, topic sections, listings of decisions, history and patterns, and retrieval from every configured index. Collecting each index's source documents and their `sources_sha256`. |
+| `indexes.py` | Vitr's private index storage under `.vitr/index/`: the reindex lock, build directories, validated `current.json` records, atomic publication, shared-locked query access and removal of old builds and unconfigured indexes. |
 | `prompt.py` | Building the reviewer prompt: Vitr's reviewer role, the project's reviewer instructions, the step's instructions, then every input as a labelled data item inside a random fence. |
 | `engines/` | Launching one isolated reviewer process and returning its schema-checked answer and model. |
 | `gitio.py` | Reading a commit without touching the working tree: its file tree, blobs, diffs and an exported copy; code path matching and the code digest. |
 | `spec.py` | The seal, the privacy scan and verification of a specification. |
 | `records.py` | The `.vitr/` store: runs, review series, repeats, test results and receipts. |
 | `runners/` | Running one test target and reporting its outcome. |
-| `retrievers/` | The built-in `chroma` vector index: incremental builds and nearest-first queries. It imports `chromadb` only when the index is opened. |
+| `retrievers/` | The built-in `chroma` vector index: complete builds into the directory Vitr gives it and nearest-first queries. It imports `chromadb` only when a build is made or opened. |
 | `skills.py`, `init.py` | Installing and bundling the client skills, and writing a starter project. |
 | `reviewer/`, `schemas/` | Package data given only to the reviewer process: its role, step instructions and response schemas. |
 | `skills/` | Package data for implementing agents: the client skills. |
@@ -78,7 +79,22 @@ complete makes the check `ERROR`.
 8. Decide the verdict. On approval, write a receipt.
 9. Remove the exported commit.
 
-**status.** Summarize the series, open findings, repeats and the quality record from `.vitr/`.
+**status.** Summarize the series, open findings, repeats and the quality record from `.vitr/`, and
+each configured index's live record with `fresh`, comparing its `sources_sha256` with the sources
+as they are now. Status loads no retriever and builds nothing.
+
+**reindex.** `vitr reindex` and the MCP `reindex` tool run this step. Check the selection against
+`[corpus.indexes]`, then take the exclusive reindex lock for the whole run. For each selected index
+in name order: collect its source documents, create a new build directory, have the retriever
+build it, and publish it by atomically replacing `current.json`; then remove that index's other
+builds. A failure before publication removes the
+attempt and leaves the live build; the step continues with the next index. Last, remove the
+storage of indexes no longer configured. Any failure makes the result `ERROR`, naming each failed
+index in `errors`.
+
+**Retrieval.** Every step that gathers the corpus resolves each configured index's `current.json`,
+holds a shared lock on the build it names while the retriever queries it, and labels each item
+with the index name. A missing or invalid build fails the step; nothing is built or substituted.
 
 ## Records
 
@@ -91,6 +107,9 @@ Vitr writes every record atomically under `.vitr/`, which ignores itself in Git.
 | `repeats/<event>.json` | A repeat event: the run, the earlier runs with the same identity, and the cause. |
 | `tests/<spec seal>-<code digest>.json` | A `vitr test` result. |
 | `receipts/<request identity>.json` | A `vitr-receipt/1` receipt for an approved review. |
+| `index/lock` | The reindex lock. |
+| `index/<name>/current.json` | The live build record of one named index. |
+| `index/<name>/builds/<id>/` | One complete index build, made by its retriever and never changed after publication. |
 
 A run id is the UTC time and a random suffix. Each cohort of a split review writes its prompt,
 answer and engine output under `runs/<run>/cohorts/<name>/`.
@@ -102,6 +121,8 @@ answer and engine output under `runs/<run>/cohorts/<name>/`.
 - A review reads an exported copy of the named commit, never the working tree. The project root
   is readable for the corpus.
 - Engines, runners and retrievers fail plainly when missing. Vitr never substitutes another.
+- Indexed knowledge, including indexed code, is fenced data. A review's candidate always comes from
+  the named commit, and index records never enter request identity, receipts or test results.
 - A specification is scanned for secrets, personal data and verbatim corpus text before it is
   sealed.
 

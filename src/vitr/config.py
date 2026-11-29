@@ -16,6 +16,9 @@ CLASSES = ("deterministic", "model")
 TEST_MODES = ("changed", "spec")
 DEFAULT_COHORT_PATHS = 40
 COHORT_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
+INDEX_NAME = re.compile(r"^[A-Za-z0-9_-]+\Z")
+INDEX_SOURCES = ("authorities", "decisions", "history", "patterns", "code")
+INDEX_LOCATION_KEYS = ("path", "collection")
 
 
 @dataclass(frozen=True)
@@ -36,6 +39,16 @@ class Policy:
 
 
 @dataclass(frozen=True)
+class Index:
+    """One `[corpus.indexes.<name>]` table: its retriever kind, its sources and the retriever's own settings."""
+
+    name: str
+    kind: str
+    sources: tuple[str, ...]
+    settings: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class Config:
     root: Path
     name: str
@@ -45,7 +58,6 @@ class Config:
     history: str | None
     patterns: str | None
     topics: str | None
-    index: dict[str, Any] | None
     instructions: str | None
     engines: tuple[str, ...]
     models: dict[str, str]
@@ -60,6 +72,7 @@ class Config:
     cohort_paths: int = DEFAULT_COHORT_PATHS
     cohorts: tuple[tuple[str, tuple[str, ...]], ...] = ()
     policies: dict[str, Policy] = field(default_factory=dict)
+    indexes: dict[str, Index] = field(default_factory=dict)
 
     @property
     def state(self) -> Path:
@@ -166,20 +179,20 @@ def parse(root: Path, data: dict[str, Any]) -> Config:
 
     cohort_paths, cohorts = _review(_table(data, "review"), layers)
 
-    index = corpus.get("index")
-    if index is not None and (not isinstance(index, dict) or not isinstance(index.get("kind"), str)):
-        raise ConfigError("[corpus] index must be a table with a kind")
+    authorities = _strings(corpus, "authorities", "corpus")
+    sources = {"authorities": bool(authorities), "decisions": _string(corpus, "decisions"),
+               "history": _string(corpus, "history"), "patterns": _string(corpus, "patterns"), "code": True}
+    indexes = _indexes(corpus, sources)
 
     return Config(
         root=root,
         name=name,
         specs=_string(project, "specs") or "specs",
-        authorities=_strings(corpus, "authorities", "corpus"),
+        authorities=authorities,
         decisions=_string(corpus, "decisions"),
         history=_string(corpus, "history"),
         patterns=_string(corpus, "patterns"),
         topics=_string(corpus, "topics"),
-        index=index,
         instructions=_string(reviewer, "instructions"),
         engines=engines,
         models=dict(models),
@@ -194,7 +207,47 @@ def parse(root: Path, data: dict[str, Any]) -> Config:
         cohort_paths=cohort_paths,
         cohorts=cohorts,
         policies=policies,
+        indexes=indexes,
     )
+
+
+def _indexes(corpus: dict[str, Any], configured: dict[str, Any]) -> dict[str, Index]:
+    """The named indexes of `[corpus.indexes.<name>]`; Vitr owns where each one is stored."""
+    if "index" in corpus:
+        raise ConfigError("[corpus] index is not a setting; configure each index as [corpus.indexes.<name>] "
+                          "with kind and sources, then run `vitr reindex`")
+    table = corpus.get("indexes", {})
+    if not isinstance(table, dict):
+        raise ConfigError("[corpus.indexes] must map index names to tables")
+    indexes = {}
+    for name, value in table.items():
+        where = f"[corpus.indexes.{name}]"
+        if not isinstance(name, str) or not INDEX_NAME.match(name):
+            raise ConfigError(f"[corpus.indexes] name {name!r} must be non-empty and use only letters, digits, _ and -")
+        if not isinstance(value, dict):
+            raise ConfigError(f"{where} must be a table with kind and sources")
+        kind = value.get("kind")
+        if not isinstance(kind, str) or not kind.strip():
+            raise ConfigError(f"{where} kind must name a vitr.retrievers extension")
+        located = [key for key in INDEX_LOCATION_KEYS if key in value]
+        if located:
+            raise ConfigError(f"{where} sets {', '.join(located)}; Vitr stores every index under .vitr/index/, "
+                              "so remove the location settings")
+        sources = value.get("sources")
+        if not isinstance(sources, list) or not sources or not all(isinstance(s, str) for s in sources):
+            raise ConfigError(f"{where} sources must be a non-empty list drawn from {', '.join(INDEX_SOURCES)}")
+        unknown = [s for s in sources if s not in INDEX_SOURCES]
+        if unknown:
+            raise ConfigError(f"{where} sources names unknown sources {', '.join(map(repr, unknown))}; "
+                              f"use {', '.join(INDEX_SOURCES)}")
+        if len(set(sources)) != len(sources):
+            raise ConfigError(f"{where} sources lists a source more than once")
+        missing = [s for s in sources if not configured[s]]
+        if missing:
+            raise ConfigError(f"{where} sources names {', '.join(missing)}, which [corpus] does not configure")
+        settings = {k: v for k, v in value.items() if k not in ("kind", "sources")}
+        indexes[name] = Index(name, kind, tuple(sources), settings)
+    return dict(sorted(indexes.items()))
 
 
 def _review(review: dict[str, Any], layers: dict[str, str]):

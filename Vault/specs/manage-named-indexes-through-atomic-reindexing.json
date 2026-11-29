@@ -1,0 +1,203 @@
+{
+  "acceptance": [
+    {
+      "criterion": "Replace Config.index with named indexes from [corpus.indexes.<name>]. Require nonempty names containing only ASCII letters, digits, _ and -, a nonempty string kind, and a nonempty list of sources drawn from authorities, decisions, history, patterns and code. Reject malformed tables, unknown sources, path and collection keys, and the removed [corpus] index setting with actionable configuration errors. Preserve other retriever settings. An absent indexes table means no configured indexes.",
+      "id": "A1"
+    },
+    {
+      "criterion": "Collect each index's selected current source documents as unique, sorted project-relative POSIX paths and UTF-8 text. Authorities use the configured files; decisions, history and patterns retain existing corpus listing rules; code uses existing [code] include/exclude matching against current project files, excluding Vitr's managed state. Overlapping sources contribute a file once. Missing required files, unreadable files and decoding failures fail plainly. Compute sources_sha256 as sha256(canonical([[path, sha256(text)], ...])) over that same sorted document list, and documents as its length.",
+      "id": "A2"
+    },
+    {
+      "criterion": "steps.reindex owns deterministic orchestration. Vitr manages storage and publication in indexes.py, source collection in corpus.py, and validation in config.py; transports only dispatch and serialize. A retriever factory receives (Config, index_settings); build(documents, directory) receives a newly created empty build directory and returns exactly a nonnegative integer chunks count in {'chunks': n}; query(directory, text, limit) returns the existing source/text item shape. Reject invalid extension results plainly and never substitute an extension or store.",
+      "id": "A3"
+    },
+    {
+      "criterion": "Reindex without selections rebuilds all configured indexes; repeated --index selects the union of named indexes once, in sorted name order. Unknown selections fail before mutation. Every build gets a new UTC-time-plus-random-suffix id under .vitr/index/<name>/builds/<id>/. After successful construction, atomically publish current.json containing exactly name, id, kind, sources, sources_sha256, documents, chunks and built; built is a UTC timestamp. Sources are the configured source categories. The published build is never patched in place, even when source content is unchanged.",
+      "id": "A4"
+    },
+    {
+      "criterion": "An exclusive process-level lock at .vitr/index/lock covers selection-dependent storage inspection, builds, publication and cleanup for the entire reindex run. Concurrent reindexes serialize and release locks on failure. Every name accepted by configuration, including lock, must have a usable storage layout without conflicting with the lock mechanism. Queries must retain access to their resolved build until they finish; atomic pointer replacement and deletion must not expose partial builds or delete a build still being queried.",
+      "id": "A5"
+    },
+    {
+      "criterion": "A failure before publication removes that attempt's build directory, preserves the previous current.json and live build, identifies the index and continues rebuilding other selected indexes. Successful publication is followed by removal of that index's other builds. Under the same lock, remove storage belonging to indexes no longer configured, including when no indexes remain; preserve unselected configured indexes and lock infrastructure. Cleanup failures are reported as ERROR without pretending a published build was rolled back. Cleanup remains inside managed storage.",
+      "id": "A6"
+    },
+    {
+      "criterion": "The reindex result contract is {'step':'reindex','class':'deterministic','status':'COMPLETE'|'ERROR','verdict':null,'indexes':{name:record_with_replaced},'errors':{name:message}}. Each successfully published record contains the current.json fields plus replaced, the prior live id or null. errors is empty on success and names every failed index; run-level failures use the reserved key '$run'. Partial failure retains successful publications in indexes. No configured indexes is a successful empty operation that still performs obsolete-storage cleanup. COMPLETE exits 0 and ERROR exits 3.",
+      "id": "A7"
+    },
+    {
+      "criterion": "Every corpus assessment queries every configured index in sorted name order, preserving each retriever's nearest-first order and existing per-index limit of eight. Resolve and validate current.json and its managed build directory before querying; missing, malformed, incompatible or unavailable current builds fail plainly, naming the index and directing the user to vitr reindex. Querying never creates or rebuilds an index and never falls back to another index. No configured indexes retains ordinary corpus gathering.",
+      "id": "A8"
+    },
+    {
+      "criterion": "Retrieved items reach the reviewer as fenced data labelled 'retrieved <name> <source>', and their text remains included in the existing specification privacy scan. Retrieval does not alter reviewer role or response schema. Indexed code is supplemental knowledge; candidate code continues to come from the named commit. Index records, freshness and corpus content never enter review request identity, receipts' code binding or deterministic test identity, and no earlier model answer is reused.",
+      "id": "A9"
+    },
+    {
+      "criterion": "Status preserves its existing result fields and adds indexes mapping every configured name to its current record plus fresh, or null when it has no published build. fresh compares the recorded sources_sha256 with a newly collected digest using A2. Status does not build indexes or load retriever dependencies. Corrupt published records or source-reading failures return ERROR rather than silently reporting a missing or fresh index.",
+      "id": "A10"
+    },
+    {
+      "criterion": "The built-in chroma retriever implements the new factory/build/query contract, uses the supplied directory and fixed internal collection name vitr, and completely builds all supplied documents without incremental reuse. Preserve existing chunk size, overlap, source identifiers, nearest-first query behavior and empty-index behavior. Keep chromadb optional and lazily imported, disable telemetry, and report missing packages, embedding failures and store failures plainly.",
+      "id": "A11"
+    },
+    {
+      "criterion": "Replace the CLI index command with reindex and repeatable --index arguments. Add an MCP reindex tool accepting optional indexes as an array of names. Both dispatch to steps.reindex and return the same result object for equivalent inputs. Remove the old command and step rather than retaining an alias. Existing JSON format versions remain unchanged.",
+      "id": "A12"
+    },
+    {
+      "criterion": "Update the design's corpus, retriever, configuration, command and MCP contracts; the architecture's ownership and step flow; and README usage to describe the approved named-index lifecycle, exact requests/results, failure behavior and status freshness. Existing references to the removed command and configuration in active affected documentation and tests are corrected. Historical proposals and sealed specifications remain historical records.",
+      "id": "A13"
+    }
+  ],
+  "base": "482d432c176150654e5e9b1d56b7c33f36b797d2",
+  "change_class": "feature",
+  "classifications": {
+    "api_version": "none",
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract",
+      "reviewer-isolation",
+      "determinism-contract"
+    ]
+  },
+  "data_types": [
+    "Config.indexes",
+    "Named index settings",
+    "Source document digest pairs",
+    "Managed index current record",
+    "Reindex result and per-index errors",
+    "Index status record",
+    "Retriever factory/build/query interface",
+    "Index-labelled retrieved item",
+    "MCP reindex input"
+  ],
+  "findings": [],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0001-model-steps-governed-by-policy.md",
+    "Vault/docs/decisions/0002-fresh-assessment-and-repeats.md",
+    "Vault/docs/decisions/0003-reviews-bind-to-code.md",
+    "Vault/docs/decisions/0004-clean-open-source-design.md",
+    "Vault/docs/decisions/0005-client-skills-packaging.md",
+    "Vault/docs/decisions/0006-knowledge-in-the-vault.md"
+  ],
+  "scope": [
+    "src/vitr/config.py",
+    "src/vitr/corpus.py",
+    "src/vitr/indexes.py",
+    "src/vitr/extensions.py",
+    "src/vitr/retrievers/chroma.py",
+    "src/vitr/prompt.py",
+    "src/vitr/steps.py",
+    "src/vitr/cli.py",
+    "src/vitr/mcp.py",
+    "tests/**",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/architecture.md",
+    "README.md"
+  ],
+  "seal": "4a34be4cdc3a2daff58b46b02933e42e7fa30b85f836415d24447f0726374821",
+  "stamp": {
+    "engine": "codex",
+    "model": "gpt-6.1-sol",
+    "time": "2026-11-29T15:51:15Z",
+    "vitr": "0.1.0.dev0"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A6",
+        "A7"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Use temporary projects and stand-in extensions to prove configuration validation, all source categories and code exclusions, deduplication and digest calculation, two independent indexes, selection, complete rebuilds, replacement, obsolete-storage cleanup and exact result shapes. Exercise extension, source, publication and cleanup failures, partial success, empty configuration and invalid selections.",
+      "target": "tests/test_indexes.py"
+    },
+    {
+      "covers": [
+        "A4",
+        "A5",
+        "A6"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Use independent processes and synchronization events to prove whole-run serialization, lock release after failure, valid storage for the name lock, and safe query/reindex overlap through publication and cleanup.",
+      "target": "tests/test_index_concurrency.py"
+    },
+    {
+      "covers": [
+        "A3",
+        "A8",
+        "A9",
+        "A11"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "Prove every configured index is queried in defined order, labels retain index and source identity, retrieved text stays in privacy scanning, query failures do not trigger fallback or model execution, missing/corrupt builds fail without creation, and core imports remain independent of chromadb.",
+      "target": "tests/test_retrieval.py"
+    },
+    {
+      "covers": [
+        "A2",
+        "A10"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "Check null before first build, freshness after building, staleness after source addition/edit/deletion, restored freshness after rebuilding, preserved status fields, and honest errors without importing retrievers.",
+      "target": "tests/test_index_status.py"
+    },
+    {
+      "covers": [
+        "A3",
+        "A11"
+      ],
+      "id": "T5",
+      "layer": "unit",
+      "purpose": "Replace incremental-refresh assertions with real Chroma tests using deterministic local embeddings: full builds in separate directories, fixed collection, chunking, counts, ordering, empty sources and explicit build/query failures.",
+      "target": "tests/test_chroma.py"
+    },
+    {
+      "covers": [
+        "A7",
+        "A12"
+      ],
+      "id": "T6",
+      "layer": "unit",
+      "purpose": "Assert the MCP tool schema, repeatable CLI selection, identical dispatch and serialized outcomes under controlled ids/times, partial-failure exit behavior, and removal of the old index command.",
+      "target": "tests/test_reindex_transports.py"
+    },
+    {
+      "covers": [
+        "A9",
+        "A12"
+      ],
+      "id": "T7",
+      "layer": "unit",
+      "purpose": "Retain core lifecycle coverage and add regression evidence that reindexing or editing supplemental knowledge does not change code-bound review identity or test identity, while each model request still runs a fresh assessment of the named candidate.",
+      "target": "tests/test_core.py"
+    },
+    {
+      "covers": [
+        "A13"
+      ],
+      "id": "T8",
+      "layer": "unit",
+      "purpose": "Parse documented configuration and request/result examples against the implemented contracts and verify active command documentation exposes reindex consistently.",
+      "target": "tests/test_index_documentation.py"
+    }
+  ],
+  "title": "Manage named indexes through atomic reindexing",
+  "verdict": "APPROVED"
+}

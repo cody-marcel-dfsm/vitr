@@ -8,7 +8,8 @@ from vitr.canonical import read_json
 from vitr.config import parse
 from vitr.errors import ConfigError, EngineError, EngineTimeout
 
-from helpers import Project, ScriptedEngine, finding, proposal_answer, review_answer
+from helpers import (Project, ScriptedEngine, finding, indexed_project, proposal_answer, review_answer,
+                     use_retriever)
 
 
 class ConfigTests(unittest.TestCase):
@@ -191,6 +192,54 @@ class ReviewTests(ProjectCase):
         self.assertEqual(report["quality"]["repeats"], 1)
 
 
+class SupplementalKnowledgeTests(unittest.TestCase):
+    """Indexes are knowledge: rebuilding or editing them never changes what binds a review or a test."""
+
+    def setUp(self):
+        self.project = indexed_project()
+        self.config = self.project.config()
+        self.retriever = use_retriever()
+        self.retriever.start()
+        self.assertEqual(steps.reindex(self.config)["status"], "COMPLETE")
+
+    def tearDown(self):
+        self.retriever.stop()
+        self.project.close()
+
+    def test_reindexing_keeps_review_and_test_identity_and_assesses_fresh(self):
+        engine = ScriptedEngine(proposal_answer())
+        with engine.patch():
+            proposed = steps.propose(self.config, "Add subtraction to the app.", "claude")
+        path = Path(proposed["spec"])
+        self.project.commit("spec")
+        first_test = steps.test(self.config, path)
+
+        engine = ScriptedEngine(review_answer())
+        with engine.patch():
+            first = steps.review(self.config, path, "HEAD", "", "claude")
+        self.assertIn("retrieved knowledge docs/architecture.md", engine.requests[0].prompt)
+
+        self.project.write("docs/decisions/0002.md", "# 0002\n\nA new decision only the index carries.\n")
+        self.project.commit("knowledge only")
+        rebuilt = steps.reindex(self.config)
+        self.assertEqual(rebuilt["status"], "COMPLETE")
+        self.assertIsNotNone(rebuilt["indexes"]["knowledge"]["replaced"])
+
+        engine = ScriptedEngine(review_answer())
+        with engine.patch():
+            second = steps.review(self.config, path, "HEAD", "", "claude")
+        second_test = steps.test(self.config, path)
+        self.assertEqual(len(engine.requests), 1, "the repeated request is assessed fresh")
+        self.assertIn("A new decision only the index carries.", engine.requests[0].prompt)
+        self.assertEqual((first["code_sha256"], first["request_sha256"]),
+                         (second["code_sha256"], second["request_sha256"]))
+        self.assertIn("repeat", second)
+        self.assertEqual(first_test["code_sha256"], second_test["code_sha256"])
+        receipt = read_json(Path(second["receipt"]))
+        self.assertFalse({"indexes", "sources_sha256", "retrieved"} & set(receipt))
+        self.assertNotIn(rebuilt["indexes"]["knowledge"]["id"], json.dumps(receipt))
+
+
 class TestStepTests(ProjectCase):
     def test_runs_spec_tests_on_committed_code(self):
         result, _ = self.propose(proposal_answer())
@@ -241,7 +290,7 @@ class SkillsAndMcpTests(ProjectCase):
         replies = [json.loads(line) for line in out.getvalue().splitlines()]
         self.assertEqual([r["id"] for r in replies], [1, 2, 3, 4])
         self.assertEqual({t["name"] for t in replies[1]["result"]["tools"]},
-                         {"ask", "propose", "verify", "test", "check", "review", "status"})
+                         {"ask", "propose", "verify", "test", "check", "review", "reindex", "status"})
         self.assertEqual(replies[2]["result"]["structuredContent"]["step"], "status")
         self.assertIn("error", replies[3])
 

@@ -37,7 +37,12 @@ TOOLS = [
      "inputSchema": {"type": "object", "required": ["spec"],
                      "properties": {"spec": _SPEC, "commit": {"type": "string", "description": "default HEAD"},
                                     "request": {"type": "string"}, "engine": _ENGINE, "context": _CONTEXT}}},
-    {"name": "status", "description": "Show review series, open findings and the quality record.",
+    {"name": "reindex", "description": "Rebuild every configured index, or the named ones, completely from the "
+                                       "current sources, and publish each new build atomically. Deterministic.",
+     "inputSchema": {"type": "object",
+                     "properties": {"indexes": {"type": "array", "items": {"type": "string"},
+                                                "description": "index names to rebuild (default: every index)"}}}},
+    {"name": "status", "description": "Show review series, open findings, the quality record and index freshness.",
      "inputSchema": {"type": "object", "properties": {}}},
 ]
 
@@ -63,6 +68,8 @@ def call(root: Path, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     if name == "review":
         return steps.review(config, path("spec"), arguments.get("commit", "HEAD"), arguments.get("request", ""),
                             arguments.get("engine"), context)
+    if name == "reindex":
+        return steps.reindex(config, arguments.get("indexes"))
     if name == "status":
         return steps.status(config)
     raise KeyError(name)

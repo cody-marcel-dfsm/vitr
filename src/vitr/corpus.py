@@ -7,11 +7,13 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import extensions
-from .config import Config
-from .errors import ConfigError
+from . import extensions, gitio, indexes
+from .canonical import canonical, sha256
+from .config import STATE_DIR, Config
+from .errors import ConfigError, VitrError
 
 TEXT_SUFFIXES = {".md", ".txt", ".rst", ".toml", ".json", ".yaml", ".yml"}
+RETRIEVE_LIMIT = 8
 
 
 @dataclass
@@ -20,7 +22,7 @@ class Context:
 
     authorities: dict[str, str] = field(default_factory=dict)
     sections: dict[str, str] = field(default_factory=dict)
-    retrieved: list[dict[str, str]] = field(default_factory=list)
+    retrieved: list[dict[str, str]] = field(default_factory=list)  # each with index, source and text
     listings: dict[str, list[str]] = field(default_factory=dict)
 
     def private_texts(self) -> list[str]:
@@ -33,6 +35,10 @@ def _read(config: Config, relative: str) -> str:
         return path.read_text(encoding="utf-8")
     except FileNotFoundError:
         raise ConfigError(f"Corpus file {relative} does not exist") from None
+    except UnicodeDecodeError as error:
+        raise ConfigError(f"Corpus file {relative} is not UTF-8 text: {error}") from None
+    except OSError as error:
+        raise ConfigError(f"Corpus file {relative} cannot be read: {error}") from None
 
 
 def _listing(config: Config, relative: str | None) -> list[str]:
@@ -41,7 +47,7 @@ def _listing(config: Config, relative: str | None) -> list[str]:
     directory = config.path(relative)
     if not directory.is_dir():
         raise ConfigError(f"Corpus directory {relative} does not exist")
-    return sorted(str(p.relative_to(config.root)) for p in directory.rglob("*")
+    return sorted(p.relative_to(config.root).as_posix() for p in directory.rglob("*")
                   if p.is_file() and p.suffix in TEXT_SUFFIXES)
 
 
@@ -110,15 +116,57 @@ def gather(config: Config, text: str) -> Context:
         "history": _listing(config, config.history),
         "patterns": _listing(config, config.patterns),
     }
-    if config.index:
-        retriever = extensions.retriever(config)
-        context.retrieved = retriever.query(text, limit=8)
+    for name in config.indexes:
+        context.retrieved.extend(retrieve(config, name, text))
     return context
 
 
-def documents(config: Config) -> list[tuple[str, str]]:
-    """Every corpus document as (path, text), for building an index."""
-    paths = list(config.authorities)
-    for relative in (config.decisions, config.history, config.patterns):
-        paths.extend(_listing(config, relative))
-    return [(path, _read(config, path)) for path in dict.fromkeys(paths)]
+def retrieve(config: Config, name: str, text: str) -> list[dict[str, str]]:
+    """Query the live build of one index, nearest first. Never builds, and never falls back to another index."""
+    with indexes.open_current(config, name) as directory:
+        try:
+            found = extensions.retriever(config, name).query(directory, text, RETRIEVE_LIMIT)
+        except VitrError as error:
+            raise VitrError(f"Querying index {name} failed: {error}") from error
+        except Exception as error:
+            raise VitrError(f"Querying index {name} failed: {type(error).__name__}: {error}") from error
+    if not isinstance(found, list) or len(found) > RETRIEVE_LIMIT or not all(
+            isinstance(item, dict) and set(item) == {"source", "text"}
+            and isinstance(item["source"], str) and isinstance(item["text"], str) for item in found):
+        raise VitrError(f"The {config.indexes[name].kind} retriever of index {name} returned an invalid query "
+                        f"result; it must be at most {RETRIEVE_LIMIT} items with string source and text")
+    return [{"index": name, "source": item["source"], "text": item["text"]} for item in found]
+
+
+def _code(config: Config) -> list[str]:
+    """The project's current files that `[code]` classifies as code, outside Vitr's own state."""
+    listed = gitio.git(config.root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", binary=True)
+    paths = set()
+    for raw in listed.split(b"\0"):
+        if not raw:
+            continue
+        path = raw.decode("utf-8")
+        if path == STATE_DIR or path.startswith(STATE_DIR + "/"):
+            continue
+        if gitio.matches(path, config.code_include) and not gitio.matches(path, config.code_exclude) \
+                and config.path(path).is_file():
+            paths.add(path)
+    return sorted(paths)
+
+
+def documents(config: Config, sources: tuple[str, ...]) -> list[tuple[str, str]]:
+    """The current documents of the named sources as sorted, unique (path, text) pairs."""
+    paths: list[str] = []
+    for source in sources:
+        if source == "authorities":
+            paths.extend(config.authorities)
+        elif source == "code":
+            paths.extend(_code(config))
+        else:
+            paths.extend(_listing(config, getattr(config, source)))
+    return [(path, _read(config, path)) for path in sorted(set(paths))]
+
+
+def digest(documents: list[tuple[str, str]]) -> str:
+    """`sources_sha256`: the digest of the sorted list of each document's path and text digest."""
+    return sha256(canonical([[path, sha256(text)] for path, text in documents]))

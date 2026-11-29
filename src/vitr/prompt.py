@@ -45,7 +45,7 @@ class Prompt:
         for ref, text in context.sections.items():
             self.data(f"topic section {ref}", text)
         for item in context.retrieved:
-            self.data(f"retrieved {item['source']}", item["text"])
+            self.data(f"retrieved {item['index']} {item['source']}", item["text"])
         listings = {key: value for key, value in context.listings.items() if value}
         if listings:
             self.data("corpus documents to read as needed (paths relative to corpus_root)", listings)

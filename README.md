@@ -12,6 +12,9 @@ language model to apply that knowledge to change:
   and passes its tests.
 - `vitr review` reviews the finished change against the specification and the knowledge, reports
   every problem at once, blocks only on high risk, and re-examines only what changed.
+- `vitr reindex` rebuilds the project's named indexes (`[corpus.indexes.<name>]`) completely from
+  their current sources and swaps each new build in atomically; `vitr reindex --index <name>`
+  rebuilds just the named ones. `vitr status` reports whether each index is still fresh.
 
 Each project supplies its own knowledge in `vitr.toml` and the files it names. Vitr supplies the
 process.
