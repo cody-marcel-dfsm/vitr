@@ -4,7 +4,7 @@
 it and run its tests, and Vitr gives it no step for that, so every project's CI would script its
 own range logic over `vitr verify` and `vitr test`. Separately, the `pytest` runner runs tests with
 the interpreter Vitr is installed in, so a project whose tests need their own installed packages
-(BOS's backend, for one) cannot run them through `vitr test`.
+cannot run them through `vitr test`.
 
 **Cause:** The first build gave the build its inputs (the seal and the named tests) without the
 step that selects them from a commit range, and the pytest runner was written against Vitr's own
