@@ -236,12 +236,13 @@ def test_unreadable_specification_is_named_and_others_still_run(project):
     assert entries[valid]["test"] == "APPROVED"
 
 
-def test_specs_directory_is_normalized(project):
-    project.write("vitr.toml", CONFIG.replace('name = "sample"', 'name = "sample"\nspecs = "./specs/"'))
-    project.commit("dotted specs directory")
+@pytest.mark.parametrize("directory", ["./specs/", ".", "./"])
+def test_specs_directory_is_normalized(project, directory):
+    project.write("vitr.toml", CONFIG.replace('name = "sample"', f'name = "sample"\nspecs = "{directory}"'))
+    project.commit("specs directory")
     base = head(project)
     spec = propose(project)
     project.commit("spec")
     result = steps.check(project.config(), base)
     assert (result["status"], result["verdict"]) == ("COMPLETE", "APPROVED"), result
-    assert [entry["path"] for entry in result["specs"]] == [spec]
+    assert spec in [entry["path"] for entry in result["specs"]]

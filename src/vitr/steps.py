@@ -254,7 +254,8 @@ def check(config: Config, base: str, context: str = "implementation") -> dict[st
         changed = sorted(p for p in set(before) | set(after) if before.get(p) != after.get(p))
         code_paths = [p for p in changed if gitio.matches(p, config.code_include)
                       and not gitio.matches(p, config.code_exclude)]
-        directory = config.path(config.specs).resolve().relative_to(config.root.resolve()).as_posix() + "/"
+        directory = config.path(config.specs).resolve().relative_to(config.root.resolve()).as_posix()
+        directory = "" if directory == "." else directory + "/"
         spec_paths = [p for p in changed if p in after and p.startswith(directory) and p.endswith(".json")]
         result = {"step": "check", "class": "deterministic", "status": "COMPLETE", "verdict": None,
                   "base": base, "commit": commit, "code_paths": code_paths, "specs": [], "problems": []}
