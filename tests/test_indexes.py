@@ -346,7 +346,7 @@ def test_storage_refuses_links_on_the_way(project, tmp_path):
     with use_retriever():
         result = steps.reindex(project.config(), ["code"])
         assert "not a link" in result["errors"]["code"]
-        with pytest.raises(VitrError, match="not a link"):
+        with pytest.raises(VitrError, match="not a link.*then run `vitr reindex`"):
             corpus.gather(project.config(), "x")
     assert sorted(p.name for p in outside.iterdir()) == ["keep.txt"]
     assert steps.status(project.config())["status"] == "ERROR"
@@ -400,3 +400,16 @@ def test_superseded_pointer_is_read_again(project):
     with pytest.raises(VitrError, match="is missing; run `vitr reindex`"):
         with indexes.open_current(config, "code"):
             pass
+
+
+def test_a_linked_state_directory_is_refused(project, tmp_path):
+    outside = tmp_path / "outside"
+    (outside / "index/obsolete").mkdir(parents=True)
+    (outside / "index/obsolete/keep.txt").write_text("keep")
+    (project.root / ".vitr").symlink_to(outside)
+    with use_retriever():
+        result = steps.reindex(project.config())
+        assert "not a link" in result["errors"]["$run"] and "vitr reindex" in result["errors"]["$run"]
+        with pytest.raises(VitrError, match="not a link.*vitr reindex"):
+            corpus.gather(project.config(), "x")
+    assert (outside / "index/obsolete/keep.txt").read_text() == "keep"

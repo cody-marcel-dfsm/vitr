@@ -51,20 +51,19 @@ def storage(config: Config) -> Path:
 
 
 def managed(config: Config, *parts: str, create: bool = False) -> Path:
-    """`.vitr/index/<parts...>`, refusing any link or non-directory on the way, so storage stays confined.
+    """`.vitr/index/<parts...>`, refusing any link or non-directory from `.vitr` down, so storage stays confined.
 
     With `create`, missing directories are made one level at a time; otherwise they may be absent."""
-    path = storage(config)
-    for component in (None, *parts):
-        if component is not None:
-            path = path / component
+    chain = [config.state, storage(config)]
+    for component in parts:
+        chain.append(chain[-1] / component)
+    for path in chain:
+        if create and not path.exists() and not path.is_symlink():
+            path.mkdir(exist_ok=True)
         if path.is_symlink() or (path.exists() and not path.is_dir()):
-            raise VitrError(f"{path} must be a directory Vitr manages, not a link or a file; remove it")
-        if create and not path.exists():
-            path.mkdir(parents=component is None, exist_ok=True)
-            if path.is_symlink() or not path.is_dir():
-                raise VitrError(f"{path} must be a directory Vitr manages; remove it")
-    return path
+            raise VitrError(f"{path} must be a directory Vitr manages, not a link or a file; "
+                            "remove it, then run `vitr reindex`")
+    return chain[-1]
 
 
 def index_dir(config: Config, name: str) -> Path:
