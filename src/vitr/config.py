@@ -18,6 +18,8 @@ DEFAULT_COHORT_PATHS = 40
 COHORT_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
 INDEX_NAME = re.compile(r"^[A-Za-z0-9_-]+\Z")
 INDEX_SOURCES = ("authorities", "decisions", "history", "patterns", "code")
+DOCUMENTS = "documents."  # an index source `documents.<group>` names one `[corpus.documents]` group
+RESERVED_DIRECTORIES = (STATE_DIR, ".git")
 INDEX_LOCATION_KEYS = ("path", "collection")
 
 
@@ -73,6 +75,7 @@ class Config:
     cohorts: tuple[tuple[str, tuple[str, ...]], ...] = ()
     policies: dict[str, Policy] = field(default_factory=dict)
     indexes: dict[str, Index] = field(default_factory=dict)
+    documents: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
     @property
     def state(self) -> Path:
@@ -90,6 +93,15 @@ class Config:
 
     def budget(self, step: str) -> int:
         return self.budgets[f"{step}_seconds"]
+
+
+def is_index_source(name: Any) -> bool:
+    """Whether `name` is an index source: a built-in source or `documents.<group>` with a valid group name."""
+    if not isinstance(name, str):
+        return False
+    if name.startswith(DOCUMENTS):
+        return bool(INDEX_NAME.match(name[len(DOCUMENTS):]))
+    return name in INDEX_SOURCES
 
 
 DEFAULT_BUDGETS = {"ask_seconds": 120, "propose_seconds": 180, "review_seconds": 180}
@@ -182,7 +194,8 @@ def parse(root: Path, data: dict[str, Any]) -> Config:
     authorities = _strings(corpus, "authorities", "corpus")
     sources = {"authorities": bool(authorities), "decisions": _string(corpus, "decisions"),
                "history": _string(corpus, "history"), "patterns": _string(corpus, "patterns"), "code": True}
-    indexes = _indexes(corpus, sources)
+    documents = _documents(corpus)
+    indexes = _indexes(corpus, sources, documents)
 
     return Config(
         root=root,
@@ -208,10 +221,48 @@ def parse(root: Path, data: dict[str, Any]) -> Config:
         cohorts=cohorts,
         policies=policies,
         indexes=indexes,
+        documents=documents,
     )
 
 
-def _indexes(corpus: dict[str, Any], configured: dict[str, Any]) -> dict[str, Index]:
+def _documents(corpus: dict[str, Any]) -> dict[str, tuple[str, ...]]:
+    """The named document groups of `[corpus.documents]`: index-only knowledge selected by path globs."""
+    table = corpus.get("documents", {})
+    if not isinstance(table, dict):
+        raise ConfigError("[corpus.documents] must map document group names to lists of path globs")
+    groups = {}
+    for name, globs in table.items():
+        if not isinstance(name, str) or not INDEX_NAME.match(name):
+            raise ConfigError(f"[corpus.documents] group name {name!r} must be non-empty and use only "
+                              "letters, digits, _ and -")
+        if not isinstance(globs, list) or not globs or not all(isinstance(g, str) for g in globs):
+            raise ConfigError(f"[corpus.documents] {name} must be a non-empty list of path globs")
+        for glob in globs:
+            problem = _glob_problem(glob)
+            if problem:
+                raise ConfigError(f"[corpus.documents] {name} glob {glob!r} {problem}")
+        groups[name] = tuple(globs)
+    return dict(sorted(groups.items()))
+
+
+def _glob_problem(glob: str) -> str | None:
+    """Why `glob` is not a relative POSIX path glob inside the project, or None."""
+    if not glob:
+        return "is empty"
+    if "\\" in glob:
+        return "uses \\; write a POSIX path with /"
+    if glob.startswith("/"):
+        return "is absolute; write it relative to the project root"
+    for part in glob.split("/"):
+        if part in ("", ".", ".."):
+            return "has an empty, . or .. component"
+        if part in RESERVED_DIRECTORIES:
+            return f"names {part}, which is never knowledge"
+    return None
+
+
+def _indexes(corpus: dict[str, Any], configured: dict[str, Any],
+             documents: dict[str, tuple[str, ...]]) -> dict[str, Index]:
     """The named indexes of `[corpus.indexes.<name>]`; Vitr owns where each one is stored."""
     if "index" in corpus:
         raise ConfigError("[corpus] index is not a setting; configure each index as [corpus.indexes.<name>] "
@@ -235,14 +286,18 @@ def _indexes(corpus: dict[str, Any], configured: dict[str, Any]) -> dict[str, In
                               "so remove the location settings")
         sources = value.get("sources")
         if not isinstance(sources, list) or not sources or not all(isinstance(s, str) for s in sources):
-            raise ConfigError(f"{where} sources must be a non-empty list drawn from {', '.join(INDEX_SOURCES)}")
-        unknown = [s for s in sources if s not in INDEX_SOURCES]
+            raise ConfigError(f"{where} sources must be a non-empty list drawn from {', '.join(INDEX_SOURCES)} "
+                              f"and {DOCUMENTS}<group>")
+        unknown = [s for s in sources if not is_index_source(s)]
         if unknown:
             raise ConfigError(f"{where} sources names unknown sources {', '.join(map(repr, unknown))}; "
-                              f"use {', '.join(INDEX_SOURCES)}")
+                              f"use {', '.join(INDEX_SOURCES)} or {DOCUMENTS}<group>")
         if len(set(sources)) != len(sources):
             raise ConfigError(f"{where} sources lists a source more than once")
-        missing = [s for s in sources if not configured[s]]
+        groups = [s for s in sources if s.startswith(DOCUMENTS) and s[len(DOCUMENTS):] not in documents]
+        if groups:
+            raise ConfigError(f"{where} sources names {', '.join(groups)}, which [corpus.documents] does not configure")
+        missing = [s for s in sources if not s.startswith(DOCUMENTS) and not configured[s]]
         if missing:
             raise ConfigError(f"{where} sources names {', '.join(missing)}, which [corpus] does not configure")
         settings = {k: v for k, v in value.items() if k not in ("kind", "sources")}

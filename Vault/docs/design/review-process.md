@@ -183,25 +183,36 @@ The corpus is the project's knowledge, organized for learning how the project be
 - **Topic references:** a map from terms to document sections. When a request or proposal mentions a topic, its sections join the review, and each referenced heading must exist.
 - **History:** resolved issues and review findings, so known failure modes stay visible.
 - **Patterns:** curated code examples of the project's accepted approaches.
+- **Document groups:** named sets of files selected by path globs, such as a folder of issue conclusions or the project's guides. A group is knowledge only an index holds: its files are never read or listed into a prompt and reach the reviewer only through retrieval, so a group may span thousands of documents.
 - **Indexes:** optional named vector indexes, each over the sources the project chooses. Every configured index is queried for every assessment. Index kinds are extensions (`vitr.retrievers`).
 
 ### Indexes
 
 Vitr manages the whole life cycle of every index: where it is stored, how it is built and replaced, and when it is removed.
 
-**Configuration.** Each `[corpus.indexes.<name>]` table configures one index. A name is non-empty and uses only ASCII letters, digits, `_` and `-`. `kind` names a `vitr.retrievers` extension. `sources` is a non-empty list drawn from `authorities`, `decisions`, `history`, `patterns` and `code`, each of which `[corpus]` (or `[code]`, for `code`) must configure. Any other keys are the retriever's own settings. `path` and `collection` are rejected, because Vitr chooses where every index lives, and so is a `[corpus] index` setting. Without `[corpus.indexes]` there are no indexes.
+**Configuration.** Each `[corpus.indexes.<name>]` table configures one index. A name is non-empty and uses only ASCII letters, digits, `_` and `-`. `kind` names a `vitr.retrievers` extension. `sources` is a non-empty list of distinct names drawn from `authorities`, `decisions`, `history`, `patterns`, `code` and `documents.<group>`, each of which `[corpus]` (or `[code]`, for `code`, and `[corpus.documents]`, for a group) must configure. Any other keys are the retriever's own settings. `path` and `collection` are rejected, because Vitr chooses where every index lives, and so is a `[corpus] index` setting. Without `[corpus.indexes]` there are no indexes.
 
 ```toml
+[corpus.documents]
+issues = ["docs/issues/**/*.md"]
+guides = ["docs/guides/**", "docs/runbooks/*.md"]
+
 [corpus.indexes.knowledge]
 kind = "chroma"
-sources = ["authorities", "decisions", "history"]
+sources = ["authorities", "decisions", "history", "documents.issues"]
 
 [corpus.indexes.code]
 kind = "chroma"
 sources = ["code", "patterns"]
+
+[corpus.indexes.guides]
+kind = "chroma"
+sources = ["documents.guides"]
 ```
 
-**Source documents.** An index's documents are the current files of its sources, as unique project-relative POSIX paths in sorted order, each with its UTF-8 text. Authorities are the configured files. Decisions, history and patterns are the text files under their directories, as the corpus lists them. Code is the project's current files as Git lists them (tracked, and untracked files that are not ignored) that match `[code] include` and not `exclude`, outside `.vitr/`. A file named by more than one source counts once. A missing file, an unreadable file or text that is not UTF-8 fails plainly. `sources_sha256` is the SHA-256 digest of the canonical JSON of the list of `[path, sha256(text)]` pairs in that order, and `documents` is the list's length.
+**Document groups.** `[corpus.documents]` maps each group name (non-empty, ASCII letters, digits, `_` and `-`) to a non-empty list of path globs in the `[code]` glob syntax: `*` and `?` match within one path component and `**` across components. A glob is relative to the project root and uses `/`; one that is empty, absolute, contains `\`, has an empty, `.` or `..` component, or names `.vitr` or `.git` is rejected. A group no index names is allowed. Several indexes can cover different folders by naming different groups, and one index can name several.
+
+**Source documents.** An index's documents are the current files of its sources, as unique project-relative POSIX paths in sorted order, each with its UTF-8 text. Authorities are the configured files. Decisions, history and patterns are the text files under their directories, as the corpus lists them. A document group's files are those any of its globs matches: Vitr walks the directory named by the glob's literal leading components (the project root when it has none) without following directory links and skipping `.vitr` and `.git` directories, and keeps each matched file whose suffix is one the corpus reads as text (`.md`, `.txt`, `.rst`, `.toml`, `.json`, `.yaml`, `.yml`). Each glob must match at least one such file. A leading directory that is missing or is a link, a walked directory that cannot be read, and a matched file that resolves outside the project or is not a regular file each fail plainly, naming the glob. Code is the project's current files as Git lists them (tracked, and untracked files that are not ignored) that match `[code] include` and not `exclude`, outside `.vitr/`. A file named by more than one source counts once. A missing file, an unreadable file or text that is not UTF-8 fails plainly. `sources_sha256` is the SHA-256 digest of the canonical JSON of the list of `[path, sha256(text)]` pairs in that order, and `documents` is the list's length.
 
 **Storage.** Vitr owns `.vitr/index/` privately:
 
@@ -214,10 +225,10 @@ sources = ["code", "patterns"]
   "name": "knowledge",
   "id": "20261129T155115Z-3f2a9c01",
   "kind": "chroma",
-  "sources": ["authorities", "decisions", "history"],
+  "sources": ["authorities", "decisions", "history", "documents.issues"],
   "sources_sha256": "9d5ed678fe57bcca610140957afab571b3c1f4b2e9a3b1d1a2f8d2f0e6c1a0b7",
-  "documents": 42,
-  "chunks": 310,
+  "documents": 1242,
+  "chunks": 9310,
   "built": "2026-11-29T15:51:15Z"
 }
 ```
@@ -273,14 +284,15 @@ Vitr rejects any other result plainly and never substitutes another retriever or
 {
   "indexes": {
     "code": null,
+    "guides": null,
     "knowledge": {
       "name": "knowledge",
       "id": "20261129T155115Z-3f2a9c01",
       "kind": "chroma",
-      "sources": ["authorities", "decisions", "history"],
+      "sources": ["authorities", "decisions", "history", "documents.issues"],
       "sources_sha256": "9d5ed678fe57bcca610140957afab571b3c1f4b2e9a3b1d1a2f8d2f0e6c1a0b7",
-      "documents": 42,
-      "chunks": 310,
+      "documents": 1242,
+      "chunks": 9310,
       "built": "2026-11-29T15:51:15Z",
       "fresh": false
     }
@@ -319,9 +331,12 @@ history = "docs/issues/"
 patterns = "docs/patterns/"
 topics = "docs/vitr-topics.toml"
 
+[corpus.documents]
+guides = ["docs/guides/**"]
+
 [corpus.indexes.knowledge]
 kind = "chroma"
-sources = ["authorities", "decisions", "history"]
+sources = ["authorities", "decisions", "history", "documents.guides"]
 
 [reviewer]
 instructions = "docs/vitr-reviewer.md"

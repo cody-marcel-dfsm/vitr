@@ -1,0 +1,159 @@
+{
+  "acceptance": [
+    {
+      "criterion": "Optional [corpus.documents] maps non-empty ASCII group names using letters, digits, _ and - to non-empty lists of non-empty relative POSIX globs. Reject invalid table or list types, absolute paths, backslashes, empty components, . or .. components, and literal .vitr or .git components. Unused valid groups are allowed. Existing configurations retain their behavior.",
+      "id": "A1"
+    },
+    {
+      "criterion": "Index sources accept documents.<group> only for configured groups, alongside existing sources. Preserve source order, duplicate-source rejection and retriever settings. Published record validation accepts syntactically valid documents.<group> names without requiring that historical groups remain configured; existing compatibility checks still compare the record's sources with the current index configuration.",
+      "id": "A2"
+    },
+    {
+      "criterion": "Collect each selected group's files using the existing [code] glob matching semantics. Walk from the directory components preceding the first wildcard component, or the containing directory for a literal file pattern; patterns without a directory prefix start at the project root. Include only existing corpus text suffixes, skip .vitr and .git directories, and do not follow directory symlinks. Different indexes collect only their declared sources.",
+      "id": "A3"
+    },
+    {
+      "criterion": "Each glob must match at least one eligible text file. A missing leading directory, directory traversal failure, unreadable matched file, invalid UTF-8, or matched file or walked directory resolving outside the project fails collection with a diagnostic identifying the relevant glob or path. Validate containment of the literal leading directory before walking and never traverse a directory symlink in that prefix. Failed reindex collection preserves the previous live build and allows other selected indexes to proceed.",
+      "id": "A4"
+    },
+    {
+      "criterion": "Group files join all other index sources as unique, sorted project-relative POSIX paths. A path matched by multiple globs, groups or existing sources is counted once. Use the existing sources_sha256 algorithm and document count without adding record fields.",
+      "id": "A5"
+    },
+    {
+      "criterion": "Configuring a document group does not add its files or contents to inline corpus inputs or listings, and gathering the corpus does not collect group files. Retrieved passages retain existing index/source labels, data fencing and privacy scanning. Files independently configured as authorities, topics or listed sources retain those existing behaviors.",
+      "id": "A6"
+    },
+    {
+      "criterion": "Reindex and status use the same group collection and digest semantics. Editing, adding or removing a matched file changes freshness when every glob still has a match; removing the last match produces the specified collection error. Status loads no retriever and builds nothing. Preserve existing CLI/MCP result shapes, request identity, receipts and deterministic test identity.",
+      "id": "A7"
+    },
+    {
+      "criterion": "Document group configuration, documents.<group> sources, matching, containment, failure behavior and retrieval-only inclusion in the design's Corpus, Indexes and Project configuration sections and README. Update the architecture's config and corpus ownership descriptions. Keep format versions unchanged; executable documentation examples are held in tests without making tests depend on documentation files.",
+      "id": "A8"
+    }
+  ],
+  "base": "3938c6412581388610ef08b4938be10cdb5fa69f",
+  "change_class": "feature",
+  "classifications": {
+    "api_version": "none",
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract"
+    ]
+  },
+  "data_types": [
+    "Config: add a document-group mapping from group names to tuples of glob strings",
+    "Index.sources: extend accepted source names with documents.<group>",
+    "Published index record sources: accept documents.<group> strings within the existing record shape"
+  ],
+  "findings": [],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0002-fresh-assessment-and-repeats.md",
+    "Vault/docs/decisions/0003-reviews-bind-to-code.md",
+    "Vault/docs/decisions/0004-clean-open-source-design.md",
+    "Vault/docs/decisions/0006-knowledge-in-the-vault.md"
+  ],
+  "scope": [
+    "src/vitr/config.py",
+    "src/vitr/corpus.py",
+    "src/vitr/indexes.py",
+    "tests/test_document_groups.py",
+    "tests/test_index_documentation.py",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/architecture.md",
+    "README.md"
+  ],
+  "seal": "d387726fe6f971ebe8c4d41b07a66e0fa7e80d10566d6cbebd0ee8d01efafc4e",
+  "stamp": {
+    "engine": "codex",
+    "model": "gpt-6.1-sol",
+    "time": "2026-11-29T17:06:27Z",
+    "vitr": "0.1.0.dev0"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Parameterize valid, unused and absent groups; malformed tables, lists, names and globs; unknown group sources; duplicate sources; and preservation of existing source and settings behavior.",
+      "target": "tests/test_document_groups.py::test_configuration"
+    },
+    {
+      "covers": [
+        "A3",
+        "A5"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Build two indexes from separate groups; exercise *, ?, **, root-level and literal file patterns, suffix filtering, reserved-directory pruning, deterministic ordering and deduplication across groups and existing sources.",
+      "target": "tests/test_document_groups.py::test_collection"
+    },
+    {
+      "covers": [
+        "A3",
+        "A4"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "Cover unmatched globs, missing directories, mocked read and traversal failures, invalid UTF-8, external file links, directory links and symlinked literal prefixes. Verify diagnostics, preservation of live builds and continued processing of other indexes.",
+      "target": "tests/test_document_groups.py::test_collection_failures"
+    },
+    {
+      "covers": [
+        "A6"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "Inspect gathered contexts and generated prompts to prove group configuration adds no inline text or listings, retrieval stays labelled and fenced, retrieved text is privacy scanned, and independent authority or listing configuration remains effective.",
+      "target": "tests/test_document_groups.py::test_prompt_inputs"
+    },
+    {
+      "covers": [
+        "A5",
+        "A7"
+      ],
+      "id": "T5",
+      "layer": "unit",
+      "purpose": "Check exact document counts and digests, freshness after edits/additions/removals, last-match removal errors, and status operating without retriever loading or builds.",
+      "target": "tests/test_document_groups.py::test_freshness"
+    },
+    {
+      "covers": [
+        "A2",
+        "A7"
+      ],
+      "id": "T6",
+      "layer": "unit",
+      "purpose": "Validate group source records, reject malformed source names and duplicates, and distinguish valid historical records from current source compatibility.",
+      "target": "tests/test_document_groups.py::test_record_validation"
+    },
+    {
+      "covers": [
+        "A8"
+      ],
+      "id": "T7",
+      "layer": "unit",
+      "purpose": "Extend code-held configuration and record examples with named groups and verify them against the implementation while preserving existing record and result shapes.",
+      "target": "tests/test_index_documentation.py"
+    },
+    {
+      "covers": [
+        "A7"
+      ],
+      "id": "T8",
+      "layer": "unit",
+      "purpose": "Retain existing evidence that command-line and MCP transports carry identical shared step results.",
+      "target": "tests/test_reindex_transports.py"
+    }
+  ],
+  "title": "Add named document groups as index sources",
+  "verdict": "APPROVED"
+}

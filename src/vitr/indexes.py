@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from .canonical import read_json, write_json
-from .config import INDEX_SOURCES, Config, Index
+from .config import DOCUMENTS, INDEX_SOURCES, Config, Index, is_index_source
 from .errors import VitrError
 
 LOCK = "lock"
@@ -94,9 +94,10 @@ def check_record(record: Any, name: str) -> dict[str, Any]:
     if not isinstance(record["kind"], str) or not record["kind"]:
         raise bad("its kind is not a string")
     sources = record["sources"]
-    if not isinstance(sources, list) or not sources or not all(isinstance(s, str) and s in INDEX_SOURCES
-                                                               for s in sources) or len(set(sources)) != len(sources):
-        raise bad(f"its sources are not a non-empty list of distinct names from {', '.join(INDEX_SOURCES)}")
+    if not isinstance(sources, list) or not sources or not all(map(is_index_source, sources)) \
+            or len(set(sources)) != len(sources):
+        raise bad(f"its sources are not a non-empty list of distinct names from {', '.join(INDEX_SOURCES)} "
+                  f"and {DOCUMENTS}<group>")
     if not isinstance(record["sources_sha256"], str) or not DIGEST.match(record["sources_sha256"]):
         raise bad("its sources_sha256 is not a SHA-256 digest")
     for key in ("documents", "chunks"):

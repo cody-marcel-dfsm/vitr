@@ -12,20 +12,28 @@ from vitr import cli, indexes, mcp
 from vitr.config import parse
 
 CONFIGURATION = """
+[corpus.documents]
+issues = ["docs/issues/**/*.md"]
+guides = ["docs/guides/**", "docs/runbooks/*.md"]
+
 [corpus.indexes.knowledge]
 kind = "chroma"
-sources = ["authorities", "decisions", "history"]
+sources = ["authorities", "decisions", "history", "documents.issues"]
 
 [corpus.indexes.code]
 kind = "chroma"
 sources = ["code", "patterns"]
+
+[corpus.indexes.guides]
+kind = "chroma"
+sources = ["documents.guides"]
 """
 
 RECORD = {
     "name": "knowledge", "id": "20261129T155115Z-3f2a9c01", "kind": "chroma",
-    "sources": ["authorities", "decisions", "history"],
+    "sources": ["authorities", "decisions", "history", "documents.issues"],
     "sources_sha256": "9d5ed678fe57bcca610140957afab571b3c1f4b2e9a3b1d1a2f8d2f0e6c1a0b7",
-    "documents": 42, "chunks": 310, "built": "2026-11-29T15:51:15Z",
+    "documents": 1242, "chunks": 9310, "built": "2026-11-29T15:51:15Z",
 }
 
 RESULT = {
@@ -38,7 +46,7 @@ RESULT = {
                             "service unavailable; its live build is unchanged"},
 }
 
-STATUS = {"indexes": {"code": None, "knowledge": {**RECORD, "fresh": False}}}
+STATUS = {"indexes": {"code": None, "guides": None, "knowledge": {**RECORD, "fresh": False}}}
 
 
 def test_documented_configuration_parses():
@@ -46,8 +54,10 @@ def test_documented_configuration_parses():
             "corpus": {"authorities": ["a.md"], "decisions": "d/", "history": "h/", "patterns": "p/",
                        **tomllib.loads(CONFIGURATION)["corpus"]}}
     config = parse(Path("/project"), data)
-    assert list(config.indexes) == ["code", "knowledge"]
+    assert list(config.indexes) == ["code", "guides", "knowledge"]
     assert config.indexes["code"].sources == ("code", "patterns")
+    assert config.indexes["knowledge"].sources == tuple(RECORD["sources"])
+    assert config.documents == {"guides": ("docs/guides/**", "docs/runbooks/*.md"), "issues": ("docs/issues/**/*.md",)}
     assert all(index.kind == "chroma" and index.settings == {} for index in config.indexes.values())
 
 

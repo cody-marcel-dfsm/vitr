@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import posixpath
 import re
 import tomllib
@@ -10,7 +11,7 @@ from pathlib import Path
 
 from . import extensions, gitio, indexes
 from .canonical import canonical, sha256
-from .config import STATE_DIR, Config
+from .config import DOCUMENTS, RESERVED_DIRECTORIES, STATE_DIR, Config
 from .errors import ConfigError, VitrError
 
 TEXT_SUFFIXES = {".md", ".txt", ".rst", ".toml", ".json", ".yaml", ".yml"}
@@ -157,6 +158,65 @@ def _code(config: Config) -> list[str]:
     return sorted(paths)
 
 
+def _group(config: Config, group: str) -> list[str]:
+    """The text files of one `[corpus.documents]` group: every file one of its globs matches."""
+    paths: set[str] = set()
+    for glob in config.documents[group]:
+        matched = _glob(config, group, glob)
+        if not matched:
+            raise ConfigError(f"Document group {group} glob {glob!r} matches no text file "
+                              f"({', '.join(sorted(TEXT_SUFFIXES))})")
+        paths.update(matched)
+    return sorted(paths)
+
+
+def _glob(config: Config, group: str, glob: str) -> set[str]:
+    """The text files `glob` matches under its literal leading directory, never following directory links."""
+    root = config.root.resolve()
+    parts = glob.split("/")
+    leading: list[str] = []
+    for part in parts[:-1]:
+        if "*" in part or "?" in part:
+            break
+        leading.append(part)
+    top = config.root
+    for part in leading:
+        top = top / part
+        if top.is_symlink():
+            raise ConfigError(f"Document group {group} glob {glob!r}: {top.relative_to(config.root).as_posix()} "
+                              "is a link; Vitr does not follow directory links")
+        if not top.is_dir():
+            raise ConfigError(f"Document group {group} glob {glob!r}: directory "
+                              f"{top.relative_to(config.root).as_posix()} does not exist")
+    if not top.resolve().is_relative_to(root):
+        raise ConfigError(f"Document group {group} glob {glob!r}: its directory resolves outside the project")
+
+    def failed(error: OSError) -> None:
+        raise ConfigError(f"Document group {group} glob {glob!r}: {error.filename} cannot be read: "
+                          f"{error.strerror or error}")
+
+    matched = set()
+    for directory, subdirectories, files in os.walk(top, onerror=failed, followlinks=False):
+        here = Path(directory)
+        if not here.resolve().is_relative_to(root):
+            raise ConfigError(f"Document group {group} glob {glob!r}: {here.relative_to(config.root).as_posix()} "
+                              "resolves outside the project")
+        subdirectories[:] = sorted(d for d in subdirectories if d not in RESERVED_DIRECTORIES)
+        for name in files:
+            path = here / name
+            relative = path.relative_to(config.root).as_posix()
+            if path.suffix not in TEXT_SUFFIXES or not gitio.matches(relative, (glob,)):
+                continue
+            resolved = path.resolve()
+            if not resolved.is_relative_to(root):
+                raise ConfigError(f"Document group {group} glob {glob!r}: {relative} is a link that leads "
+                                  "outside the project")
+            if not resolved.is_file():
+                raise ConfigError(f"Document group {group} glob {glob!r}: {relative} is not a readable file")
+            matched.add(relative)
+    return matched
+
+
 def _relative(config: Config, path: str) -> str:
     """`path` as a normalized project-relative POSIX path."""
     normal = posixpath.normpath(path)
@@ -173,6 +233,8 @@ def documents(config: Config, sources: tuple[str, ...]) -> list[tuple[str, str]]
             paths.extend(config.authorities)
         elif source == "code":
             paths.extend(_code(config))
+        elif source.startswith(DOCUMENTS):
+            paths.extend(_group(config, source[len(DOCUMENTS):]))
         else:
             paths.extend(_listing(config, getattr(config, source)))
     unique = sorted({_relative(config, path) for path in paths})

@@ -14,7 +14,10 @@ language model to apply that knowledge to change:
   every problem at once, blocks only on high risk, and re-examines only what changed.
 - `vitr reindex` rebuilds the project's named indexes (`[corpus.indexes.<name>]`) completely from
   their current sources and swaps each new build in atomically; `vitr reindex --index <name>`
-  rebuilds just the named ones. `vitr status` reports whether each index is still fresh.
+  rebuilds just the named ones. An index draws on any of the project's knowledge, including named
+  document groups (`[corpus.documents]`, path globs over folders of any size) that only indexes
+  hold and that reach a review through retrieval alone. `vitr status` reports whether each index
+  is still fresh.
 
 Each project supplies its own knowledge in `vitr.toml` and the files it names. Vitr supplies the
 process.

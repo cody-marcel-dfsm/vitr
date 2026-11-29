@@ -29,8 +29,8 @@ config  corpus   prompt   records   indexes, spec, gitio   support
 
 | Module | Owns |
 |---|---|
-| `config.py` | Reading and checking `vitr.toml`: change classes, code patterns, test layers, budgets, policies, review cohorts and named indexes. |
-| `corpus.py` | Reading the project's knowledge for each assessment: authorities in full, topic sections, listings of decisions, history and patterns, and retrieval from every configured index. Collecting each index's source documents and their `sources_sha256`. |
+| `config.py` | Reading and checking `vitr.toml`: change classes, code patterns, test layers, budgets, policies, review cohorts, document groups and named indexes. |
+| `corpus.py` | Reading the project's knowledge for each assessment: authorities in full, topic sections, listings of decisions, history and patterns, and retrieval from every configured index. Collecting each index's source documents, including the files its document groups' globs match inside the project, and their `sources_sha256`. Document groups are never read or listed into a prompt. |
 | `indexes.py` | Vitr's private index storage under `.vitr/index/`: the reindex lock, build directories, validated `current.json` records, atomic publication, shared-locked query access and removal of old builds and unconfigured indexes. |
 | `prompt.py` | Building the reviewer prompt: Vitr's reviewer role, the project's reviewer instructions, the step's instructions, then every input as a labelled data item inside a random fence. |
 | `engines/` | Launching one isolated reviewer process and returning its schema-checked answer and model. |
