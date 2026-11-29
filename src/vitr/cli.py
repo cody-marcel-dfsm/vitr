@@ -35,6 +35,10 @@ def _parser() -> argparse.ArgumentParser:
         command = sub.add_parser(name, help=help_text)
         command.add_argument("spec", type=Path)
         command.add_argument("--context", default="implementation")
+    check = sub.add_parser("check", help="gate a commit range: changed code needs a changed specification that "
+                                         "verifies and passes its tests")
+    check.add_argument("--base", required=True, help="the commit the range starts from")
+    check.add_argument("--context", default="implementation")
     review = model_step("review", "review a finished change; write a receipt on approval")
     review.add_argument("spec", type=Path)
     review.add_argument("--commit", default="HEAD", help="the candidate commit (default: HEAD)")
@@ -75,6 +79,8 @@ def main(argv: list[str] | None = None) -> int:
             result = steps.verify(config, args.spec, args.context)
         elif args.command == "test":
             result = steps.test(config, args.spec, args.context)
+        elif args.command == "check":
+            result = steps.check(config, args.base, args.context)
         elif args.command == "review":
             result = steps.review(config, args.spec, args.commit, args.request, args.engine, args.context)
         elif args.command == "index":

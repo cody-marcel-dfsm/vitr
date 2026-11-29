@@ -1,0 +1,223 @@
+"""`vitr check` over a commit range, and the pytest runner's configured interpreter."""
+
+import json
+import os
+import stat
+import sys
+from pathlib import Path
+from unittest import mock
+
+import pytest
+
+from vitr import mcp, runners, steps
+from vitr.canonical import read_json, write_json
+from vitr.config import parse
+from vitr.errors import ConfigError
+
+from helpers import CONFIG, Project, ScriptedEngine, proposal_answer
+
+FIELDS = {"step", "class", "status", "verdict", "base", "commit", "code_paths", "specs", "problems"}
+
+
+@pytest.fixture
+def project():
+    project = Project()
+    yield project
+    project.close()
+
+
+def head(project):
+    return project.git("rev-parse", "HEAD")
+
+
+def propose(project, **overrides):
+    engine = ScriptedEngine(proposal_answer(**overrides))
+    with engine.patch():
+        result = steps.propose(project.config(), "Add subtraction to the app.", "claude")
+    assert result["verdict"] == "APPROVED", result
+    return Path(result["spec"]).relative_to(project.root).as_posix()
+
+
+def no_runner():
+    return mock.patch("vitr.extensions.runner", side_effect=AssertionError("no test may run"))
+
+
+def test_code_change_without_specification_is_rejected(project):
+    base = head(project)
+    project.write("src/app.py", "def add(a, b):\n    return b + a\n")
+    project.commit("code only")
+    result = steps.check(project.config(), base)
+    assert set(result) == FIELDS
+    assert (result["status"], result["verdict"]) == ("COMPLETE", "REJECTED")
+    assert (result["base"], result["commit"]) == (base, head(project))
+    assert result["code_paths"] == ["src/app.py"]
+    assert result["specs"] == []
+    assert len(result["problems"]) == 1 and "src/app.py" in result["problems"][0]
+    assert steps.exit_code(result) == 1
+
+
+def test_docs_only_range_approves_with_nothing_to_run(project):
+    base = head(project)
+    project.write("docs/architecture.md", "# Architecture\n\nRecords live in two tables.\n")
+    project.commit("docs")
+    with no_runner():
+        result = steps.check(project.config(), base)
+    assert (result["status"], result["verdict"]) == ("COMPLETE", "APPROVED")
+    assert (result["code_paths"], result["specs"], result["problems"]) == ([], [], [])
+
+
+def test_valid_specification_with_passing_tests_approves(project):
+    base = head(project)
+    spec = propose(project)
+    project.write("src/app.py", "def add(a, b):\n    return b + a\n")
+    project.commit("change with spec")
+    config = project.config()
+    result = steps.check(config, base, "build")
+    assert set(result) == FIELDS
+    assert (result["status"], result["verdict"]) == ("COMPLETE", "APPROVED"), result
+    assert result["code_paths"] == ["src/app.py"]
+    document = read_json(project.root / spec)
+    assert result["specs"] == [{"path": spec, "seal": document["seal"], "problems": [], "test": "APPROVED"}]
+    recorded = list((project.root / ".vitr/tests").glob(f"{document['seal']}-*.json"))
+    assert len(recorded) == 1
+    assert read_json(recorded[0])["verdict"] == "APPROVED"
+    assert steps.exit_code(result) == 0
+
+
+def test_failing_test_rejects(project):
+    base = head(project)
+    propose(project)
+    project.write("src/app.py", "def add(a, b):\n    return a - b\n")
+    project.commit("broken change")
+    result = steps.check(project.config(), base)
+    assert (result["status"], result["verdict"]) == ("COMPLETE", "REJECTED")
+    assert result["specs"][0]["test"] == "REJECTED"
+    assert result["specs"][0]["problems"] == []
+
+
+def test_invalid_specification_rejects_and_others_still_run(project):
+    base = head(project)
+    broken = propose(project, title="Broken change")
+    valid = propose(project, title="Valid change")
+    document = read_json(project.root / broken)
+    document["title"] = "Edited after sealing"
+    write_json(project.root / broken, document)
+    project.commit("two specs")
+    result = steps.check(project.config(), base)
+    assert (result["status"], result["verdict"]) == ("COMPLETE", "REJECTED")
+    entries = {entry["path"]: entry for entry in result["specs"]}
+    assert set(entries) == {broken, valid}
+    assert "the seal does not match the content" in entries[broken]["problems"]
+    assert entries[broken]["test"] is None
+    assert (entries[valid]["problems"], entries[valid]["test"]) == ([], "APPROVED")
+
+
+def test_unfinished_test_step_is_error_not_rejection(project):
+    base = head(project)
+    spec = propose(project)
+    project.commit("spec")
+    project.write("src/app.py", "x = 1\n")
+    result = steps.check(project.config(), base)
+    assert (result["status"], result["verdict"]) == ("ERROR", None)
+    assert spec in result["message"] and "src/app.py" in result["message"]
+    assert steps.exit_code(result) == 3
+
+    project.git("checkout", "--", "src/app.py")
+    project.write("vitr.toml", CONFIG.replace('runner = "pytest"\n', ""))
+    project.commit("no runner")
+    result = steps.check(project.config(), base)
+    assert (result["status"], result["verdict"]) == ("ERROR", None)
+    assert spec in result["message"] and "runner" in result["message"]
+
+
+def test_uncommitted_specification_edit_is_refused(project):
+    base = head(project)
+    spec = propose(project)
+    project.commit("spec")
+    path = project.root / spec
+    path.write_text(path.read_text() + "\n")
+    with no_runner():
+        result = steps.check(project.config(), base)
+    assert (result["status"], result["verdict"]) == ("ERROR", None)
+    assert spec in result["message"]
+
+
+def test_policy_and_unknown_base(project):
+    project.write("vitr.toml", CONFIG + '\n[policy.review_only]\nallow = ["model"]\ngate = ["model"]\n')
+    project.commit("policy")
+    config = project.config()
+    result = steps.check(config, head(project), "review_only")
+    assert (result["status"], result["verdict"]) == ("POLICY", None)
+    result = steps.check(config, "0" * 40)
+    assert (result["status"], result["verdict"]) == ("ERROR", None)
+
+
+def test_mcp_tool_matches_command_line(project, capsys):
+    tool = next(t for t in mcp.TOOLS if t["name"] == "check")
+    assert tool["inputSchema"]["required"] == ["base"]
+    assert set(tool["inputSchema"]["properties"]) == {"base", "context"}
+    base = head(project)
+    propose(project)
+    project.commit("spec")
+    from vitr import cli
+    code = cli.main(["-C", str(project.root), "check", "--base", base])
+    printed = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert mcp.call(project.root, "check", {"base": base}) == printed
+
+
+def configured(tests):
+    data = {"project": {"name": "x"}, "change_classes": {"docs": {}}, "code": {"include": ["src/**"]},
+            "tests": tests}
+    return parse(Path("/project"), data)
+
+
+def test_tests_python_setting_is_parsed_and_checked():
+    assert configured({"runner": "pytest"}).python is None
+    assert configured({"python": "python3.12"}).python == "python3.12"
+    assert configured({"python": ".venv/bin/python"}).python == "/project/.venv/bin/python"
+    for bad in ("", "  ", 3, ["python3"]):
+        with pytest.raises(ConfigError):
+            configured({"python": bad})
+
+
+def fake_interpreter(directory: Path, name: str) -> Path:
+    """An executable that records its arguments and succeeds."""
+    path = directory / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > "{path}.args"\n')
+    path.chmod(path.stat().st_mode | stat.S_IXUSR)
+    return path
+
+
+def test_pytest_runner_uses_configured_interpreter(project, tmp_path):
+    arguments = ["-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_app.py"]
+    script = fake_interpreter(project.root, "env/bin/python")
+    project.write("vitr.toml", CONFIG.replace('runner = "pytest"', 'runner = "pytest"\npython = "env/bin/python"'))
+    outcome = runners.pytest(project.config(), "tests/test_app.py")
+    assert outcome["outcome"] == "passed"
+    assert Path(f"{script}.args").read_text().split("\n")[:-1] == arguments
+
+    command = fake_interpreter(tmp_path, "projectpython")
+    project.write("vitr.toml", CONFIG.replace('runner = "pytest"', 'runner = "pytest"\npython = "projectpython"'))
+    with mock.patch.dict(os.environ, {"PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"}):
+        assert runners.pytest(project.config(), "tests/test_app.py")["outcome"] == "passed"
+    assert Path(f"{command}.args").read_text().split("\n")[:-1] == arguments
+
+    project.write("vitr.toml", CONFIG)
+    with mock.patch("subprocess.run") as run:
+        run.return_value = mock.Mock(returncode=0, stdout="", stderr="")
+        runners.pytest(project.config(), "tests/test_app.py")
+    assert run.call_args.args[0] == [sys.executable, *arguments]
+
+
+def test_missing_interpreter_fails_plainly(project):
+    spec = propose(project)
+    project.write("vitr.toml", CONFIG.replace('runner = "pytest"', 'runner = "pytest"\npython = "env/missing/python"'))
+    project.commit("spec and missing interpreter")
+    with mock.patch("subprocess.run", wraps=__import__("subprocess").run) as run:
+        result = steps.test(project.config(), project.root / spec)
+    assert (result["status"], result["verdict"]) == ("ERROR", None)
+    assert "env/missing/python" in result["message"]
+    assert all(call.args[0][0] != sys.executable for call in run.call_args_list)
+    assert not (project.root / ".vitr/tests").exists() or not list((project.root / ".vitr/tests").iterdir())

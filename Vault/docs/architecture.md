@@ -19,7 +19,7 @@ config  corpus   prompt   records   spec, gitio          support
 
 - **Transports** parse arguments and print the result. They hold no behavior, so the command line
   and the MCP tools always return the same JSON.
-- **`steps.py`** owns every step: `ask`, `propose`, `verify`, `test`, `review`, `status` and
+- **`steps.py`** owns every step: `ask`, `propose`, `verify`, `test`, `check`, `review`, `status` and
   `index`. Each returns one result object with `step`, `class`, `status` and `verdict`.
 - **Support modules** each own one concern, listed below.
 - **Extensions** are found through entry points, so a project adds engines, runners, retrievers
@@ -58,6 +58,12 @@ specification is written to `[project] specs`.
 **test.** Verify the specification and refuse uncommitted code paths. Run each named test with
 the project's runner, and record the result against the specification's seal and the code digest
 of `HEAD`.
+
+**check.** Check the policy and resolve `base` and `HEAD`. Compare their trees for the changed
+code paths and the changed specifications. Reject changed code with no changed specification.
+Refuse a changed specification whose working-tree content differs from `HEAD`. Verify each changed
+specification and run the `test` step for each one that verifies; a test step that does not
+complete makes the check `ERROR`.
 
 **review.**
 

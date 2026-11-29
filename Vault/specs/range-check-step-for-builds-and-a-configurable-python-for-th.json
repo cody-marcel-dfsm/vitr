@@ -1,0 +1,323 @@
+{
+  "acceptance": [
+    {
+      "criterion": "`vitr check --base <commit> [--context <context>]` calls `steps.check` and prints one result with `step` \"check\", `class` \"deterministic\", `status`, `verdict`, `base` (the resolved 40-hex base commit), `commit` (the 40-hex HEAD commit), `code_paths`, `specs` and `problems`. `code_paths` is the sorted list of `[code]` paths added, modified or removed between the base tree and the HEAD tree.",
+      "id": "A1"
+    },
+    {
+      "criterion": "When code paths differ and no specification file was added or modified in the range, the result is COMPLETE and REJECTED, `specs` is empty, `problems` holds one entry naming the changed code paths, and the command exits 1.",
+      "id": "A2"
+    },
+    {
+      "criterion": "A range with no changed code path and no changed specification (for example a documentation-only range) is COMPLETE and APPROVED with empty `code_paths`, `specs` and `problems`, and no test runner is invoked.",
+      "id": "A3"
+    },
+    {
+      "criterion": "Every `.json` file under the `[project] specs` directory that is added or modified between base and HEAD appears in `specs` as an object with `path` (relative to the project root), `seal`, `problems` and `test`. For a valid specification whose tests all pass, `problems` is empty, `test` is \"APPROVED\", the check is APPROVED, and the test result is recorded exactly as `vitr test` records it.",
+      "id": "A4"
+    },
+    {
+      "criterion": "A valid specification with a failing test has `test` \"REJECTED\" and the check is COMPLETE and REJECTED.",
+      "id": "A5"
+    },
+    {
+      "criterion": "A specification that does not verify lists its verification problems in its `problems`, has `test` null, has none of its tests run, and makes the check REJECTED. Every other changed specification in the range is still verified and tested, so all problems are reported in one result.",
+      "id": "A6"
+    },
+    {
+      "criterion": "When the test step for a specification does not complete (for example uncommitted code paths or no configured runner), the check has status ERROR and no verdict, with a `message` that names the specification path and carries the test step's message. It is never APPROVED or REJECTED.",
+      "id": "A7"
+    },
+    {
+      "criterion": "A changed specification whose working-tree content differs from its content at HEAD makes the check fail with status ERROR, no verdict and a message naming the path. No test is run.",
+      "id": "A8"
+    },
+    {
+      "criterion": "A context whose policy does not allow deterministic steps returns status POLICY, and a `--base` that is not a commit returns status ERROR; both have no verdict.",
+      "id": "A9"
+    },
+    {
+      "criterion": "The MCP server lists a `check` tool with a required `base` and an optional `context`, and calling it returns the same JSON as the command line for the same project state.",
+      "id": "A10"
+    },
+    {
+      "criterion": "`[tests] python` is an optional string in `vitr.toml`. A non-string or empty value is a configuration error. When it is not set, the pytest runner runs Vitr's own interpreter exactly as before.",
+      "id": "A11"
+    },
+    {
+      "criterion": "When `[tests] python` is set, the pytest runner starts that interpreter in place of Vitr's own, with the same pytest arguments. A value containing a path separator is resolved against the project root; any other value is used as a command name.",
+      "id": "A12"
+    },
+    {
+      "criterion": "When the configured interpreter cannot be started, `vitr test` returns status ERROR with no verdict and records no test result. Vitr's own interpreter is never used in its place.",
+      "id": "A13"
+    }
+  ],
+  "base": "15bf4e89191b7110700771e17cbe38fc612d7a5e",
+  "change_class": "feature",
+  "classifications": {
+    "api_version": "none",
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract",
+      "determinism-contract"
+    ]
+  },
+  "data_types": [
+    "vitr.config.Config.python",
+    "check result (step \"check\")",
+    "MCP tool check"
+  ],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "T1 and T3 assert the exact keys of the result and of each `specs` entry",
+        "The design's description of `vitr check` lists the same fields"
+      ],
+      "affected_paths": [
+        "src/vitr/steps.py",
+        "src/vitr/mcp.py",
+        "src/vitr/cli.py",
+        "Vault/docs/design/review-process.md"
+      ],
+      "id": "F001",
+      "origin": "initial",
+      "reproduction": "Read the proposal's sentence listing what the result holds: it gives no keys, no shape for the per-specification entries and no place for the 'problem naming the changed code'.",
+      "required_behavior": "The result uses the fields fixed in this specification: `step`, `class`, `status`, `verdict`, `base`, `commit`, `code_paths`, `specs` (each with `path`, `seal`, `problems`, `test`) and `problems`. The design document states the same contract.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "The check result and request are described in prose only. The governance rule 'contract first' requires the exact request and result of a new command and tool before implementation, and the proposal names no field names or types."
+    },
+    {
+      "acceptance_checks": [
+        "T6 passes"
+      ],
+      "affected_paths": [
+        "src/vitr/steps.py"
+      ],
+      "id": "F002",
+      "origin": "initial",
+      "reproduction": "In a project with a changed valid specification, leave a code path uncommitted and run the check: `steps.test` returns status ERROR with no verdict (src/vitr/steps.py:220-222, 240-241), a case the proposal does not map to a check result.",
+      "required_behavior": "A test step that does not complete makes the check ERROR with no verdict and a message naming the specification. It is never APPROVED or REJECTED.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "The proposal defines only approval and rejection. It does not say what the check returns when a nested test step ends in ERROR (uncommitted code, no runner, interpreter missing). Reporting that as REJECTED would invent a defect, and skipping it would approve; the constitution forbids both."
+    },
+    {
+      "acceptance_checks": [
+        "T7 passes"
+      ],
+      "affected_paths": [
+        "src/vitr/steps.py",
+        "src/vitr/gitio.py"
+      ],
+      "id": "F003",
+      "origin": "initial",
+      "reproduction": "Commit a valid specification, then edit its file without committing. `_dirty_code` (src/vitr/steps.py:206-210) ignores it because the specs directory is outside `[code] include`, so the edited file is the one read.",
+      "required_behavior": "The check only ever judges specifications as committed at HEAD. A changed specification whose working-tree content differs from HEAD fails the step plainly with ERROR naming the path.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "The check is defined over the range base..HEAD, but `steps.test` and `steps.verify` read the specification from the working tree, and the uncommitted-code refusal covers only `[code]` paths. Where specifications are not code (as in Vitr's own configuration), an uncommitted edit to a specification would be what gets verified and tested, while the result reports the HEAD commit."
+    },
+    {
+      "acceptance_checks": [
+        "T10, T11 and T12 pass"
+      ],
+      "affected_paths": [
+        "src/vitr/config.py",
+        "src/vitr/runners/__init__.py"
+      ],
+      "id": "F004",
+      "origin": "initial",
+      "reproduction": "Consider the values `python3` and `.venv/bin/python`: the proposal does not say how each is resolved, nor what `vitr test` returns when the named interpreter does not exist.",
+      "required_behavior": "A value containing a path separator is resolved against the project root; any other value is a command name. `config.py` owns reading and checking the setting, and the runner only consumes it. A missing interpreter gives ERROR from the test step with no fallback.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "`[tests] python` is described as 'a command name or a path relative to the project root' with no rule that tells the two apart, and no stated behavior when the interpreter is missing. A fallback to Vitr's interpreter would substitute a file the project did not name, which is always high risk for this project."
+    },
+    {
+      "acceptance_checks": [
+        "Each listed section names `vitr check` and, where configuration is described, `[tests] python`",
+        "No unit test reads these documents, so non-code files still cannot affect the tests"
+      ],
+      "affected_paths": [
+        "Vault/docs/architecture.md",
+        "Vault/docs/design/review-process.md",
+        "README.md"
+      ],
+      "id": "F005",
+      "origin": "initial",
+      "reproduction": "Read the Layers and Step flows sections of Vault/docs/architecture.md and the Determinism contract, Commands and Project configuration sections of Vault/docs/design/review-process.md: none mention `check` or `[tests] python`.",
+      "required_behavior": "The architecture lists `check` among the steps and gives its flow. The design adds `check` to the deterministic steps, the Commands table and the MCP tool list, and documents `[tests] python` under Project configuration and the pytest runner. The README's step list includes it.",
+      "risk": "low",
+      "state": "open",
+      "summary": "The proposal lists the design's step and configuration sections and the README, but not the other places that enumerate steps. The architecture names the steps `steps.py` owns and has a flow per step, and the design's determinism table, Commands table and `vitr mcp` row list steps and tools. Leaving them out would leave two documents disagreeing about what exists."
+    },
+    {
+      "acceptance_checks": [
+        "A search of `src/`, `tests/`, `README.md` and `Vault/docs/` finds no adopter name introduced by this change"
+      ],
+      "affected_paths": [
+        "src/vitr/config.py",
+        "src/vitr/runners/__init__.py",
+        "tests/test_check.py",
+        "Vault/docs/design/review-process.md",
+        "README.md"
+      ],
+      "id": "F006",
+      "origin": "initial",
+      "reproduction": "Read the proposal's Problem paragraph: it names a specific downstream project's backend as the example.",
+      "required_behavior": "Code, tests, package data and documentation describe the setting generically (a project whose tests need their own installed packages) and name no adopter.",
+      "risk": "low",
+      "state": "open",
+      "summary": "The proposal motivates the interpreter setting by naming one adopting project. That name is project-specific knowledge and must not reach Vitr's code, tests, package data, documentation or the sealed specification."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0001-model-steps-governed-by-policy.md",
+    "Vault/docs/decisions/0003-reviews-bind-to-code.md",
+    "Vault/docs/decisions/0004-clean-open-source-design.md"
+  ],
+  "scope": [
+    "src/vitr/steps.py",
+    "src/vitr/cli.py",
+    "src/vitr/mcp.py",
+    "src/vitr/config.py",
+    "src/vitr/gitio.py",
+    "src/vitr/runners/__init__.py",
+    "src/vitr/init.py",
+    "tests/test_check.py",
+    "tests/helpers.py",
+    "tests/test_core.py",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/architecture.md",
+    "README.md",
+    "Vault/proposals/0007-range-check-and-project-python.md",
+    "Vault/specs/"
+  ],
+  "seal": "57e16e1b4a991604e84395c09192f629cda0907d05eb4816405f86277bf4bb05",
+  "stamp": {
+    "engine": "claude",
+    "model": "claude-fable-5-2",
+    "time": "2026-11-29T04:17:49Z",
+    "vitr": "0.1.0.dev0"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "A range that changes code and no specification is rejected with the changed code paths named, and the result has the full shape with resolved base and commit.",
+      "target": "tests/test_check.py::test_code_change_without_specification_is_rejected"
+    },
+    {
+      "covers": [
+        "A3"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "A range touching only non-code files approves with empty lists and never calls the runner.",
+      "target": "tests/test_check.py::test_docs_only_range_approves_with_nothing_to_run"
+    },
+    {
+      "covers": [
+        "A1",
+        "A4"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "A changed, valid specification is listed with its path and seal, its tests run and pass, the check approves and the test record exists.",
+      "target": "tests/test_check.py::test_valid_specification_with_passing_tests_approves"
+    },
+    {
+      "covers": [
+        "A5"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "A valid specification whose test fails rejects the check.",
+      "target": "tests/test_check.py::test_failing_test_rejects"
+    },
+    {
+      "covers": [
+        "A6"
+      ],
+      "id": "T5",
+      "layer": "unit",
+      "purpose": "A tampered specification is reported with its problems and no test run, while a second valid specification in the same range is still tested.",
+      "target": "tests/test_check.py::test_invalid_specification_rejects_and_others_still_run"
+    },
+    {
+      "covers": [
+        "A7"
+      ],
+      "id": "T6",
+      "layer": "unit",
+      "purpose": "A test step that cannot run turns the check into ERROR with no verdict.",
+      "target": "tests/test_check.py::test_unfinished_test_step_is_error_not_rejection"
+    },
+    {
+      "covers": [
+        "A8"
+      ],
+      "id": "T7",
+      "layer": "unit",
+      "purpose": "A specification edited in the working tree after the commit is refused, and nothing is run.",
+      "target": "tests/test_check.py::test_uncommitted_specification_edit_is_refused"
+    },
+    {
+      "covers": [
+        "A9"
+      ],
+      "id": "T8",
+      "layer": "unit",
+      "purpose": "The step obeys the context policy and fails plainly on a base that is not a commit.",
+      "target": "tests/test_check.py::test_policy_and_unknown_base"
+    },
+    {
+      "covers": [
+        "A10"
+      ],
+      "id": "T9",
+      "layer": "unit",
+      "purpose": "The check tool is listed with its input schema and returns the same JSON as the command.",
+      "target": "tests/test_check.py::test_mcp_tool_matches_command_line"
+    },
+    {
+      "covers": [
+        "A11"
+      ],
+      "id": "T10",
+      "layer": "unit",
+      "purpose": "The setting is read as an optional non-empty string, bad values are configuration errors, and the default command still starts Vitr's interpreter.",
+      "target": "tests/test_check.py::test_tests_python_setting_is_parsed_and_checked"
+    },
+    {
+      "covers": [
+        "A12"
+      ],
+      "id": "T11",
+      "layer": "unit",
+      "purpose": "The runner's command starts with the configured interpreter, resolved against the project root for a path and unchanged for a command name.",
+      "target": "tests/test_check.py::test_pytest_runner_uses_configured_interpreter"
+    },
+    {
+      "covers": [
+        "A13"
+      ],
+      "id": "T12",
+      "layer": "unit",
+      "purpose": "A configured interpreter that does not exist gives ERROR from the test step, with no record and no use of Vitr's interpreter.",
+      "target": "tests/test_check.py::test_missing_interpreter_fails_plainly"
+    }
+  ],
+  "title": "Range check step for builds and a configurable Python for the pytest runner",
+  "verdict": "APPROVED"
+}

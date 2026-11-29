@@ -28,6 +28,11 @@ TOOLS = [
      "inputSchema": {"type": "object", "required": ["spec"], "properties": {"spec": _SPEC, "context": _CONTEXT}}},
     {"name": "test", "description": "Run exactly the specification's tests on the committed code. Deterministic.",
      "inputSchema": {"type": "object", "required": ["spec"], "properties": {"spec": _SPEC, "context": _CONTEXT}}},
+    {"name": "check", "description": "Gate the range from a base commit to HEAD: changed code needs a changed "
+                                     "specification that verifies and passes its tests. Deterministic.",
+     "inputSchema": {"type": "object", "required": ["base"],
+                     "properties": {"base": {"type": "string", "description": "the commit the range starts from"},
+                                    "context": _CONTEXT}}},
     {"name": "review", "description": "Review a finished change at a commit against its specification. Model step.",
      "inputSchema": {"type": "object", "required": ["spec"],
                      "properties": {"spec": _SPEC, "commit": {"type": "string", "description": "default HEAD"},
@@ -53,6 +58,8 @@ def call(root: Path, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         return steps.verify(config, path("spec"), context)
     if name == "test":
         return steps.test(config, path("spec"), context)
+    if name == "check":
+        return steps.check(config, arguments["base"], context)
     if name == "review":
         return steps.review(config, path("spec"), arguments.get("commit", "HEAD"), arguments.get("request", ""),
                             arguments.get("engine"), context)

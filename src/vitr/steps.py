@@ -241,6 +241,47 @@ def test(config: Config, path: Path, context: str = "implementation") -> dict[st
         return failure("test", "deterministic", error)
 
 
+# check ------------------------------------------------------------------
+
+def check(config: Config, base: str, context: str = "implementation") -> dict[str, Any]:
+    """The build's gate over a range: code changed from `base` to HEAD needs a changed
+    specification, and every changed specification must verify and pass its tests."""
+    try:
+        require(config, context, "deterministic")
+        base = gitio.resolve(config.root, base)
+        commit = gitio.resolve(config.root, "HEAD")
+        before, after = gitio.tree(config.root, base), gitio.tree(config.root, commit)
+        changed = sorted(p for p in set(before) | set(after) if before.get(p) != after.get(p))
+        code_paths = [p for p in changed if gitio.matches(p, config.code_include)
+                      and not gitio.matches(p, config.code_exclude)]
+        directory = config.specs.strip("/") + "/"
+        spec_paths = [p for p in changed if p in after and p.startswith(directory) and p.endswith(".json")]
+        result = {"step": "check", "class": "deterministic", "status": "COMPLETE", "verdict": None,
+                  "base": base, "commit": commit, "code_paths": code_paths, "specs": [], "problems": []}
+        if code_paths and not spec_paths:
+            result["problems"].append("code changed without a specification: " + ", ".join(code_paths))
+        for relative in spec_paths:
+            path = config.root / relative
+            if not path.is_file() or path.read_bytes() != gitio.show(config.root, commit, relative):
+                raise VitrError(f"{relative} differs from its content at HEAD; commit it before checking")
+        for relative in spec_paths:
+            document = read_json(config.root / relative)
+            problems = specs.verify(document, config)
+            entry = {"path": relative, "seal": document.get("seal") if isinstance(document, dict) else None,
+                     "problems": problems, "test": None}
+            if not problems:
+                outcome = test(config, config.root / relative, context)
+                if outcome["status"] != "COMPLETE":
+                    raise VitrError(f"The tests of {relative} did not complete: {outcome.get('message')}")
+                entry["test"] = outcome["verdict"]
+            result["specs"].append(entry)
+        passed = not result["problems"] and all(not s["problems"] and s["test"] == "APPROVED" for s in result["specs"])
+        result["verdict"] = "APPROVED" if passed else "REJECTED"
+        return result
+    except (VitrError, OSError, ValueError) as error:
+        return failure("check", "deterministic", error)
+
+
 # review -----------------------------------------------------------------
 
 def review_identity(spec_seal: str, request: str, code_sha256: str) -> tuple[str, str]:

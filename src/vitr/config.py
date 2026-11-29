@@ -56,6 +56,7 @@ class Config:
     layers: dict[str, str]
     protected_effects: tuple[str, ...]
     budgets: dict[str, int]
+    python: str | None = None
     cohort_paths: int = DEFAULT_COHORT_PATHS
     cohorts: tuple[tuple[str, tuple[str, ...]], ...] = ()
     policies: dict[str, Policy] = field(default_factory=dict)
@@ -186,6 +187,7 @@ def parse(root: Path, data: dict[str, Any]) -> Config:
         code_include=include,
         code_exclude=_strings(code, "exclude", "code"),
         runner=_string(tests, "runner"),
+        python=_python(root, tests),
         layers=dict(layers),
         protected_effects=_strings(classifications, "protected_effects", "classifications"),
         budgets=budgets,
@@ -223,6 +225,16 @@ def _table(data: dict[str, Any], key: str) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ConfigError(f"[{key}] must be a table")
     return value
+
+
+def _python(root: Path, tests: dict[str, Any]) -> str | None:
+    """The interpreter the pytest runner starts: a path (resolved against the root) or a command name."""
+    value = tests.get("python")
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise ConfigError("[tests] python must be a non-empty string")
+    return str(root / value) if "/" in value or "\\" in value else value
 
 
 def _string(table: dict[str, Any], key: str) -> str | None:

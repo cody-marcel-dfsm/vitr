@@ -241,7 +241,7 @@ class SkillsAndMcpTests(ProjectCase):
         replies = [json.loads(line) for line in out.getvalue().splitlines()]
         self.assertEqual([r["id"] for r in replies], [1, 2, 3, 4])
         self.assertEqual({t["name"] for t in replies[1]["result"]["tools"]},
-                         {"ask", "propose", "verify", "test", "review", "status"})
+                         {"ask", "propose", "verify", "test", "check", "review", "status"})
         self.assertEqual(replies[2]["result"]["structuredContent"]["step"], "status")
         self.assertIn("error", replies[3])
 

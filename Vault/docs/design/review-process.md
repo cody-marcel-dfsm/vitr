@@ -44,7 +44,7 @@ Every Vitr step declares its determinism class, and every result records it.
 
 | Class | Steps | Property |
 |---|---|---|
-| `deterministic` | `verify`, `test`, request identity, seal checks, project checks | The same inputs always produce the same result. |
+| `deterministic` | `verify`, `test`, `check`, request identity, seal checks, project checks | The same inputs always produce the same result. |
 | `model` | `ask`, `propose`, `review` | A model produces the result. Vitr records the request, engine and model it was produced from. Every request runs a fresh assessment against the current knowledge. |
 
 The project's determinism policy states, for each context, which classes may run and which may decide a gate. Contexts are `implementation` (before submission) and each named build stage. Nothing in Vitr's architecture prevents a model step in any context; the policy governs where model steps run and what authority their results carry.
@@ -132,6 +132,28 @@ Every proposal and review records these classifications, so that deployment work
 - A change in direction produces a new specification through `vitr propose --revise`, which records the seal of the specification it replaces in `replaces`.
 - Specifications are written to the `[project] specs` directory (default `specs/`) unless `--out` names a path.
 
+## The range check
+
+`vitr check --base <commit> [--context <context>]` is how a build finds and runs the specification a change carries. It compares the tree at `base` with the tree at `HEAD`:
+
+- `code_paths` is the sorted list of `[code]` paths added, modified or removed in the range.
+- The range's specifications are the `.json` files under `[project] specs` added or modified in the range.
+- Code that changed with no changed specification rejects, with one problem naming the changed code. A range with no code change and no specification approves with nothing to run.
+- Each changed specification is verified. One that verifies has its tests run by `vitr test` at `HEAD`, recorded as that step records them. One that does not verify lists its problems and runs no tests. Every changed specification is checked, so one result reports every problem.
+- The check judges specifications as committed at `HEAD`. A changed specification whose working-tree content differs fails with `ERROR`. A test step that does not complete (uncommitted code, no runner, an interpreter that cannot start) makes the check `ERROR` with a message naming the specification. Neither is ever `APPROVED` or `REJECTED`.
+
+```json
+{
+  "step": "check", "class": "deterministic", "status": "COMPLETE", "verdict": "APPROVED",
+  "base": "<40-hex>", "commit": "<40-hex HEAD>",
+  "code_paths": ["src/app.py"],
+  "specs": [{"path": "specs/add-subtraction.json", "seal": "<sha256>", "problems": [], "test": "APPROVED"}],
+  "problems": []
+}
+```
+
+`test` is `APPROVED`, `REJECTED`, or null when the specification did not verify. The check approves only when there are no problems and every specification's tests approved.
+
 ## Request identity
 
 Request identity lets Vitr tell when it is asked the same thing twice.
@@ -216,6 +238,7 @@ include = ["src/**", "tests/**", "pyproject.toml"]
 
 [tests]
 runner = "pytest"
+python = ".venv/bin/python"
 layers = { unit = "tests/unit/", functional = "tests/functional/", integration = "tests/integration/" }
 
 [classifications]
@@ -237,6 +260,8 @@ allow = ["deterministic"]
 gate = ["deterministic"]
 ```
 
+`[tests] python` is optional. It names the interpreter the `pytest` runner starts, for a project whose tests need their own installed packages. A value containing a path separator is a path resolved against the project root; any other value is a command name. Without it the runner uses the interpreter Vitr runs in. When the named interpreter cannot be started, `vitr test` returns `ERROR`; Vitr never runs the tests with another interpreter.
+
 Vitr keeps its run records and review series under `.vitr/` in the project. That directory is ignored by Git.
 
 ## Engines
@@ -256,7 +281,7 @@ Vitr discovers extensions through Python entry points:
 
 - `vitr.engines`: reviewer process adapters.
 - `vitr.retrievers`: corpus retrieval, such as vector indexes (`chroma` ships with Vitr).
-- `vitr.runners`: test runners that run a specification's tests and record per-test results (`pytest` and `node --test` ship with Vitr).
+- `vitr.runners`: test runners that run a specification's tests and record per-test results (`pytest` and `node --test` ship with Vitr; `pytest` starts `[tests] python` when it is set).
 - `vitr.checks`: deterministic checks a project adds to proposal and review steps.
 
 ## Commands
@@ -268,13 +293,14 @@ Vitr discovers extensions through Python entry points:
 | `vitr propose <file>` | Reviews a proposal and writes a sealed specification on approval. |
 | `vitr verify <spec>` | Checks a specification's shape, seal, coverage and base. Deterministic. |
 | `vitr test <spec>` | Runs the specification's tests on the committed code and records the result against its code digest. Deterministic. |
+| `vitr check --base <commit>` | Gates the range from `base` to `HEAD` for a build. Deterministic. See The range check. |
 | `vitr review` | Reviews the finished change and writes a receipt on approval. |
 | `vitr index` | Builds or refreshes the corpus index, and reports `documents`, `chunks_added` and `chunks_removed`. Deterministic. |
 | `vitr status` | Shows the current series, open findings and coverage. |
 | `vitr skills install` | Installs the client skills into the project's agent skill directories. |
 | `vitr skills check` | Reports installed client skills older than the installed Vitr. |
 | `vitr skills bundle <claude\|codex> <dir>` | Builds a plugin holding the client skills and the MCP server. |
-| `vitr mcp` | Serves `ask`, `propose`, `verify`, `test`, `review` and `status` as MCP tools. |
+| `vitr mcp` | Serves `ask`, `propose`, `verify`, `test`, `check`, `review` and `status` as MCP tools. |
 
 ## Client skills
 
