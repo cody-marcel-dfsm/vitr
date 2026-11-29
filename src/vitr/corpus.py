@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import posixpath
 import re
 import tomllib
 from dataclasses import dataclass, field
@@ -127,14 +128,16 @@ def retrieve(config: Config, name: str, text: str) -> list[dict[str, str]]:
         try:
             found = extensions.retriever(config, name).query(directory, text, RETRIEVE_LIMIT)
         except VitrError as error:
-            raise VitrError(f"Querying index {name} failed: {error}") from error
+            raise VitrError(f"Querying index {name} failed: {error}; run `vitr reindex` to rebuild it") from error
         except Exception as error:
-            raise VitrError(f"Querying index {name} failed: {type(error).__name__}: {error}") from error
+            raise VitrError(f"Querying index {name} failed: {type(error).__name__}: {error}; "
+                            "run `vitr reindex` to rebuild it") from error
     if not isinstance(found, list) or len(found) > RETRIEVE_LIMIT or not all(
             isinstance(item, dict) and set(item) == {"source", "text"}
             and isinstance(item["source"], str) and isinstance(item["text"], str) for item in found):
         raise VitrError(f"The {config.indexes[name].kind} retriever of index {name} returned an invalid query "
-                        f"result; it must be at most {RETRIEVE_LIMIT} items with string source and text")
+                        f"result; it must be at most {RETRIEVE_LIMIT} items with string source and text. "
+                        "Run `vitr reindex` after correcting the retriever")
     return [{"index": name, "source": item["source"], "text": item["text"]} for item in found]
 
 
@@ -154,6 +157,14 @@ def _code(config: Config) -> list[str]:
     return sorted(paths)
 
 
+def _relative(config: Config, path: str) -> str:
+    """`path` as a normalized project-relative POSIX path."""
+    normal = posixpath.normpath(path)
+    if posixpath.isabs(normal) or normal == ".." or normal.startswith("../") or normal == ".":
+        raise ConfigError(f"Corpus file {path} is not a file inside the project")
+    return normal
+
+
 def documents(config: Config, sources: tuple[str, ...]) -> list[tuple[str, str]]:
     """The current documents of the named sources as sorted, unique (path, text) pairs."""
     paths: list[str] = []
@@ -164,7 +175,8 @@ def documents(config: Config, sources: tuple[str, ...]) -> list[tuple[str, str]]
             paths.extend(_code(config))
         else:
             paths.extend(_listing(config, getattr(config, source)))
-    return [(path, _read(config, path)) for path in sorted(set(paths))]
+    unique = sorted({_relative(config, path) for path in paths})
+    return [(path, _read(config, path)) for path in unique]
 
 
 def digest(documents: list[tuple[str, str]]) -> str:

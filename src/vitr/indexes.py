@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from .canonical import read_json, write_json
-from .config import Config, Index
+from .config import INDEX_SOURCES, Config, Index
 from .errors import VitrError
 
 LOCK = "lock"
@@ -48,6 +48,23 @@ def _open_directory(path: Path) -> int:
 
 def storage(config: Config) -> Path:
     return config.state / "index"
+
+
+def managed(config: Config, *parts: str, create: bool = False) -> Path:
+    """`.vitr/index/<parts...>`, refusing any link or non-directory on the way, so storage stays confined.
+
+    With `create`, missing directories are made one level at a time; otherwise they may be absent."""
+    path = storage(config)
+    for component in (None, *parts):
+        if component is not None:
+            path = path / component
+        if path.is_symlink() or (path.exists() and not path.is_dir()):
+            raise VitrError(f"{path} must be a directory Vitr manages, not a link or a file; remove it")
+        if create and not path.exists():
+            path.mkdir(parents=component is None, exist_ok=True)
+            if path.is_symlink() or not path.is_dir():
+                raise VitrError(f"{path} must be a directory Vitr manages; remove it")
+    return path
 
 
 def index_dir(config: Config, name: str) -> Path:
@@ -77,20 +94,30 @@ def check_record(record: Any, name: str) -> dict[str, Any]:
         raise bad("its id is not a build id")
     if not isinstance(record["kind"], str) or not record["kind"]:
         raise bad("its kind is not a string")
-    if not isinstance(record["sources"], list) or not all(isinstance(s, str) for s in record["sources"]):
-        raise bad("its sources are not a list of names")
+    sources = record["sources"]
+    if not isinstance(sources, list) or not sources or not all(isinstance(s, str) and s in INDEX_SOURCES
+                                                               for s in sources) or len(set(sources)) != len(sources):
+        raise bad(f"its sources are not a non-empty list of distinct names from {', '.join(INDEX_SOURCES)}")
     if not isinstance(record["sources_sha256"], str) or not DIGEST.match(record["sources_sha256"]):
         raise bad("its sources_sha256 is not a SHA-256 digest")
     for key in ("documents", "chunks"):
         if not isinstance(record[key], int) or isinstance(record[key], bool) or record[key] < 0:
             raise bad(f"its {key} is not a non-negative integer")
-    if not isinstance(record["built"], str) or not BUILT.match(record["built"]):
+    if not isinstance(record["built"], str) or not BUILT.match(record["built"]) or not _timestamp(record["built"]):
         raise bad("its built time is not a UTC timestamp")
     return record
 
 
-def read_current(config: Config, name: str) -> dict[str, Any] | None:
-    """The validated live record of `name`, or None when it has never been published."""
+def _timestamp(text: str) -> bool:
+    try:
+        datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return False
+    return True
+
+
+def _read_record(config: Config, name: str) -> dict[str, Any] | None:
+    managed(config, name, BUILDS)
     path = index_dir(config, name) / CURRENT
     try:
         record = read_json(path)
@@ -98,11 +125,28 @@ def read_current(config: Config, name: str) -> dict[str, Any] | None:
         return None
     except (OSError, ValueError) as error:
         raise VitrError(f"Index {name} has an unreadable {CURRENT} ({error}); run `vitr reindex`") from None
-    record = check_record(record, name)
-    directory = build_dir(config, name, record["id"])
-    if directory.is_symlink() or not directory.is_dir():
-        raise VitrError(f"Index {name}'s live build {record['id']} is missing; run `vitr reindex`")
-    return record
+    return check_record(record, name)
+
+
+def _missing(name: str, record: dict[str, Any]) -> VitrError:
+    return VitrError(f"Index {name}'s live build {record['id']} is missing; run `vitr reindex`")
+
+
+def read_current(config: Config, name: str) -> dict[str, Any] | None:
+    """The validated live record of `name`, or None when it has never been published.
+
+    A record whose build disappears because a reindex replaced it is read again."""
+    for _ in range(OPEN_ATTEMPTS):
+        record = _read_record(config, name)
+        if record is None:
+            return None
+        directory = build_dir(config, name, record["id"])
+        if not directory.is_symlink() and directory.is_dir():
+            return record
+        again = _read_record(config, name)
+        if again is None or again["id"] == record["id"]:
+            raise _missing(name, record)
+    raise VitrError(f"Index {name}'s live build kept being replaced while it was read; try again")
 
 
 def compatible(record: dict[str, Any], index: Index) -> bool:
@@ -115,7 +159,7 @@ def open_current(config: Config, name: str) -> Iterator[Path]:
     fcntl = _fcntl()
     index = config.indexes[name]
     for _ in range(OPEN_ATTEMPTS):
-        record = read_current(config, name)
+        record = _read_record(config, name)
         if record is None:
             raise VitrError(f"Index {name} has no published build; run `vitr reindex`")
         if not compatible(record, index):
@@ -125,9 +169,13 @@ def open_current(config: Config, name: str) -> Iterator[Path]:
         try:
             handle = _open_directory(directory)
         except FileNotFoundError:
+            again = _read_record(config, name)
+            if again is None or again["id"] == record["id"]:
+                raise _missing(name, record) from None
             continue
         except OSError as error:
-            raise VitrError(f"Index {name}'s live build {record['id']} cannot be opened: {error}") from None
+            raise VitrError(f"Index {name}'s live build {record['id']} cannot be opened ({error}); "
+                            "run `vitr reindex`") from None
         try:
             fcntl.flock(handle, fcntl.LOCK_SH)
             try:
@@ -141,7 +189,8 @@ def open_current(config: Config, name: str) -> Iterator[Path]:
             return
         finally:
             os.close(handle)
-    raise VitrError(f"Index {name}'s live build kept being replaced while it was opened; try again")
+    raise VitrError(f"Index {name}'s live build kept being replaced while it was opened; try again, "
+                    "or run `vitr reindex`")
 
 
 # Reindex storage --------------------------------------------------------
@@ -150,10 +199,7 @@ def open_current(config: Config, name: str) -> Iterator[Path]:
 def lock(config: Config) -> Iterator[None]:
     """The exclusive reindex lock, held for a whole run and released however the run ends."""
     fcntl = _fcntl()
-    path = storage(config) / LOCK
-    path.mkdir(parents=True, exist_ok=True)
-    if path.is_symlink() or not path.is_dir():
-        raise VitrError(f"{path} must be the directory Vitr locks; remove it")
+    path = managed(config, LOCK, create=True)
     handle = _open_directory(path)
     try:
         fcntl.flock(handle, fcntl.LOCK_EX)
@@ -164,8 +210,7 @@ def lock(config: Config) -> Iterator[None]:
 
 def new_build(config: Config, name: str) -> tuple[str, Path]:
     """A new, empty build directory for `name`."""
-    builds = index_dir(config, name) / BUILDS
-    builds.mkdir(parents=True, exist_ok=True)
+    builds = managed(config, name, BUILDS, create=True)
     for _ in range(OPEN_ATTEMPTS):
         build_id = new_build_id()
         if not BUILD_ID.match(build_id):
@@ -182,6 +227,7 @@ def new_build(config: Config, name: str) -> tuple[str, Path]:
 def publish(config: Config, name: str, record: dict[str, Any]) -> None:
     """Make `record`'s build the live one, by atomically replacing `current.json`."""
     check_record(record, name)
+    managed(config, name, BUILDS)
     directory = build_dir(config, name, record["id"])
     if directory.is_symlink() or not directory.is_dir():
         raise VitrError(f"The build directory of index {name} disappeared before publication")
@@ -218,7 +264,7 @@ def discard(directory: Path) -> None:
 
 
 def remove_other_builds(config: Config, name: str, keep: str) -> None:
-    builds = index_dir(config, name) / BUILDS
+    builds = managed(config, name, BUILDS)
     for entry in sorted(builds.iterdir()):
         if entry.name != keep:
             remove_build(entry)
@@ -228,7 +274,10 @@ def _clear(directory: Path) -> None:
     """Remove an index's storage: its record first, so no new query resolves it, then its builds."""
     (directory / CURRENT).unlink(missing_ok=True)
     builds = directory / BUILDS
-    if builds.is_dir() and not builds.is_symlink():
+    if builds.is_symlink() or not builds.is_dir():
+        if builds.is_symlink() or builds.exists():
+            builds.unlink()
+    else:
         for entry in sorted(builds.iterdir()):
             remove_build(entry)
     for entry in sorted(directory.iterdir()):
@@ -238,7 +287,7 @@ def _clear(directory: Path) -> None:
 def remove_unconfigured(config: Config) -> list[str]:
     """Remove everything in `.vitr/index/` that is not a configured index, keeping the lock. Returns the names."""
     removed = []
-    base = storage(config)
+    base = managed(config)
     if not base.is_dir():
         return removed
     for entry in sorted(base.iterdir()):

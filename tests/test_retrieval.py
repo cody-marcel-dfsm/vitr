@@ -118,6 +118,7 @@ def test_query_failure_is_error_without_fallback_or_model(built):
     result, engine = propose(built.config(), make)
     assert result["status"] == "ERROR"
     assert "index code" in result["message"] and "store offline" in result["message"]
+    assert "run `vitr reindex`" in result["message"]
     assert engine.requests == [] and calls == ["code"]
 
 
@@ -129,7 +130,7 @@ def test_invalid_query_results_are_rejected(built, found):
         def query(self, directory, text, limit):
             return found
 
-    with use_retriever(lambda config, name: Odd()), pytest.raises(VitrError, match="invalid query result"):
+    with use_retriever(lambda config, name: Odd()), pytest.raises(VitrError, match="invalid query result.*vitr reindex"):
         corpus.gather(built.config(), "anything")
 
 

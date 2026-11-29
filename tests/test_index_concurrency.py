@@ -207,21 +207,3 @@ def test_query_keeps_its_build_through_publication_and_cleanup(project):
     assert not old_build.exists()
     with use_retriever():
         assert "src/new.py" in [i["source"] for i in corpus.retrieve(config, "code", "anything")]
-
-
-def test_query_retries_when_its_build_is_removed_before_it_locks(project):
-    config = project.config()
-    with use_retriever():
-        first = steps.reindex(config, ["code"])["indexes"]["code"]
-        second = steps.reindex(config, ["code"])["indexes"]["code"]
-    stale = dict(first)
-    stale.pop("replaced")
-    real = indexes.read_current
-    answers = [stale]
-
-    def read_current(config_arg, name):
-        return answers.pop() if answers else real(config_arg, name)
-
-    with use_retriever(), mock.patch("vitr.indexes.read_current", read_current):
-        with indexes.open_current(config, "code") as directory:
-            assert directory.name == second["id"]

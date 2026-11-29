@@ -330,3 +330,73 @@ def test_missing_extension_is_reported_for_that_index(project):
     result = steps.reindex(project.config())
     assert set(result["errors"]) == {"code", "knowledge"}
     assert "No vitr.retrievers extension named 'files'" in result["errors"]["code"]
+
+
+def test_storage_refuses_links_on_the_way(project, tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "keep.txt").write_text("keep")
+    with use_retriever():
+        steps.reindex(project.config())
+    builds_dir = project.root / ".vitr/index/code/builds"
+    for entry in builds_dir.iterdir():
+        indexes.remove_build(entry)
+    builds_dir.rmdir()
+    builds_dir.symlink_to(outside)
+    with use_retriever():
+        result = steps.reindex(project.config(), ["code"])
+        assert "not a link" in result["errors"]["code"]
+        with pytest.raises(VitrError, match="not a link"):
+            corpus.gather(project.config(), "x")
+    assert sorted(p.name for p in outside.iterdir()) == ["keep.txt"]
+    assert steps.status(project.config())["status"] == "ERROR"
+
+
+@pytest.mark.parametrize("change", [{"sources": []}, {"sources": ["tests"]}, {"sources": ["code", "code"]},
+                                    {"built": "2026-99-99T99:99:99Z"}, {"built": "2026-02-30T00:00:00Z"}])
+def test_published_records_are_validated(project, change):
+    with use_retriever():
+        steps.reindex(project.config())
+    current = project.root / ".vitr/index/code/current.json"
+    current.write_text(json.dumps({**read_json(current), **change}))
+    report = steps.status(project.config())
+    assert report["status"] == "ERROR" and "corrupt current.json" in report["message"]
+
+
+def test_source_paths_are_normalized_before_deduplication(project):
+    project.write("vitr.toml", CONFIG.replace('authorities = ["docs/architecture.md"]',
+                                              'authorities = ["./docs/architecture.md", "docs/architecture.md", '
+                                              '"docs/decisions/../decisions/0001.md"]'))
+    config = project.config()
+    found = corpus.documents(config, ("authorities", "decisions"))
+    assert [p for p, _ in found] == ["docs/architecture.md", "docs/decisions/0001.md"]
+    project.write("vitr.toml", CONFIG.replace('authorities = ["docs/architecture.md"]', 'authorities = ["../x.md"]'))
+    with pytest.raises(ConfigError, match="not a file inside the project"):
+        corpus.documents(project.config(), ("authorities",))
+
+
+def test_superseded_pointer_is_read_again(project):
+    config = project.config()
+    with use_retriever():
+        first = steps.reindex(config, ["code"])["indexes"]["code"]
+        second = steps.reindex(config, ["code"])["indexes"]["code"]
+    stale = {k: v for k, v in first.items() if k != "replaced"}
+    real = indexes._read_record
+    answers = [stale]
+
+    def read_record(config_arg, name):
+        return answers.pop() if answers else real(config_arg, name)
+
+    with mock.patch("vitr.indexes._read_record", read_record):
+        assert indexes.read_current(config, "code")["id"] == second["id"]
+    answers.append(stale)
+    with use_retriever(), mock.patch("vitr.indexes._read_record", read_record):
+        with indexes.open_current(config, "code") as directory:
+            assert directory.name == second["id"]
+    live_build = project.root / ".vitr/index/code/builds" / second["id"]
+    indexes.remove_build(live_build)
+    with pytest.raises(VitrError, match=f"live build {second['id']} is missing; run `vitr reindex`"):
+        indexes.read_current(config, "code")
+    with pytest.raises(VitrError, match="is missing; run `vitr reindex`"):
+        with indexes.open_current(config, "code"):
+            pass
