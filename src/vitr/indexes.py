@@ -116,7 +116,10 @@ def _timestamp(text: str) -> bool:
 
 
 def _read_record(config: Config, name: str) -> dict[str, Any] | None:
-    managed(config, name, BUILDS)
+    try:
+        managed(config, name, BUILDS)
+    except VitrError as error:
+        raise VitrError(f"Index {name} cannot be read: {error}") from None
     path = index_dir(config, name) / CURRENT
     try:
         record = read_json(path)

@@ -632,6 +632,7 @@ def reindex(config: Config, selection: list[str] | None = None) -> dict[str, Any
                               "indexes": {}, "errors": {}}
     try:
         names = _selected(config, selection)
+        indexes.managed(config)
         records.Store(config)
         with indexes.lock(config):
             for name in names:

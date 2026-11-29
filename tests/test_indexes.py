@@ -410,6 +410,8 @@ def test_a_linked_state_directory_is_refused(project, tmp_path):
     with use_retriever():
         result = steps.reindex(project.config())
         assert "not a link" in result["errors"]["$run"] and "vitr reindex" in result["errors"]["$run"]
-        with pytest.raises(VitrError, match="not a link.*vitr reindex"):
+        with pytest.raises(VitrError, match="Index code cannot be read: .*not a link.*vitr reindex"):
             corpus.gather(project.config(), "x")
     assert (outside / "index/obsolete/keep.txt").read_text() == "keep"
+    assert sorted(p.relative_to(outside).as_posix() for p in outside.rglob("*")) == [
+        "index", "index/obsolete", "index/obsolete/keep.txt"], "nothing is written through the link"
