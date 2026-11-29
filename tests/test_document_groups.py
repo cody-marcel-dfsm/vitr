@@ -1,6 +1,7 @@
 """Named document groups: index-only knowledge selected by path globs, reached only through retrieval."""
 
 import os
+from contextlib import contextmanager
 from pathlib import Path
 from unittest import mock
 
@@ -9,7 +10,7 @@ import pytest
 from vitr import corpus, indexes, steps
 from vitr.canonical import canonical, read_json, sha256
 from vitr.config import Index, parse
-from vitr.errors import ConfigError
+from vitr.errors import ConfigError, VitrError
 
 from helpers import CONFIG, FileRetriever, ScriptedEngine, indexed_project, proposal_answer, use_retriever
 
@@ -30,8 +31,9 @@ sources = ["authorities", "documents.guides"]
 ISSUE = "Issue conclusion: the export job stalls on a full queue and must drain it first.\n"
 
 
-@pytest.fixture
-def project():
+@contextmanager
+def populated():
+    """A throwaway project with two indexes over two document groups and their folders."""
     project = indexed_project(GROUPS)
     project.write("docs/issues/2026/0001.md", ISSUE)
     project.write("docs/issues/2026/0002.md", "Second conclusion.\n")
@@ -42,8 +44,16 @@ def project():
     project.write("docs/guides/image.png", "not text")
     project.write("docs/runbooks/restart.md", "# Restart\n")
     project.write("docs/runbooks/nested/skip.md", "# Not matched by *.md\n")
-    yield project
-    project.close()
+    try:
+        yield project
+    finally:
+        project.close()
+
+
+@pytest.fixture
+def project():
+    with populated() as project:
+        yield project
 
 
 def configured(documents, sources=None, **corpus_settings):
@@ -62,7 +72,7 @@ def paths(config, *sources):
 
 # Configuration ----------------------------------------------------------
 
-@pytest.mark.parametrize("documents, sources, message", [
+REJECTED = [
     ("docs/**", None, "must map document group names"),
     ({"": ["a/*.md"]}, None, "group name"),
     ({"a.b": ["a/*.md"]}, None, "group name"),
@@ -87,13 +97,15 @@ def paths(config, *sources):
     ({"g": ["docs/*.md"]}, ["documents"], "unknown sources 'documents'"),
     ({"g": ["docs/*.md"]}, ["documents.g", "documents.g"], "more than once"),
     ({"g": ["docs/*.md"]}, ["documents.g", "history"], "history, which \\[corpus\\] does not configure"),
-])
-def test_configuration(documents, sources, message):
-    with pytest.raises(ConfigError, match=message):
-        configured(documents, sources)
+]
 
 
-def test_configuration_accepts_groups_and_keeps_index_behavior():
+def test_configuration(subtests):
+    for documents, sources, message in REJECTED:
+        with subtests.test(documents=documents, sources=sources):
+            with pytest.raises(ConfigError, match=message):
+                configured(documents, sources)
+
     config = configured({"b": ["docs/b/**"], "a-1": ["*.md", "x/y?.txt"], "unused": ["u/**"]},
                         ["documents.b", "authorities", "documents.a-1"])
     assert config.documents == {"a-1": ("*.md", "x/y?.txt"), "b": ("docs/b/**",), "unused": ("u/**",)}
@@ -148,19 +160,26 @@ def failure(project, glob):
     return project.config()
 
 
-@pytest.mark.parametrize("glob, message", [
+UNMATCHED = [
     ("docs/issues/*.yaml", r"glob 'docs/issues/\*\.yaml' matches no text file"),
     ("docs/issues/*.txt.bak", "matches no text file"),
     ("docs/missing/**/*.md", "directory docs/missing does not exist"),
     ("docs/issues/2026/0009.md", "matches no text file"),
-])
-def test_collection_failures(project, glob, message):
-    config = failure(project, glob)
-    with pytest.raises(ConfigError, match=message):
-        corpus.documents(config, ("documents.issues",))
+]
 
 
-def test_collection_failures_keep_live_builds_and_continue(project):
+def test_collection_failures(subtests, tmp_path):
+    for glob, message in UNMATCHED:
+        with subtests.test(glob=glob), populated() as project:
+            config = failure(project, glob)
+            with pytest.raises(ConfigError, match=message):
+                corpus.documents(config, ("documents.issues",))
+    for check in (keeps_live_builds_and_continues, fails_on_text_and_reads, fails_on_links):
+        with subtests.test(check=check.__name__), populated() as project:
+            check(project, tmp_path / check.__name__)
+
+
+def keeps_live_builds_and_continues(project, scratch):
     config = project.config()
     with use_retriever():
         live = steps.reindex(config)["indexes"]["issues"]
@@ -175,7 +194,7 @@ def test_collection_failures_keep_live_builds_and_continue(project):
     assert sorted(p.name for p in (project.root / ".vitr/index/issues/builds").iterdir()) == [live["id"]]
 
 
-def test_collection_failures_for_text_and_reads(project):
+def fails_on_text_and_reads(project, scratch):
     config = project.config()
     (project.root / "docs/issues/2026/0002.md").write_bytes(b"\xff\xfe not utf-8")
     with pytest.raises(ConfigError, match="0002.md is not UTF-8"):
@@ -197,9 +216,9 @@ def test_collection_failures_for_text_and_reads(project):
             corpus.documents(config, ("documents.issues",))
 
 
-def test_collection_failures_for_links(project, tmp_path):
-    outside = tmp_path / "outside"
-    outside.mkdir()
+def fails_on_links(project, scratch):
+    outside = scratch / "outside"
+    outside.mkdir(parents=True)
     (outside / "leak.md").write_text("knowledge from outside the project")
     config = project.config()
 
@@ -236,7 +255,10 @@ def test_collection_failures_for_links(project, tmp_path):
 
 # Prompt inputs ----------------------------------------------------------
 
-def test_prompt_inputs(project):
+def test_prompt_inputs(project, subtests):
+    with subtests.test(check="independent corpus settings"), populated() as other:
+        keeps_independent_corpus_settings(other)
+
     class Unrelated(FileRetriever):
         def query(self, directory, text, limit):
             return []
@@ -282,7 +304,7 @@ def test_prompt_inputs(project):
     assert result["status"] == "INCOMPLETE" and "quotes private corpus text verbatim" in result["missing"]
 
 
-def test_prompt_inputs_keep_independent_corpus_settings(project):
+def keeps_independent_corpus_settings(project):
     project.write("vitr.toml", (project.root / "vitr.toml").read_text().replace(
         'decisions = "docs/decisions/"', 'decisions = "docs/decisions/"\nhistory = "docs/issues/"'))
     config = project.config()
@@ -343,7 +365,7 @@ RECORD = {"name": "issues", "id": "20261129T155115Z-3f2a9c01", "kind": "files",
           "documents": 3, "chunks": 3, "built": "2026-11-29T15:51:15Z"}
 
 
-@pytest.mark.parametrize("sources, valid", [
+RECORD_SOURCES = [
     (["documents.issues"], True),
     (["authorities", "documents.issues"], True),
     (["documents.retired-group"], True),
@@ -354,17 +376,18 @@ RECORD = {"name": "issues", "id": "20261129T155115Z-3f2a9c01", "kind": "files",
     (["documents.issues", "documents.issues"], False),
     ([], False),
     ([3], False),
-])
-def test_record_validation(sources, valid):
-    record = {**RECORD, "sources": sources}
-    if valid:
-        assert indexes.check_record(record, "issues") == record
-    else:
-        with pytest.raises(Exception, match="its sources are not a non-empty list"):
-            indexes.check_record(record, "issues")
+]
 
 
-def test_record_validation_separates_history_from_compatibility(project):
+def test_record_validation(subtests):
+    for sources, valid in RECORD_SOURCES:
+        with subtests.test(sources=sources):
+            record = {**RECORD, "sources": sources}
+            if valid:
+                assert indexes.check_record(record, "issues") == record
+            else:
+                with pytest.raises(VitrError, match="its sources are not a non-empty list"):
+                    indexes.check_record(record, "issues")
     index = Index("issues", "files", ("documents.issues",))
     assert indexes.compatible({**RECORD, "sources": ["documents.issues"]}, index)
     retired = {**RECORD, "sources": ["documents.retired-group"]}
