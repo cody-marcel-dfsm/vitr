@@ -7,10 +7,12 @@ description: Request Vitr's review of a finished change against its specificatio
 
 1. Commit the change. A review reads the commit it names and ignores the working tree.
 2. Call the `review` MCP tool with `spec` and, when it is not HEAD, `commit`. It returns one
-   prompt per cohort, the answer schema and the run id: answer each prompt yourself, as the
-   reviewer, then call `review` again with `run` and `answer`, a list with one answer per
-   cohort, to complete it. Or run `vitr review <spec> --commit <rev>`, which runs fresh
-   agent-CLI sessions as the reviewers. Add `request` to say what needs attention.
+   prompt per cohort, the answer schema and the run id. For each prompt, start a fresh, isolated
+   reviewer session, such as a new sub-agent, and give it only that prompt and the answer
+   schema, with none of your instructions or conversation. Then call `review` again with `run`
+   and `answer`, a list with one answer per cohort, to complete it. Or run `vitr review <spec>
+   --commit <rev>`, which runs fresh agent-CLI sessions as the reviewers. Add `request` to say
+   what needs attention.
 3. Act on the result:
    - `APPROVED` (exit 0): the receipt is at `receipt`. It stays valid for any commit with the same
      code; changing documentation does not affect it.

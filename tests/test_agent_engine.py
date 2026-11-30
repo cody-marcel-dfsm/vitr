@@ -16,7 +16,7 @@ from unittest import mock
 from vitr import mcp, records, spec as specs, steps
 from vitr.answer import validate
 from vitr.canonical import read_json
-from vitr.errors import VitrError
+from vitr.errors import InvalidAnswer, VitrError
 from vitr.prompt import Prompt
 
 from helpers import CLASSIFICATIONS, Project, ScriptedEngine, finding, proposal_answer, review_answer
@@ -97,7 +97,7 @@ class AssembleCompleteTests(ProjectCase):
 
     def test_complete_ask_rejects_a_malformed_answer_and_stays_open(self):
         assembled = steps.assemble_ask(self.config, "Where is storage?")
-        with self.assertRaises(VitrError) as caught:
+        with self.assertRaises(InvalidAnswer) as caught:
             steps.complete_ask(self.config, assembled["run"], {"status": "COMPLETE"})
         self.assertIn("not a valid ask answer", str(caught.exception))
         self.assertTrue((self.run_dir(assembled["run"]) / "pending.json").is_file())
@@ -145,6 +145,45 @@ class AssembleCompleteTests(ProjectCase):
         saved = read_json(self.run_dir(run) / "pending.json")
         self.assertEqual(len(saved["unwritten_prompts"]), 1)
         self.assertIn("Where is storage?", saved["unwritten_prompts"][0]["prompt"])
+
+    def test_complete_propose_scans_the_corpus_the_reviewer_was_given(self):
+        private = "Private storage note: the ledger keeps every record in one append-only table forever, and the nightly job copies that table to the cold archive bucket."
+        self.project.write("docs/architecture.md", "# Architecture\n\n## Storage\n\n" + private + "\n")
+        self.project.commit("private corpus")
+        assembled = steps.assemble_propose(self.config, "Change storage.")
+        self.project.write("docs/architecture.md", "# Architecture\n\n## Storage\n\nRewritten.\n")
+        self.project.commit("corpus edit before completion")
+        answer = proposal_answer(acceptance=[{"id": "A1", "criterion": private}])
+        result = steps.complete_propose(self.config, assembled["run"], answer)
+        self.assertEqual((result["status"], result["verdict"]), ("INCOMPLETE", None))
+        self.assertIn("quotes private corpus text verbatim", result["missing"])
+        self.assertNotIn("spec", result)
+
+    def test_completed_runs_keep_the_full_answer(self):
+        assembled = steps.assemble_propose(self.config, "Add subtraction to the app.")
+        answer = proposal_answer()
+        steps.complete_propose(self.config, assembled["run"], answer)
+        self.assertEqual(read_json(self.run_dir(assembled["run"]) / "answer.json"), answer)
+        asked = steps.assemble_ask(self.config, "Where is storage?")
+        steps.complete_ask(self.config, asked["run"], ASK_ANSWER)
+        self.assertEqual(read_json(self.run_dir(asked["run"]) / "answer.json"), ASK_ANSWER)
+
+    def test_cli_malformed_answer_leaves_the_run_open_for_a_corrected_answer(self):
+        engine = ScriptedEngine({"status": "COMPLETE"})
+        with engine.patch():
+            result = steps.ask(self.config, "Where is storage?", "claude")
+        self.assertEqual(result["status"], "ERROR")
+        self.assertIn("stays open", result["message"])
+        self.assertTrue((self.run_dir(result["run"]) / "pending.json").is_file())
+        completed = steps.complete_ask(self.config, result["run"], ASK_ANSWER)
+        self.assertEqual(completed["status"], "COMPLETE")
+
+    def test_cli_engine_failure_closes_the_run(self):
+        engine = ScriptedEngine(VitrError("engine crashed"))
+        with engine.patch():
+            result = steps.ask(self.config, "Where is storage?", "claude")
+        self.assertEqual(result["status"], "ERROR")
+        self.assertFalse((self.run_dir(result["run"]) / "pending.json").exists())
 
     def test_policy_refusal_records_a_failure_not_an_awaiting_run(self):
         assembled = steps.assemble_propose(self.config, "x", context="build")
@@ -210,6 +249,40 @@ class McpTwoPhaseTests(ProjectCase):
         self.assertEqual(outcome["missing"], "the diff was not read")
         self.assertNotIn("receipt", outcome)
 
+    def test_mcp_completion_needs_only_run_and_answer(self):
+        tools = {tool["name"]: tool for tool in mcp.TOOLS}
+        for name in ("ask", "propose", "review"):
+            self.assertEqual(tools[name]["inputSchema"].get("required", []), [], name)
+        with no_engine():
+            asked = mcp.call(self.project.root, "ask", {"question": "Where is storage?"})
+            done = mcp.call(self.project.root, "ask", {"run": asked["run"], "answer": ASK_ANSWER})
+        self.assertEqual(done["status"], "COMPLETE")
+        with self.assertRaises(VitrError) as caught:
+            mcp.call(self.project.root, "ask", {})
+        self.assertIn("needs question", str(caught.exception))
+
+    def test_mcp_review_completes_without_repeating_spec(self):
+        spec = self.approved_spec()
+        with no_engine():
+            assembled = mcp.call(self.project.root, "review", {"spec": str(spec)})
+            outcome = mcp.call(self.project.root, "review", {"run": assembled["run"],
+                                                             "answer": [{"cohort": None, "answer": review_answer()}]})
+        self.assertEqual(outcome["verdict"], "APPROVED")
+        self.assertEqual(read_json(self.run_dir(assembled["run"]) / "answer.json"), review_answer())
+
+    def test_mcp_review_with_a_duplicate_cohort_is_an_error_and_stays_open(self):
+        spec = self.approved_spec()
+        assembled = mcp.call(self.project.root, "review", {"spec": str(spec)})
+        incomplete = {**review_answer(), "status": "INCOMPLETE", "missing": "x"}
+        with self.assertRaises(VitrError) as caught:
+            mcp.call(self.project.root, "review", {"run": assembled["run"], "answer": [
+                {"cohort": None, "answer": incomplete}, {"cohort": None, "answer": review_answer()}]})
+        self.assertIn("more than once", str(caught.exception))
+        self.assertTrue((self.run_dir(assembled["run"]) / "pending.json").is_file())
+        outcome = mcp.call(self.project.root, "review", {"run": assembled["run"],
+                                                         "answer": [{"cohort": None, "answer": review_answer()}]})
+        self.assertEqual(outcome["verdict"], "APPROVED")
+
     def test_mcp_review_with_the_wrong_cohorts_is_an_error(self):
         spec = self.approved_spec()
         assembled = mcp.call(self.project.root, "review", {"spec": str(spec)})
@@ -260,6 +333,19 @@ class McpSplitReviewTests(ProjectCase):
         self.assertEqual([c["name"] for c in outcome["cohorts"]],
                          ["governance", "implementation", "verification"])
         self.assertTrue(Path(outcome["receipt"]).exists())
+
+    def test_mcp_review_answer_order_does_not_change_cohort_order(self):
+        self.change("src/policy/rules.py", "src/a.py", "src/b.py", "tests/test_a.py")
+        assembled = mcp.call(self.project.root, "review", {"spec": str(self.spec)})
+        answers = [{"cohort": cohort, "answer": review_answer(findings=[finding("medium", (f"src/{cohort}.py",))])}
+                   for cohort in ("verification", "implementation", "governance")]
+        outcome = mcp.call(self.project.root, "review", {"run": assembled["run"], "answer": answers})
+        self.assertEqual([c["name"] for c in outcome["cohorts"]],
+                         ["governance", "implementation", "verification"])
+        numbered = {f["id"]: f["affected_paths"] for f in outcome["findings"]}
+        self.assertEqual(numbered["F001"], ["src/governance.py"])
+        for cohort in ("governance", "implementation", "verification"):
+            self.assertTrue((self.run_dir(assembled["run"]) / "cohorts" / cohort / "answer.json").is_file())
 
 
 if __name__ == "__main__":

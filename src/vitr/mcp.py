@@ -20,18 +20,18 @@ _SPEC = {"type": "string", "description": "path of the specification, relative t
 TOOLS = [
     {"name": "ask", "description": "Answer a question from the project's corpus, with sources. "
                                     "Model step, in two calls. Call without answer to assemble the step: the server "
-                                    "returns the prompt, the answer schema and the run id. Answer as the reviewer, "
-                                    "then call again with run and answer to complete it. The calling agent is the "
+                                    "returns the prompt, the answer schema and the run id. Give only the prompt and schema to "
+                                    "an isolated reviewer session, then call again with run and its answer to complete it. The calling agent is the "
                                     "engine; the server runs no reviewer process.",
-     "inputSchema": {"type": "object", "required": ["question"],
+     "inputSchema": {"type": "object",
                      "properties": {"question": {"type": "string"}, "answer": _ANSWER, "run": _RUN,
                                     "model": _MODEL, "context": _CONTEXT}}},
     {"name": "propose", "description": "Review a proposed change. On approval, write a sealed specification. "
                                         "Model step, in two calls. Call without answer to assemble the step: the "
-                                        "server returns the prompt, the answer schema and the run id. Answer as the "
-                                        "reviewer, then call again with run and answer to complete it. The calling "
+                                        "server returns the prompt, the answer schema and the run id. Give only the prompt "
+                                        "and schema to an isolated reviewer session, then call again with run and its answer to complete it. The calling "
                                         "agent is the engine; the server runs no reviewer process.",
-     "inputSchema": {"type": "object", "required": ["proposal"],
+     "inputSchema": {"type": "object",
                      "properties": {"proposal": {"type": "string", "description": "the proposal text"},
                                     "revise": {"type": "string", "description": "specification this replaces"},
                                     "out": {"type": "string"}, "answer": _ANSWER, "run": _RUN,
@@ -48,10 +48,10 @@ TOOLS = [
     {"name": "review", "description": "Review a finished change at a commit against its specification. "
                                        "Model step, in two calls. Call without answer to assemble the step: the "
                                        "server returns one prompt per cohort, the answer schema and the run id. "
-                                       "Answer as the reviewer, then call again with run and answer, a list with one "
-                                       "answer per cohort, to complete it. The calling agent is the engine; the "
+                                       "Give each prompt and the schema, and nothing else, to an isolated reviewer session, then "
+                                       "call again with run and answer, a list with one answer per cohort, to complete it. The calling agent is the engine; the "
                                        "server runs no reviewer process.",
-     "inputSchema": {"type": "object", "required": ["spec"],
+     "inputSchema": {"type": "object",
                      "properties": {"spec": _SPEC, "commit": {"type": "string", "description": "default HEAD"},
                                     "request": {"type": "string"},
                                     "answer": {"type": "array", "description": "one {cohort, answer} per cohort",
@@ -82,14 +82,20 @@ def call(root: Path, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
             raise VitrError("Completing a step needs the run id from the assemble call")
         return arguments["run"]
 
+    def needs(key: str) -> Any:
+        # Model tools take their assembly input only when assembling; completing needs run and answer.
+        if key not in arguments:
+            raise VitrError(f"Assembling {name} needs {key}")
+        return arguments[key]
+
     if name == "ask":
         if "answer" in arguments:
             return steps.complete_ask(config, run(), arguments["answer"], arguments.get("model"))
-        return steps.assemble_ask(config, arguments["question"], context)
+        return steps.assemble_ask(config, needs("question"), context)
     if name == "propose":
         if "answer" in arguments:
             return steps.complete_propose(config, run(), arguments["answer"], arguments.get("model"))
-        return steps.assemble_propose(config, arguments["proposal"], path("revise"), path("out"), context)
+        return steps.assemble_propose(config, needs("proposal"), path("revise"), path("out"), context)
     if name == "verify":
         return steps.verify(config, path("spec"), context)
     if name == "test":
@@ -105,12 +111,17 @@ def call(root: Path, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
             # an INCOMPLETE answer must never reach the verdict.
             outcomes = {}
             for item in answers:
+                if not isinstance(item, dict):
+                    raise VitrError("Each review answer is an object with cohort and answer")
+                if item.get("cohort") in outcomes:
+                    raise VitrError(f"The review answers name cohort {item.get('cohort')!r} more than once")
                 answer = item.get("answer")
                 if not isinstance(answer, dict):
                     raise VitrError("Each review answer is an object")
                 outcomes[item.get("cohort")] = {"status": answer.get("status"), "answer": answer,
                                                 "model": arguments.get("model"), "missing": answer.get("missing")}
             return steps.complete_review(config, run(), outcomes)
+        needs("spec")
         return steps.assemble_review(config, path("spec"), arguments.get("commit", "HEAD"),
                                      arguments.get("request", ""), context)
     if name == "reindex":

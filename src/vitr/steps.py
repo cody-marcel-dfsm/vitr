@@ -15,7 +15,7 @@ from .canonical import read_json, sha256, utc_now, write_json
 from .config import Config, Policy
 from .engines import EngineRequest
 from .errors import (EXIT_APPROVED, EXIT_ERROR, EXIT_INCOMPLETE, EXIT_POLICY, EXIT_REJECTED,
-                     EngineTimeout, PolicyError, VitrError)
+                     EngineTimeout, InvalidAnswer, PolicyError, VitrError)
 from .prompt import Prompt, schema
 
 DIFF_LIMIT = 200_000
@@ -176,6 +176,27 @@ def _project_checks(config: Config, step: str, data: dict[str, Any]) -> list[dic
     return found
 
 
+def _cli_failure(store, step: str, run_id: str, engine: str, error: VitrError) -> dict[str, Any]:
+    """Record a command-line reviewer failure on its run.
+
+    An engine that failed closes the run. An answer that did not match its
+    schema leaves the run, and a review's candidate, open: a corrected answer
+    can still complete it over MCP with the same run id.
+    """
+    result = failure(step, "model", error)
+    result["run"] = run_id
+    saved = read_json(store.run_dir(run_id) / "run.json")
+    saved["engine"] = engine
+    if isinstance(error, InvalidAnswer):
+        result["message"] += f"; run {run_id} stays open for a corrected answer"
+        store.save_run({**saved, **result, "status": "AWAITING_REVIEWER"})
+        return result
+    store.save_run({**saved, **result})
+    _drop_pending(store, run_id)
+    _drop_candidate(store, run_id)
+    return result
+
+
 # ask --------------------------------------------------------------------
 
 def assemble_ask(config: Config, question: str, context: str = "implementation",
@@ -215,7 +236,8 @@ def complete_ask(config: Config, run: str, answer: dict[str, Any],
     record = pending["record"]
     problems = validate_answer("ask", answer)
     if problems:
-        raise VitrError("The answer is not a valid ask answer: " + "; ".join(problems))
+        raise InvalidAnswer("The answer is not a valid ask answer: " + "; ".join(problems))
+    write_json(store.run_dir(run) / "answer.json", answer)
     result = {"step": "ask", "class": "model", "status": answer["status"], "verdict": None,
               "answer": answer["answer"], "references": answer["references"],
               "missing": answer.get("missing"), "engine": record.get("engine", "caller"),
@@ -240,15 +262,9 @@ def ask(config: Config, question: str, engine: str | None = None, context: str =
     try:
         answer, model = _run_engine(config, "ask", name, assembled["prompts"][0]["prompt"],
                                     store.run_dir(run_id))
+        return complete_ask(config, run_id, answer, model=model)
     except VitrError as error:
-        result = failure("ask", "model", error)
-        result["run"] = run_id
-        saved = read_json(store.run_dir(run_id) / "run.json")
-        saved["engine"] = name
-        store.save_run({**saved, **result})
-        _drop_pending(store, run_id)
-        return result
-    return complete_ask(config, run_id, answer, model=model)
+        return _cli_failure(store, "ask", run_id, name, error)
 
 
 # propose ----------------------------------------------------------------
@@ -293,7 +309,8 @@ def assemble_propose(config: Config, proposal: str, revise: Path | None = None,
             "proposal": proposal,
             "revise": str(_rooted(config, revise)) if revise else None,
             "out": str(_rooted(config, out)) if out else None,
-            "base": base, "replaced": replaced}}, [(None, prompt)])
+            "base": base, "replaced": replaced,
+            "private_texts": knowledge.private_texts()}}, [(None, prompt)])
     except VitrError as error:
         result = failure("propose", "model", error)
         result["run"] = run_id
@@ -317,7 +334,8 @@ def complete_propose(config: Config, run: str, answer: dict[str, Any],
     inputs = pending["inputs"]
     problems = validate_answer("propose", answer)
     if problems:
-        raise VitrError("The answer is not a valid propose answer: " + "; ".join(problems))
+        raise InvalidAnswer("The answer is not a valid propose answer: " + "; ".join(problems))
+    write_json(store.run_dir(run) / "answer.json", answer)
     policy = config.policy(record["context"])
     name = record.get("engine", "caller")
     stamp = {"vitr": __version__, "engine": name, "model": model, "time": utc_now()}
@@ -343,9 +361,10 @@ def complete_propose(config: Config, run: str, answer: dict[str, Any],
             if inputs["replaced"]:
                 document["replaces"] = inputs["replaced"].get("seal")
             document = specs.sealed(document)
-            knowledge = corpus.gather(config, inputs["proposal"])
+            # Scan against the corpus the reviewer was given at assembly, so a
+            # corpus edit before completion cannot let its private text through.
             problems = specs.verify(document, config)
-            problems += specs.privacy_problems(document, knowledge.private_texts())
+            problems += specs.privacy_problems(document, inputs["private_texts"])
             if problems:
                 write_json(store.run_dir(run) / "unsealed-spec.json", document)
                 result.update(status="INCOMPLETE", verdict=None, missing="; ".join(problems))
@@ -374,15 +393,9 @@ def propose(config: Config, proposal: str, engine: str | None = None, revise: Pa
     try:
         answer, model = _run_engine(config, "propose", name, assembled["prompts"][0]["prompt"],
                                     store.run_dir(run_id))
+        return complete_propose(config, run_id, answer, model=model)
     except VitrError as error:
-        result = failure("propose", "model", error)
-        result["run"] = run_id
-        saved = read_json(store.run_dir(run_id) / "run.json")
-        saved["engine"] = name
-        store.save_run({**saved, **result})
-        _drop_pending(store, run_id)
-        return result
-    return complete_propose(config, run_id, answer, model=model)
+        return _cli_failure(store, "propose", run_id, name, error)
 
 
 # verify -----------------------------------------------------------------
@@ -684,7 +697,14 @@ def complete_review(config: Config, run: str, outcomes: dict[str | None, dict[st
         if outcome.get("answer") is not None:
             problems = validate_answer("review", outcome["answer"])
             if problems:
-                raise VitrError(f"The {cohort or 'review'} answer is not valid: " + "; ".join(problems))
+                raise InvalidAnswer(f"The {cohort or 'review'} answer is not valid: " + "; ".join(problems))
+    # Process cohorts in the order recorded at assembly, whatever order the answers arrived in.
+    outcomes = {cohort: outcomes[cohort] for cohort in cohorts}
+    for cohort, outcome in outcomes.items():
+        if outcome.get("answer") is not None:
+            directory = store.run_dir(run) if cohort is None else store.run_dir(run) / "cohorts" / cohort
+            directory.mkdir(parents=True, exist_ok=True)
+            write_json(directory / "answer.json", outcome["answer"])
     try:
         split = inputs["split"]
         if not split:
@@ -778,7 +798,9 @@ def review(config: Config, path: Path, commit: str = "HEAD", request: str = "",
             return {"status": "INCOMPLETE", "message": str(error), "model": None}
         except (VitrError, OSError, ValueError) as error:
             return {"status": "ERROR", "message": str(error), "model": None}
-        return {"status": answer["status"], "answer": answer, "model": model, "missing": answer.get("missing")}
+        if not isinstance(answer, dict):
+            return {"status": "ERROR", "message": "The reviewer's answer is not an object", "model": model}
+        return {"status": answer.get("status"), "answer": answer, "model": model, "missing": answer.get("missing")}
 
     try:
         if split:
@@ -787,15 +809,10 @@ def review(config: Config, path: Path, commit: str = "HEAD", request: str = "",
         else:
             outcomes = {None: assess(None)}
         return complete_review(config, run_id, outcomes)
-    except (VitrError, OSError, ValueError) as error:
-        result = failure("review", "model", error)
-        result["run"] = run_id
-        saved = read_json(store.run_dir(run_id) / "run.json")
-        saved["engine"] = name
-        store.save_run({**saved, **result})
-        _drop_pending(store, run_id)
-        _drop_candidate(store, run_id)
-        return result
+    except VitrError as error:
+        return _cli_failure(store, "review", run_id, name, error)
+    except (OSError, ValueError) as error:
+        return _cli_failure(store, "review", run_id, name, VitrError(str(error)))
 
 
 # status and reindex -----------------------------------------------------

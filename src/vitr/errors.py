@@ -25,3 +25,7 @@ class EngineError(VitrError):
 
 class EngineTimeout(VitrError):
     """The reviewer process exceeded its budget. Reported as INCOMPLETE."""
+
+
+class InvalidAnswer(VitrError):
+    """A reviewer's answer does not match its step schema. The run stays open for a corrected answer."""
