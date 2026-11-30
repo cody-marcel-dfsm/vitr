@@ -694,14 +694,14 @@ def complete_review(config: Config, run: str, outcomes: dict[str | None, dict[st
         raise VitrError(f"The review answers name cohorts {sorted(outcomes, key=str)}; "
                         f"the assembled review has {sorted(cohorts, key=str)}")
     for cohort, outcome in outcomes.items():
-        if outcome.get("answer") is not None:
+        if "answer" in outcome:
             problems = validate_answer("review", outcome["answer"])
             if problems:
                 raise InvalidAnswer(f"The {cohort or 'review'} answer is not valid: " + "; ".join(problems))
     # Process cohorts in the order recorded at assembly, whatever order the answers arrived in.
     outcomes = {cohort: outcomes[cohort] for cohort in cohorts}
     for cohort, outcome in outcomes.items():
-        if outcome.get("answer") is not None:
+        if "answer" in outcome:
             directory = store.run_dir(run) if cohort is None else store.run_dir(run) / "cohorts" / cohort
             directory.mkdir(parents=True, exist_ok=True)
             write_json(directory / "answer.json", outcome["answer"])
