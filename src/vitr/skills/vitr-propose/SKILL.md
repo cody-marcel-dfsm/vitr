@@ -13,7 +13,10 @@ scope, acceptance criteria and tests you build to.
    - **Cause:** why it happens.
    - **Recommended change:** what you will change and where.
    Name the feedback or issue it addresses.
-2. Call the `propose` MCP tool with the proposal text, or run `vitr propose <file>`.
+2. Call the `propose` MCP tool with the proposal text. It returns the prompt, the answer
+   schema and the run id: answer the prompt yourself, as the reviewer, then call `propose`
+   again with `run` and `answer` to complete it. Or run `vitr propose <file>`, which runs a
+   fresh agent-CLI session as the reviewer.
 3. Act on the result:
    - `APPROVED` (exit 0): the specification is at `spec`. Commit it with the change.
    - `REJECTED` (exit 1): every finding is listed. High-risk findings block. Change the proposal

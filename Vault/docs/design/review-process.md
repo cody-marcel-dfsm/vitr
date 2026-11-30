@@ -74,8 +74,9 @@ Every model step returns a status and, when complete, a verdict.
 |---|---|---|---|
 | `COMPLETE` | `APPROVED` | The assessment finished and nothing blocks. | 0 |
 | `COMPLETE` | `REJECTED` | The assessment finished with blocking findings. | 1 |
+| `AWAITING_REVIEWER` | none | The step assembled and awaits its reviewer. | — |
 | `INCOMPLETE` | none | The assessment did not finish. | 2 |
-| `ERROR` | none | The reviewer process failed. | 3 |
+| `ERROR` | none | The step failed: the reviewer process failed, the completing answer was malformed, or the run is missing. | 3 |
 | `POLICY` | none | The project's policy does not allow the step in this context. | 4 |
 
 `INCOMPLETE` and `ERROR` never approve and never invent a defect.
@@ -382,14 +383,16 @@ Vitr keeps its run records, review series and indexes under `.vitr/` in the proj
 
 ## Engines
 
-An engine adapter launches one reviewer process and returns its JSON answer.
+The engine is the agent running Vitr. A model step runs in two phases: assembling builds the reviewer prompt from the project's corpus and opens the run, and completing takes the reviewer's structured answer and runs the step's result processing. The reviewer is whoever answers the prompt, in its own isolated session, with Vitr's reviewer role and the project's reviewer instructions and no other context.
 
-- **claude:** the Claude Code CLI in print mode, restricted to read-only tools, with the response schema enforced.
-- **codex:** the Codex CLI in its read-only sandbox, with the response schema enforced.
+- **Over MCP, the engine is the calling agent.** A model tool called without an answer assembles the step and returns the prompt, the answer schema and the run id; called again with the run and the answer, it completes the run. The server runs no reviewer process. The run records the engine as `caller` and the model the caller reports.
+- **From the command line, the engine is a fresh agent-CLI session.** An engine adapter launches one reviewer process and returns its JSON answer.
+  - **claude:** the Claude Code CLI in print mode, restricted to read-only tools, with the response schema enforced.
+  - **codex:** the Codex CLI in its read-only sandbox, with the response schema enforced.
 
 `[reviewer] models` maps engine names to model ids. An engine with an entry runs that model. The claude engine without one runs the CLI's default model and records the model it reports. The codex engine requires an entry, because its output does not report the model, and records the configured id.
 
-The reviewer runs in a separate process with no session history. The project's reviewer instructions and Vitr's reviewer role are given only to that process. The engine and model used are recorded in every stamp. A missing engine fails the step plainly; Vitr does not switch to another engine on its own.
+The reviewer runs in a separate session with no session history. The project's reviewer instructions and Vitr's reviewer role are given only to that session. The engine and model used are recorded in every stamp. On the command line, a missing engine fails the step plainly; Vitr does not switch to another engine on its own. A malformed answer fails the completion and leaves the run open, so the reviewer can answer again.
 
 ## Extension points
 
@@ -416,13 +419,13 @@ Vitr discovers extensions through Python entry points:
 | `vitr skills install` | Installs the client skills into the project's agent skill directories. |
 | `vitr skills check` | Reports installed client skills older than the installed Vitr. |
 | `vitr skills bundle <claude\|codex> <dir>` | Builds a plugin holding the client skills and the MCP server. |
-| `vitr mcp` | Serves `ask`, `propose`, `verify`, `test`, `check`, `review`, `reindex` and `status` as MCP tools. |
+| `vitr mcp` | Serves `ask`, `propose`, `verify`, `test`, `check`, `review`, `reindex` and `status` as MCP tools. The model tools are two-phase: a call without an answer assembles the step, and a call with the answer completes it; the calling agent is the engine. |
 
 ## Client skills
 
 Vitr carries two kinds of model instructions, packaged apart.
 
-**Reviewer instructions.** Vitr's reviewer role, review rules and response schemas ship as package data (`vitr/reviewer/`, `vitr/schemas/`). Vitr loads them from the installed package and gives them, with the project's reviewer instructions, only to the reviewer process it launches. They are never installed into an agent's skill directories.
+**Reviewer instructions.** Vitr's reviewer role, review rules and response schemas ship as package data (`vitr/reviewer/`, `vitr/schemas/`). Vitr loads them from the installed package and gives them, with the project's reviewer instructions, only to the reviewer: the agent-CLI session it launches on the command line, or the calling agent over MCP, through the assembled prompt. They are never installed into an agent's skill directories.
 
 **Client skills.** Skills for the agents that do the work: when to ask, how to write a proposal, how to build to a sealed specification and run `vitr test`, how to request a review and act on its findings, and how to read verdicts. They are ordinary `SKILL.md` skills kept in one source folder, `skills/`, and reach agents three ways:
 

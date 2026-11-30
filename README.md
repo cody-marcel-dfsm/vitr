@@ -22,6 +22,11 @@ language model to apply that knowledge to change:
 Each project supplies its own knowledge in `vitr.toml` and the files it names. Vitr supplies the
 process.
 
+The engine is the agent running Vitr. A model step assembles a prompt from the project's corpus
+and the reviewer answers it: over MCP that reviewer is the calling agent, which calls the tool
+once to assemble the step and again with its answer to complete it; from the command line it is
+a fresh agent-CLI session.
+
 ## Quick start
 
 ```bash
@@ -32,7 +37,8 @@ vitr propose proposal.md
 ```
 
 `vitr init` writes a starter `vitr.toml` and reviewer instructions and installs the client skills
-for Claude Code and Codex. `vitr mcp` serves the same steps as MCP tools.
+for Claude Code and Codex. `vitr mcp` serves the same steps as MCP tools, with the model tools in
+two phases: a call without an answer assembles the step, and a call with the answer completes it.
 
 ## Vitr reviews itself
 

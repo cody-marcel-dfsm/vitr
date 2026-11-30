@@ -234,8 +234,8 @@ class CohortReviewTests(unittest.TestCase):
         result = self.review(ScriptedEngine(answer))
         self.assertEqual((result["status"], result["missing"], result["summary"]), ("INCOMPLETE", "could not read x", "partial"))
         self.change("src/a.py")
-        result = self.review(ScriptedEngine({**review_answer(), "summary": None}))
-        self.assertIsNone(result["summary"])
+        result = self.review(ScriptedEngine({**review_answer(), "summary": "all clear"}))
+        self.assertEqual(result["summary"], "all clear")
 
     def test_any_cohort_failure_is_attributed(self):
         self.large()

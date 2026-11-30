@@ -40,16 +40,16 @@ config  corpus   prompt   records   indexes, spec, gitio   support
 | `runners/` | Running one test target and reporting its outcome. |
 | `retrievers/` | The built-in `chroma` vector index: complete builds into the directory Vitr gives it and nearest-first queries. It imports `chromadb` only when a build is made or opened. |
 | `skills.py`, `init.py` | Installing and bundling the client skills, and writing a starter project. |
-| `reviewer/`, `schemas/` | Package data given only to the reviewer process: its role, step instructions and response schemas. |
+| `reviewer/`, `schemas/` | Package data given only to the reviewer: its role, step instructions and response schemas. |
 | `skills/` | Package data for implementing agents: the client skills. |
 
 ## Step flows
 
 **ask.** Check the policy for a model step, gather the corpus for the question, build the prompt,
-run the engine, and record the run.
+and open the run. The reviewer answers the prompt and the run completes with the answer.
 
 **propose.** Check the policy, resolve `HEAD` as the base, gather the corpus for the proposal,
-and run the engine. Number the findings. With no open high-risk finding, build the
+build the prompt, and open the run. The reviewer answers the prompt. Number the findings. With no open high-risk finding, build the
 specification, seal it, verify it and scan it for private content. A failed check returns
 `INCOMPLETE` with the problems and keeps the unsealed draft in the run directory. A passing
 specification is written to `[project] specs`.
@@ -73,7 +73,7 @@ complete makes the check `ERROR`.
 3. Load the review series and find earlier attempts.
 4. Work out the changed code paths since the previous round, or since the base in the first round.
 5. Decide whether to split into cohorts, and build one prompt per reviewer.
-6. Export the commit to the run directory and run the reviewers.
+6. Export the commit to the run directory. The reviewers answer their prompts.
 7. Combine their answers into one, run the project checks on it, and fold it into the series under
    stable finding ids.
 8. Decide the verdict. On approval, write a receipt.
@@ -116,8 +116,9 @@ answer and engine output under `runs/<run>/cohorts/<name>/`.
 
 ## Trust boundaries
 
-- The reviewer runs in its own process with read-only tools. Its role comes from Vitr's package
-  data, and every other input is fenced as data.
+- The reviewer runs in its own session with read-only tools on the command line, and as the
+  calling agent over MCP. Its role comes from Vitr's package data, and every other input is
+  fenced as data.
 - A review reads an exported copy of the named commit, never the working tree. The project root
   is readable for the corpus.
 - Engines, runners and retrievers fail plainly when missing. Vitr never substitutes another.

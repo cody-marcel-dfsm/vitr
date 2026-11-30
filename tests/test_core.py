@@ -295,12 +295,21 @@ class SkillsAndMcpTests(ProjectCase):
         self.assertIn("error", replies[3])
 
     def test_mcp_and_cli_share_results(self):
-        engine = ScriptedEngine({"status": "COMPLETE", "answer": "One table.", "references": ["docs/architecture.md"],
-                                 "missing": None})
-        with engine.patch():
-            outcome = mcp.call(self.project.root, "ask", {"question": "Where is storage?"})
+        answer = {"status": "COMPLETE", "answer": "One table.", "references": ["docs/architecture.md"],
+                  "missing": None}
+        assembled = mcp.call(self.project.root, "ask", {"question": "Where is storage?"})
+        self.assertEqual(assembled["status"], "AWAITING_REVIEWER")
+        self.assertIn("Records live in one table.", assembled["prompts"][0]["prompt"],
+                      "topic sections join the prompt")
+        outcome = mcp.call(self.project.root, "ask", {"question": "Where is storage?", "run": assembled["run"],
+                                                      "answer": answer})
         self.assertEqual(outcome["answer"], "One table.")
-        self.assertIn("Records live in one table.", engine.requests[0].prompt, "topic sections join the prompt")
+        self.assertEqual(outcome["engine"], "caller", "the calling agent is the engine over MCP")
+        engine = ScriptedEngine(answer)
+        with engine.patch():
+            cli_outcome = steps.ask(self.project.config(), "Where is storage?", "claude")
+        self.assertEqual(cli_outcome["answer"], "One table.")
+        self.assertEqual(cli_outcome["engine"], "claude", "the command line runs a fresh agent-CLI session")
 
 
 if __name__ == "__main__":

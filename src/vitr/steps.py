@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__, corpus, extensions, gitio, indexes, records, spec as specs
+from .answer import validate as validate_answer
 from .canonical import read_json, sha256, utc_now, write_json
 from .config import Config, Policy
 from .engines import EngineRequest
@@ -64,12 +65,101 @@ def _engine_name(config: Config, engine: str | None) -> str:
     return name
 
 
-def _assess(config: Config, step: str, engine: str, prompt: Prompt, run_dir: Path,
-            cwd: Path | None = None) -> tuple[dict[str, Any], str]:
-    (run_dir / "prompt.md").write_text(prompt.text(), encoding="utf-8")
+def _open_run(store, step, context):
+    """A fresh run record for a model step. The caller adds its identity."""
+    run_id = records.new_run_id()
+    record = {"run": run_id, "step": step, "class": "model", "context": context,
+              "time": utc_now()}
+    return run_id, record
+
+
+def _open_failure(store, step, context, error):
+    """Record a step that failed before it assembled, and return the failure."""
+    run_id, record = _open_run(store, step, context)
+    result = failure(step, "model", error)
+    result["run"] = run_id
+    store.save_run({**record, **result})
+    return result
+
+
+def _awaiting_result(step, run, engine, prompts):
+    """The reviewer's call: the run id, its prompts, and the answer schema."""
+    return {"step": step, "class": "model", "status": "AWAITING_REVIEWER",
+            "verdict": None, "run": run, "engine": engine, "model": None,
+            "prompts": [{"cohort": cohort, "prompt": prompt.text()}
+                        for cohort, prompt in prompts],
+            "schema": schema(step)}
+
+
+def _save_pending(store, run, pending, prompts):
+    """Save a step awaiting its reviewer, with the prompts it was given.
+
+    The pending record holds the run record and the step's inputs, so a
+    later completion has everything it needs. The prompts are written next
+    to it, one file per cohort, so the reviewer and the reader can see what
+    the step was asked. A prompt whose file cannot be written is kept in
+    the pending record instead, so the run record always holds the prompt.
+    """
+    directory = store.run_dir(run)
+    unwritten = []
+    for cohort, prompt in prompts:
+        # The prompt file is a record of what the reviewer was asked; the
+        # prompt itself travels in the assemble result. A directory that
+        # cannot be written must not fail the step: on the command line the
+        # cohort's reviewer phase reports the failure for that cohort.
+        try:
+            path = directory / "prompt.md" if cohort is None else directory / "cohorts" / cohort / "prompt.md"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(prompt.text(), encoding="utf-8")
+        except OSError:
+            unwritten.append({"cohort": cohort, "prompt": prompt.text()})
+    if unwritten:
+        pending["unwritten_prompts"] = unwritten
+    write_json(directory / "pending.json", pending)
+
+
+def _load_pending(store, run, step):
+    """The pending record of a run awaiting its reviewer.
+
+    A run with no pending record is not awaiting anything: it never
+    assembled, it already completed, or it is not a model step at all.
+    """
+    path = store.root / "runs" / run / "pending.json"
+    if not path.is_file():
+        raise VitrError(f"No {step} run {run} awaits its reviewer")
+    pending = read_json(path)
+    if pending.get("record", {}).get("step") != step:
+        raise VitrError(f"Run {run} is not a {step} run")
+    return pending
+
+
+def _drop_pending(store, run):
+    """Close a run's pending record. The completed run record stands."""
+    path = store.root / "runs" / run / "pending.json"
+    path.unlink(missing_ok=True)
+
+
+def _drop_candidate(store, run):
+    """Remove the exported candidate snapshot. The diff is in the prompt."""
+    shutil.rmtree(store.root / "runs" / run / "candidate", ignore_errors=True)
+
+
+def _rooted(config, value):
+    """A path used by a step, resolved against the project root."""
+    path = Path(value)
+    return path if path.is_absolute() else config.root / path
+
+
+def _run_engine(config: Config, step: str, engine: str, prompt: str, run_dir: Path,
+                cwd: Path | None = None) -> tuple[dict[str, Any], str]:
+    """Run one reviewer process and return its structured answer and model.
+
+    The command line runs a fresh agent-CLI session as the reviewer. The
+    server never calls this: over MCP the calling agent is the engine.
+    """
     run = extensions.engine(engine)
     answer = run(EngineRequest(
-        prompt=prompt.text(), schema=schema(step), cwd=cwd or config.root, run_dir=run_dir,
+        prompt=prompt, schema=schema(step), cwd=cwd or config.root, run_dir=run_dir,
         timeout=config.budget(step), model=config.models.get(engine),
         read_dirs=(config.root,) if cwd else ()))
     write_json(run_dir / "answer.json", answer.answer)
@@ -88,27 +178,77 @@ def _project_checks(config: Config, step: str, data: dict[str, Any]) -> list[dic
 
 # ask --------------------------------------------------------------------
 
-def ask(config: Config, question: str, engine: str | None = None, context: str = "implementation") -> dict[str, Any]:
+def assemble_ask(config: Config, question: str, context: str = "implementation",
+                 engine: str = "caller") -> dict[str, Any]:
+    """Assemble an ask: build the reviewer prompt and open the run.
+
+    Returns the reviewer's call: the run id, the prompt, and the answer
+    schema. The run awaits its reviewer until `complete_ask` runs with the
+    answer. A policy or configuration failure is returned as a failure
+    result, with the run recorded.
+    """
     store = records.Store(config)
-    run_id = records.new_run_id()
-    record = {"run": run_id, "step": "ask", "class": "model", "context": context, "time": utc_now(),
-              "request_sha256": sha256("vitr-ask/1\0", question)}
+    run_id, record = _open_run(store, "ask", context)
+    record["request_sha256"] = sha256("vitr-ask/1\0", question)
+    record["engine"] = engine
     try:
         require(config, context, "model")
-        name = _engine_name(config, engine)
-        record["engine"] = name
         prompt = Prompt(config, "ask")
         prompt.corpus(config, corpus.gather(config, question))
         prompt.data("question", question)
-        answer, model = _assess(config, "ask", name, prompt, store.run_dir(run_id))
-        result = {"step": "ask", "class": "model", "status": answer["status"], "verdict": None,
-                  "answer": answer["answer"], "references": answer["references"],
-                  "missing": answer.get("missing"), "engine": name, "model": model}
+        _save_pending(store, run_id, {"record": record, "inputs": {"question": question}},
+                      [(None, prompt)])
     except VitrError as error:
         result = failure("ask", "model", error)
-    result["run"] = run_id
+        result["run"] = run_id
+        store.save_run({**record, **result})
+        return result
+    store.save_run({**record, "status": "AWAITING_REVIEWER", "verdict": None})
+    return _awaiting_result("ask", run_id, engine, [(None, prompt)])
+
+
+def complete_ask(config: Config, run: str, answer: dict[str, Any],
+                 model: str | None = None) -> dict[str, Any]:
+    """Complete an assembled ask with the reviewer's structured answer."""
+    store = records.Store(config)
+    pending = _load_pending(store, run, "ask")
+    record = pending["record"]
+    problems = validate_answer("ask", answer)
+    if problems:
+        raise VitrError("The answer is not a valid ask answer: " + "; ".join(problems))
+    result = {"step": "ask", "class": "model", "status": answer["status"], "verdict": None,
+              "answer": answer["answer"], "references": answer["references"],
+              "missing": answer.get("missing"), "engine": record.get("engine", "caller"),
+              "model": model, "run": run}
     store.save_run({**record, **result})
+    _drop_pending(store, run)
     return result
+
+
+def ask(config: Config, question: str, engine: str | None = None, context: str = "implementation") -> dict[str, Any]:
+    """Ask from the command line: assemble, then a fresh agent-CLI session answers."""
+    store = records.Store(config)
+    try:
+        require(config, context, "model")
+        name = _engine_name(config, engine)
+    except VitrError as error:
+        return _open_failure(store, "ask", context, error)
+    assembled = assemble_ask(config, question, context, engine=name)
+    if assembled["status"] != "AWAITING_REVIEWER":
+        return assembled
+    run_id = assembled["run"]
+    try:
+        answer, model = _run_engine(config, "ask", name, assembled["prompts"][0]["prompt"],
+                                    store.run_dir(run_id))
+    except VitrError as error:
+        result = failure("ask", "model", error)
+        result["run"] = run_id
+        saved = read_json(store.run_dir(run_id) / "run.json")
+        saved["engine"] = name
+        store.save_run({**saved, **result})
+        _drop_pending(store, run_id)
+        return result
+    return complete_ask(config, run_id, answer, model=model)
 
 
 # propose ----------------------------------------------------------------
@@ -119,20 +259,26 @@ def _number(series: dict[str, Any]) -> str:
     return finding_id
 
 
-def propose(config: Config, proposal: str, engine: str | None = None, revise: Path | None = None,
-            out: Path | None = None, context: str = "implementation") -> dict[str, Any]:
+def assemble_propose(config: Config, proposal: str, revise: Path | None = None,
+                     out: Path | None = None, context: str = "implementation",
+                     engine: str = "caller") -> dict[str, Any]:
+    """Assemble a propose: build the reviewer prompt and open the run.
+
+    Returns the reviewer's call: the run id, the prompt, and the answer
+    schema. The run awaits its reviewer until `complete_propose` runs with
+    the answer. A policy or configuration failure is returned as a failure
+    result, with the run recorded.
+    """
     store = records.Store(config)
-    run_id = records.new_run_id()
-    record = {"run": run_id, "step": "propose", "class": "model", "context": context, "time": utc_now(),
-              "request_sha256": sha256("vitr-propose/1\0", proposal)}
+    run_id, record = _open_run(store, "propose", context)
+    record["request_sha256"] = sha256("vitr-propose/1\0", proposal)
+    record["engine"] = engine
     try:
-        policy = require(config, context, "model")
-        name = _engine_name(config, engine)
-        record["engine"] = name
+        require(config, context, "model")
         if not proposal.strip():
             raise VitrError("The proposal is empty")
         base = gitio.resolve(config.root, "HEAD")
-        replaced = read_json(revise) if revise else None
+        replaced = read_json(_rooted(config, revise)) if revise else None
         knowledge = corpus.gather(config, proposal)
         prompt = Prompt(config, "propose")
         prompt.corpus(config, knowledge)
@@ -143,44 +289,100 @@ def propose(config: Config, proposal: str, engine: str | None = None, revise: Pa
         if replaced:
             prompt.data("specification being revised", replaced)
         prompt.data("proposal", proposal)
-        answer, model = _assess(config, "propose", name, prompt, store.run_dir(run_id))
-        stamp = {"vitr": __version__, "engine": name, "model": model, "time": utc_now()}
-        result = {"step": "propose", "class": "model", "engine": name, "model": model,
-                  "status": answer["status"], "verdict": None, "missing": answer.get("missing"),
-                  "gate": gates(policy, "model", answer.get("change_class"))}
-        if answer["status"] == "COMPLETE":
-            counter = {"next_finding": 1}
-            findings = [{**f, "id": _number(counter), "origin": "initial", "state": "open"}
-                        for f in [*answer["findings"], *_project_checks(config, "propose", answer)]]
-            blocked = any(f["risk"] == "high" for f in findings)
-            result.update(verdict="REJECTED" if blocked else "APPROVED", findings=findings,
-                          references=answer["references"])
-            if not blocked:
-                classifications = {k: answer["classifications"][k] for k in ("api_version", "protected_effects", "authentication")}
-                if classifications["api_version"] == "change":
-                    classifications["api_version_request"] = answer["classifications"].get("api_version_request")
-                document = {"kind": specs.KIND, "title": answer["title"], "change_class": answer["change_class"],
-                            "base": base, "scope": answer["scope"], "acceptance": answer["acceptance"],
-                            "tests": answer["tests"], "data_types": answer["data_types"], "findings": findings,
-                            "classifications": classifications, "references": answer["references"],
-                            "verdict": "APPROVED", "stamp": stamp}
-                if replaced:
-                    document["replaces"] = replaced.get("seal")
-                document = specs.sealed(document)
-                problems = specs.verify(document, config)
-                problems += specs.privacy_problems(document, knowledge.private_texts())
-                if problems:
-                    write_json(store.run_dir(run_id) / "unsealed-spec.json", document)
-                    result.update(status="INCOMPLETE", verdict=None, missing="; ".join(problems))
-                else:
-                    path = out or specs.default_path(config, document["title"])
-                    write_json(path, document)
-                    result.update(spec=str(path), seal=document["seal"])
+        _save_pending(store, run_id, {"record": record, "inputs": {
+            "proposal": proposal,
+            "revise": str(_rooted(config, revise)) if revise else None,
+            "out": str(_rooted(config, out)) if out else None,
+            "base": base, "replaced": replaced}}, [(None, prompt)])
     except VitrError as error:
         result = failure("propose", "model", error)
-    result["run"] = run_id
+        result["run"] = run_id
+        store.save_run({**record, **result})
+        return result
+    store.save_run({**record, "status": "AWAITING_REVIEWER", "verdict": None})
+    return _awaiting_result("propose", run_id, engine, [(None, prompt)])
+
+
+def complete_propose(config: Config, run: str, answer: dict[str, Any],
+                     model: str | None = None) -> dict[str, Any]:
+    """Complete an assembled propose with the reviewer's structured answer.
+
+    On a complete answer the specification is sealed and written, exactly
+    as the command line does today. A malformed answer raises and the run
+    stays open, so the reviewer can answer again.
+    """
+    store = records.Store(config)
+    pending = _load_pending(store, run, "propose")
+    record = pending["record"]
+    inputs = pending["inputs"]
+    problems = validate_answer("propose", answer)
+    if problems:
+        raise VitrError("The answer is not a valid propose answer: " + "; ".join(problems))
+    policy = config.policy(record["context"])
+    name = record.get("engine", "caller")
+    stamp = {"vitr": __version__, "engine": name, "model": model, "time": utc_now()}
+    result = {"step": "propose", "class": "model", "engine": name, "model": model,
+              "status": answer["status"], "verdict": None, "missing": answer.get("missing"),
+              "gate": gates(policy, "model", answer.get("change_class")), "run": run}
+    if answer["status"] == "COMPLETE":
+        counter = {"next_finding": 1}
+        findings = [{**f, "id": _number(counter), "origin": "initial", "state": "open"}
+                    for f in [*answer["findings"], *_project_checks(config, "propose", answer)]]
+        blocked = any(f["risk"] == "high" for f in findings)
+        result.update(verdict="REJECTED" if blocked else "APPROVED", findings=findings,
+                      references=answer["references"])
+        if not blocked:
+            classifications = {k: answer["classifications"][k] for k in ("api_version", "protected_effects", "authentication")}
+            if classifications["api_version"] == "change":
+                classifications["api_version_request"] = answer["classifications"].get("api_version_request")
+            document = {"kind": specs.KIND, "title": answer["title"], "change_class": answer["change_class"],
+                        "base": inputs["base"], "scope": answer["scope"], "acceptance": answer["acceptance"],
+                        "tests": answer["tests"], "data_types": answer["data_types"], "findings": findings,
+                        "classifications": classifications, "references": answer["references"],
+                        "verdict": "APPROVED", "stamp": stamp}
+            if inputs["replaced"]:
+                document["replaces"] = inputs["replaced"].get("seal")
+            document = specs.sealed(document)
+            knowledge = corpus.gather(config, inputs["proposal"])
+            problems = specs.verify(document, config)
+            problems += specs.privacy_problems(document, knowledge.private_texts())
+            if problems:
+                write_json(store.run_dir(run) / "unsealed-spec.json", document)
+                result.update(status="INCOMPLETE", verdict=None, missing="; ".join(problems))
+            else:
+                path = Path(inputs["out"]) if inputs["out"] else specs.default_path(config, document["title"])
+                write_json(path, document)
+                result.update(spec=str(path), seal=document["seal"])
     store.save_run({**record, **result})
+    _drop_pending(store, run)
     return result
+
+
+def propose(config: Config, proposal: str, engine: str | None = None, revise: Path | None = None,
+            out: Path | None = None, context: str = "implementation") -> dict[str, Any]:
+    """Propose from the command line: assemble, then a fresh agent-CLI session answers."""
+    store = records.Store(config)
+    try:
+        require(config, context, "model")
+        name = _engine_name(config, engine)
+    except VitrError as error:
+        return _open_failure(store, "propose", context, error)
+    assembled = assemble_propose(config, proposal, revise, out, context, engine=name)
+    if assembled["status"] != "AWAITING_REVIEWER":
+        return assembled
+    run_id = assembled["run"]
+    try:
+        answer, model = _run_engine(config, "propose", name, assembled["prompts"][0]["prompt"],
+                                    store.run_dir(run_id))
+    except VitrError as error:
+        result = failure("propose", "model", error)
+        result["run"] = run_id
+        saved = read_json(store.run_dir(run_id) / "run.json")
+        saved["engine"] = name
+        store.save_run({**saved, **result})
+        _drop_pending(store, run_id)
+        return result
+    return complete_propose(config, run_id, answer, model=model)
 
 
 # verify -----------------------------------------------------------------
@@ -362,16 +564,21 @@ def _merge(config: Config, series: dict[str, Any], answer: dict[str, Any], chang
                                           "state": "open", "found_in": run_id}
 
 
-def review(config: Config, path: Path, commit: str = "HEAD", request: str = "",
-           engine: str | None = None, context: str = "implementation") -> dict[str, Any]:
+def assemble_review(config: Config, path: Path, commit: str = "HEAD", request: str = "",
+                    context: str = "implementation", engine: str = "caller") -> dict[str, Any]:
+    """Assemble a review: build the reviewer prompts and open the run.
+
+    Returns the reviewer's call: the run id, one prompt per cohort, and the
+    answer schema. The run awaits its reviewer until `complete_review` runs
+    with one outcome per cohort. A policy, specification, or configuration
+    failure is returned as a failure result, with the run recorded.
+    """
     store = records.Store(config)
-    run_id = records.new_run_id()
-    record: dict[str, Any] = {"run": run_id, "step": "review", "class": "model", "context": context, "time": utc_now()}
+    run_id, record = _open_run(store, "review", context)
+    record["engine"] = engine
     candidate_dir = None
     try:
         policy = require(config, context, "model")
-        name = _engine_name(config, engine)
-        record["engine"] = name
         document = read_json(path)
         problems = specs.verify(document, config)
         if problems:
@@ -441,33 +648,63 @@ def review(config: Config, path: Path, commit: str = "HEAD", request: str = "",
         if same:
             record["repeat"] = store.record_repeat(run_id, same, records.initial_cause(same))
         record["related"] = [r["run"] for r in related]
+        _save_pending(store, run_id, {"record": record, "inputs": {
+            "document": document, "commit": commit, "code_sha256": code_sha,
+            "request_sha256": request_sha, "gate": gate, "changed": changed,
+            "cohorts": [{"name": name, "paths": paths} for name, paths in cohorts.items()],
+            "split": split}}, list(prompts.items()))
+    except (VitrError, OSError, ValueError) as error:
+        if candidate_dir is not None:
+            shutil.rmtree(candidate_dir, ignore_errors=True)
+        result = failure("review", "model", error)
+        result["run"] = run_id
+        store.save_run({**record, **result})
+        return result
+    store.save_run({**record, "status": "AWAITING_REVIEWER", "verdict": None})
+    return _awaiting_result("review", run_id, engine, list(prompts.items()))
 
-        def assess(cohort: str | None) -> dict[str, Any]:
-            directory = run_dir if cohort is None else run_dir / "cohorts" / cohort
-            try:
-                directory.mkdir(parents=True, exist_ok=True)
-                answer, model = _assess(config, "review", name, prompts[cohort], directory, cwd=candidate_dir)
-            except EngineTimeout as error:
-                return {"status": "INCOMPLETE", "message": str(error), "model": None}
-            except (VitrError, OSError, ValueError) as error:
-                return {"status": "ERROR", "message": str(error), "model": None}
-            return {"status": answer["status"], "answer": answer, "model": model, "missing": answer.get("missing")}
 
-        if split:
-            with ThreadPoolExecutor(max_workers=len(cohorts)) as pool:
-                outcomes = dict(zip(cohorts, pool.map(assess, cohorts)))
-        else:
-            outcome = assess(None)
+def complete_review(config: Config, run: str, outcomes: dict[str | None, dict[str, Any]]) -> dict[str, Any]:
+    """Complete an assembled review with one outcome per cohort.
+
+    Each outcome is `{"status": "COMPLETE", "answer": {...}, "model": ...}`
+    or, for a cohort whose reviewer failed, `{"status": "INCOMPLETE"|"ERROR",
+    "message": ...}`. A malformed answer raises and the run stays open, so
+    the reviewer can answer again.
+    """
+    store = records.Store(config)
+    pending = _load_pending(store, run, "review")
+    record = pending["record"]
+    inputs = pending["inputs"]
+    cohorts = {entry["name"]: entry["paths"] for entry in inputs["cohorts"]}
+    if set(outcomes) != set(cohorts):
+        raise VitrError(f"The review answers name cohorts {sorted(outcomes, key=str)}; "
+                        f"the assembled review has {sorted(cohorts, key=str)}")
+    for cohort, outcome in outcomes.items():
+        if outcome.get("answer") is not None:
+            problems = validate_answer("review", outcome["answer"])
+            if problems:
+                raise VitrError(f"The {cohort or 'review'} answer is not valid: " + "; ".join(problems))
+    try:
+        split = inputs["split"]
+        if not split:
+            outcome = outcomes[None]
             if outcome["status"] == "ERROR":
                 raise VitrError(outcome["message"])
             if outcome["status"] == "INCOMPLETE" and "answer" not in outcome:
                 raise EngineTimeout(outcome["message"])
-            outcomes = {None: outcome}
-
+        name = record.get("engine", "caller")
+        document = inputs["document"]
+        commit = inputs["commit"]
+        code_sha = inputs["code_sha256"]
+        request_sha = inputs["request_sha256"]
+        gate = inputs["gate"]
+        changed = inputs["changed"]
         models = list(dict.fromkeys(o["model"] for o in outcomes.values() if o["model"]))
         result = {"step": "review", "class": "model", "engine": name, "model": ", ".join(models) or None,
                   "gate": gate, "status": "COMPLETE", "verdict": None, "missing": None,
-                  "spec": document["seal"], "commit": commit, "code_sha256": code_sha, "request_sha256": request_sha}
+                  "spec": document["seal"], "commit": commit, "code_sha256": code_sha,
+                  "request_sha256": request_sha, "run": run}
         if split:
             result["cohorts"] = [{"name": cohort, "changed_code_paths": cohorts[cohort], "status": o["status"],
                                   "engine": name, "model": o["model"]} for cohort, o in outcomes.items()]
@@ -482,18 +719,21 @@ def review(config: Config, path: Path, commit: str = "HEAD", request: str = "",
                 result.update(missing=outcomes[None].get("missing"), summary=outcomes[None]["answer"].get("summary"))
         else:
             answer = combine([o["answer"] for o in outcomes.values()])
-            _merge(config, series, answer, changed, not rounds, run_id)
+            series = store.series(document["seal"])
+            rounds = series["rounds"]
+            _merge(config, series, answer, changed, not rounds, run)
             still_open = [f for f in series["findings"].values() if f["state"] == "open"]
             verdict = "REJECTED" if any(f["risk"] == "high" for f in still_open) else "APPROVED"
             references = answer["references"]
             result.update(verdict=verdict, findings=still_open, references=references,
                           classifications=answer["classifications"], repair_plan=answer.get("repair_plan"),
                           summary=answer.get("summary"))
-            rounds.append({"run": run_id, "commit": commit, "code_sha256": code_sha, "code": code, "verdict": verdict})
+            code = _candidate_code(config, commit)
+            rounds.append({"run": run, "commit": commit, "code_sha256": code_sha, "code": code, "verdict": verdict})
             store.save_series(series)
             if verdict == "APPROVED":
                 receipt = {"kind": "vitr-receipt/1", "spec": document["seal"], "commit": commit,
-                           "code_sha256": code_sha, "request_sha256": request_sha, "context": context,
+                           "code_sha256": code_sha, "request_sha256": request_sha, "context": record["context"],
                            "decided_by": "model", "gate": gate, "engine": name, "model": result["model"],
                            "vitr": __version__, "time": utc_now(), "references": references,
                            "open_findings": [f["id"] for f in still_open]}
@@ -502,14 +742,60 @@ def review(config: Config, path: Path, commit: str = "HEAD", request: str = "",
                 result["receipt"] = str(store.save_receipt(receipt))
         if "repeat" in record:
             result["repeat"] = record["repeat"]
+    finally:
+        _drop_candidate(store, run)
+    store.save_run({**record, **result})
+    _drop_pending(store, run)
+    return result
+
+
+def review(config: Config, path: Path, commit: str = "HEAD", request: str = "",
+           engine: str | None = None, context: str = "implementation") -> dict[str, Any]:
+    """Review from the command line: assemble, then fresh agent-CLI sessions answer."""
+    store = records.Store(config)
+    try:
+        require(config, context, "model")
+        name = _engine_name(config, engine)
+    except VitrError as error:
+        return _open_failure(store, "review", context, error)
+    assembled = assemble_review(config, path, commit, request, context, engine=name)
+    if assembled["status"] != "AWAITING_REVIEWER":
+        return assembled
+    run_id = assembled["run"]
+    pending = read_json(store.run_dir(run_id) / "pending.json")
+    cohorts = {entry["name"]: entry["paths"] for entry in pending["inputs"]["cohorts"]}
+    split = pending["inputs"]["split"]
+    prompts = {entry["cohort"]: entry["prompt"] for entry in assembled["prompts"]}
+    run_dir = store.run_dir(run_id)
+    candidate_dir = run_dir / "candidate"
+
+    def assess(cohort: str | None) -> dict[str, Any]:
+        directory = run_dir if cohort is None else run_dir / "cohorts" / cohort
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+            answer, model = _run_engine(config, "review", name, prompts[cohort], directory, cwd=candidate_dir)
+        except EngineTimeout as error:
+            return {"status": "INCOMPLETE", "message": str(error), "model": None}
+        except (VitrError, OSError, ValueError) as error:
+            return {"status": "ERROR", "message": str(error), "model": None}
+        return {"status": answer["status"], "answer": answer, "model": model, "missing": answer.get("missing")}
+
+    try:
+        if split:
+            with ThreadPoolExecutor(max_workers=len(cohorts)) as pool:
+                outcomes = dict(zip(cohorts, pool.map(assess, cohorts)))
+        else:
+            outcomes = {None: assess(None)}
+        return complete_review(config, run_id, outcomes)
     except (VitrError, OSError, ValueError) as error:
         result = failure("review", "model", error)
-    finally:
-        if candidate_dir is not None:
-            shutil.rmtree(candidate_dir, ignore_errors=True)
-    result["run"] = run_id
-    store.save_run({**record, **result})
-    return result
+        result["run"] = run_id
+        saved = read_json(store.run_dir(run_id) / "run.json")
+        saved["engine"] = name
+        store.save_run({**saved, **result})
+        _drop_pending(store, run_id)
+        _drop_candidate(store, run_id)
+        return result
 
 
 # status and reindex -----------------------------------------------------

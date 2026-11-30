@@ -1,0 +1,157 @@
+{
+  "acceptance": [
+    {
+      "criterion": "vitr ask, vitr propose and vitr review from the command line behave as before: the existing suite passes except the two pre-existing __pycache__ failures",
+      "id": "A1"
+    },
+    {
+      "criterion": "Over MCP, ask called without an answer returns a prompt, a schema and a run id and spawns no subprocess; called again with a canned valid answer it returns the completed result, and the same holds for propose and review",
+      "id": "A2"
+    },
+    {
+      "criterion": "A malformed completing answer fails the completion and leaves the run open, so the reviewer can answer again",
+      "id": "A3"
+    }
+  ],
+  "base": "7a19179501bfb758a8eede099117d595f3e243ed",
+  "change_class": "feature",
+  "classifications": {
+    "api_version": "change",
+    "api_version_request": "The MCP model tools change their input schema: engine is removed; answer, run and model are added. Requested by the maintainer in the calling-agent-is-the-engine rewrite (decision 0007).",
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract",
+      "reviewer-isolation"
+    ]
+  },
+  "data_types": [],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "The docs state one isolation model for both paths"
+      ],
+      "affected_paths": [
+        "Vault/docs/CONSTITUTION.md",
+        "Vault/docs/decisions/0007-calling-agent-is-the-engine.md"
+      ],
+      "id": "F001",
+      "origin": "initial",
+      "reproduction": "Read Vault/docs/CONSTITUTION.md rule 8 and Vault/docs/design/review-process.md Engines",
+      "required_behavior": "The constitution states the isolation property (an isolated session receiving only the role, instructions and prompt) rather than the CLI mechanism, or decision 0007 records the redefinition as a constitutional exception",
+      "risk": "medium",
+      "state": "open",
+      "summary": "Constitution rule 8 still states the reviewer runs in its own read-only process, but the MCP path has the calling agent as the reviewer with no Vitr-launched process"
+    },
+    {
+      "acceptance_checks": [
+        "The Verdicts table lists every status a model step can return"
+      ],
+      "affected_paths": [
+        "Vault/docs/design/review-process.md"
+      ],
+      "id": "F002",
+      "origin": "initial",
+      "reproduction": "Read Vault/docs/design/review-process.md Verdicts; call an MCP model tool without an answer and read the status",
+      "required_behavior": "The Verdicts table lists AWAITING_REVIEWER as the assembled run awaiting its reviewer, and ERROR covers a malformed answer or a missing run as well as a reviewer-process failure",
+      "risk": "low",
+      "state": "open",
+      "summary": "The Verdicts table does not list AWAITING_REVIEWER, and ERROR is described only as a reviewer-process failure"
+    },
+    {
+      "acceptance_checks": [
+        "An assembled run prompt is recoverable from its run directory"
+      ],
+      "affected_paths": [
+        "src/vitr/steps.py"
+      ],
+      "id": "F003",
+      "origin": "initial",
+      "reproduction": "Assemble a step with an unwritable run directory; read the run directory",
+      "required_behavior": "The assembled prompt is recorded with the run even when the prompt file cannot be written, for example by storing the prompt text in pending.json",
+      "risk": "low",
+      "state": "open",
+      "summary": "If prompt.md cannot be written at assembly, the run record holds no prompt text"
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0007-calling-agent-is-the-engine.md",
+    "README.md"
+  ],
+  "scope": [
+    "README.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0007-calling-agent-is-the-engine.md",
+    "src/vitr/answer.py",
+    "src/vitr/mcp.py",
+    "src/vitr/steps.py",
+    "src/vitr/skills/vitr-ask/SKILL.md",
+    "src/vitr/skills/vitr-propose/SKILL.md",
+    "src/vitr/skills/vitr-review/SKILL.md",
+    "tests/test_agent_engine.py",
+    "tests/test_cohorts.py",
+    "tests/test_core.py"
+  ],
+  "seal": "3c56a7862d186eb840d57af75a6873ab28be82944a379dc1033f5e9c0e04f9d3",
+  "stamp": {
+    "engine": "caller",
+    "model": "muse",
+    "time": "2026-11-30T19:19:43Z",
+    "vitr": "0.1.0.dev0"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A2",
+        "A3"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "the assemble/complete split and the MCP two-phase flow, with canned answers and no engine",
+      "target": "tests/test_agent_engine.py"
+    },
+    {
+      "covers": [
+        "A1"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "the CLI propose path still assembles, runs the engine and seals",
+      "target": "tests/test_core.py::ProposeTests"
+    },
+    {
+      "covers": [
+        "A1"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "the CLI review path still assembles, runs the engine and receipts",
+      "target": "tests/test_core.py::ReviewTests"
+    },
+    {
+      "covers": [
+        "A1",
+        "A2"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "the MCP and CLI paths share results and the MCP tool list is unchanged",
+      "target": "tests/test_core.py::SkillsAndMcpTests"
+    },
+    {
+      "covers": [
+        "A1"
+      ],
+      "id": "T5",
+      "layer": "unit",
+      "purpose": "split reviews, cohort attribution and combining are unchanged",
+      "target": "tests/test_cohorts.py"
+    }
+  ],
+  "title": "The calling agent is the engine",
+  "verdict": "APPROVED"
+}
