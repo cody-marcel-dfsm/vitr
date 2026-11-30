@@ -43,6 +43,4 @@ def run(request: EngineRequest) -> EngineAnswer:
     model = request.model or (next(iter(usage)) if isinstance(usage, dict) and usage else None)
     if not model:
         raise EngineError("claude reported no model identity")
-    if not isinstance(answer, dict):
-        raise EngineError("claude's answer is not a JSON object")
     return EngineAnswer(answer, model)

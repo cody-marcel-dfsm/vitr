@@ -798,8 +798,10 @@ def review(config: Config, path: Path, commit: str = "HEAD", request: str = "",
             return {"status": "INCOMPLETE", "message": str(error), "model": None}
         except (VitrError, OSError, ValueError) as error:
             return {"status": "ERROR", "message": str(error), "model": None}
+        # A malformed answer, even one that is not an object, goes to schema
+        # validation, which keeps the run open for a corrected answer.
         if not isinstance(answer, dict):
-            return {"status": "ERROR", "message": "The reviewer's answer is not an object", "model": model}
+            return {"status": None, "answer": answer, "model": model, "missing": None}
         return {"status": answer.get("status"), "answer": answer, "model": model, "missing": answer.get("missing")}
 
     try:

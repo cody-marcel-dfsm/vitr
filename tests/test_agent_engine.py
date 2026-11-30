@@ -178,6 +178,19 @@ class AssembleCompleteTests(ProjectCase):
         completed = steps.complete_ask(self.config, result["run"], ASK_ANSWER)
         self.assertEqual(completed["status"], "COMPLETE")
 
+    def test_cli_non_object_review_answer_leaves_the_run_and_candidate_open(self):
+        spec = self.project.root / McpTwoPhaseTests.approved_spec(self)
+        engine = ScriptedEngine([])
+        with engine.patch():
+            result = steps.review(self.config, spec, engine="claude")
+        self.assertEqual(result["status"], "ERROR")
+        self.assertIn("stays open", result["message"])
+        self.assertTrue((self.run_dir(result["run"]) / "pending.json").is_file())
+        self.assertTrue((self.run_dir(result["run"]) / "candidate").is_dir())
+        outcome = steps.complete_review(self.config, result["run"],
+                                        {None: {"status": "COMPLETE", "answer": review_answer(), "model": "m"}})
+        self.assertEqual(outcome["verdict"], "APPROVED")
+
     def test_cli_engine_failure_closes_the_run(self):
         engine = ScriptedEngine(VitrError("engine crashed"))
         with engine.patch():

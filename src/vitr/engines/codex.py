@@ -25,6 +25,4 @@ def run(request: EngineRequest) -> EngineAnswer:
         answer = json.loads(output_file.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         raise EngineError("codex returned no structured answer") from None
-    if not isinstance(answer, dict):
-        raise EngineError("codex's answer is not a JSON object")
     return EngineAnswer(answer, request.model)
