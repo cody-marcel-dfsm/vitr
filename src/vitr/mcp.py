@@ -101,8 +101,15 @@ def call(root: Path, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
             answers = arguments["answer"]
             if not isinstance(answers, list):
                 raise VitrError("The review answer is a list with one answer per cohort")
-            outcomes = {item.get("cohort"): {"status": "COMPLETE", "answer": item.get("answer"),
-                                             "model": arguments.get("model")} for item in answers}
+            # A cohort's status is its answer's status, as on the command line:
+            # an INCOMPLETE answer must never reach the verdict.
+            outcomes = {}
+            for item in answers:
+                answer = item.get("answer")
+                if not isinstance(answer, dict):
+                    raise VitrError("Each review answer is an object")
+                outcomes[item.get("cohort")] = {"status": answer.get("status"), "answer": answer,
+                                                "model": arguments.get("model"), "missing": answer.get("missing")}
             return steps.complete_review(config, run(), outcomes)
         return steps.assemble_review(config, path("spec"), arguments.get("commit", "HEAD"),
                                      arguments.get("request", ""), context)

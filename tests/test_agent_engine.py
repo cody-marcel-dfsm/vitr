@@ -199,6 +199,17 @@ class McpTwoPhaseTests(ProjectCase):
         self.assertEqual(outcome["engine"], "caller")
         self.assertTrue(Path(outcome["receipt"]).exists())
 
+    def test_mcp_review_incomplete_answer_issues_no_receipt(self):
+        spec = self.approved_spec()
+        with no_engine():
+            assembled = mcp.call(self.project.root, "review", {"spec": str(spec)})
+            answer = {**review_answer(), "status": "INCOMPLETE", "missing": "the diff was not read"}
+            outcome = mcp.call(self.project.root, "review", {"spec": str(spec), "run": assembled["run"],
+                                                             "answer": [{"cohort": None, "answer": answer}]})
+        self.assertEqual((outcome["status"], outcome["verdict"]), ("INCOMPLETE", None))
+        self.assertEqual(outcome["missing"], "the diff was not read")
+        self.assertNotIn("receipt", outcome)
+
     def test_mcp_review_with_the_wrong_cohorts_is_an_error(self):
         spec = self.approved_spec()
         assembled = mcp.call(self.project.root, "review", {"spec": str(spec)})
