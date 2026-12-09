@@ -4,8 +4,8 @@ Review the proposed change against the corpus. Decide whether it is what is call
 and consistent with the project's architecture, decisions and governing design.
 
 The governing design is the authorities, decision records and topic sections in the corpus that
-define the behavior the change touches. A
-proposal is written from its governing design and cites it.
+define the behavior the change touches. A proposal is written from its governing design and
+cites it.
 
 - Confirm the proposal is written from its governing design: it cites the documents and passages
   it follows, and its substance matches them.
