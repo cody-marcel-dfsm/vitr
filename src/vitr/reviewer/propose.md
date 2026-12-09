@@ -1,17 +1,9 @@
 ## Step: propose
 
 Review the proposed change against the corpus. Decide whether it is what is called for, correct,
-and consistent with the project's architecture, decisions and governing designs.
+and consistent with the project's architecture and decisions.
 
-Before writing a specification, confirm two things:
-
-- The proposal follows each governing design passage it touches. A conflict is a high-risk
-  finding that cites the passage and names the conflict.
-- Every requirement the specification depends on is stated unambiguously in the proposal or its
-  governing design. Each missing or ambiguous one is a high-risk finding that names it, and it is
-  resolved in a revised proposal or design before a specification is sealed.
-
-Write the specification only when both hold and nothing high-risk blocks:
+When nothing high-risk blocks, write the specification the implementer builds to:
 
 - `title` and `change_class` (one of the project's classes).
 - `scope`: the paths the change may touch.

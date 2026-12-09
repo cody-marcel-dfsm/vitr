@@ -95,13 +95,6 @@ A finding is a stable record that persists across rounds of a series.
 
 After two rejected repair rounds, the next round first produces a combined repair plan covering every open finding and how the repairs interact.
 
-Beyond incorrect behavior, security or data exposure, a broken public contract and adopting an option a decision record rejected, two kinds of finding are always `high`:
-
-- **A conflict with a governing design.** A governing design is any corpus document the reviewer is given (an authority, a topic section, or a listed or retrieved document) that fixes requirements or behavior the change touches. A change that conflicts with its substance is rejected even when its wording or vocabulary could be adjusted to read as consistent. The finding cites the document and the section or passage and names the conflict.
-- **A missing or ambiguous requirement.** A requirement the change depends on that the reviewer establishes is missing or ambiguous, in the proposal or in its governing design. The finding names the requirement and the document that should state it. At proposal time it is resolved in a revised proposal or design before a specification is sealed.
-
-The vitr-propose client skill has the author read the governing documents that bear on the change first and cite each one and the passages the change follows.
-
 ## Classifications
 
 Every proposal and review records these classifications, so that deployment workflows can act on them:
