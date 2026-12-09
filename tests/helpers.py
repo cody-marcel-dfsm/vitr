@@ -105,7 +105,7 @@ def proposal_answer(**overrides) -> dict:
               "acceptance": [{"id": "A1", "criterion": "add returns the sum"}],
               "tests": [{"id": "T1", "layer": "unit", "target": "tests/test_app.py", "covers": ["A1"],
                          "purpose": "proves addition"}],
-              "data_types": [], "findings": [], "classifications": CLASSIFICATIONS,
+              "data_types": [], "fields": [], "findings": [], "classifications": CLASSIFICATIONS,
               "references": ["docs/architecture.md"]}
     answer.update(overrides)
     return answer

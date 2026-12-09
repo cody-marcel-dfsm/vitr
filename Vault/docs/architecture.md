@@ -37,13 +37,13 @@ config  corpus   prompt   records   indexes, spec, gitio   support
 
 | Module | Owns |
 |---|---|
-| `config.py` | Reading and checking `vitr.toml`: change classes, code patterns, test layers, budgets, policies, review cohorts, document groups and named indexes. |
+| `config.py` | Reading and checking `vitr.toml`: change classes, code patterns, test layers, budgets, policies, review cohorts, document groups, named indexes and required specification fields. |
 | `corpus.py` | Reading the project's knowledge for each assessment: authorities in full, topic sections, listings of decisions, history and patterns, and retrieval from every configured index. Collecting each index's source documents, including the files its document groups' globs match inside the project, and their `sources_sha256`. Document groups are never read or listed into a prompt. |
 | `indexes.py` | Vitr's private index storage under `.vitr/index/`: the reindex lock, build directories, validated `current.json` records, atomic publication, shared-locked query access and removal of old builds and unconfigured indexes. |
 | `prompt.py` | Building the reviewer prompt: Vitr's reviewer role, the project's reviewer instructions, the step's instructions, then every input as a labelled data item inside a random fence. |
 | `engines/` | Launching one isolated reviewer process and returning its schema-checked answer and model. |
 | `gitio.py` | Reading a commit without touching the working tree: its file tree, blobs, diffs and an exported copy; code path matching and the code digest. |
-| `spec.py` | The seal, the privacy scan and verification of a specification. |
+| `spec.py` | The seal, the privacy scan and verification of a specification, and `field_values`, which maps a propose answer's `fields` to the sealed `fields` object and names each declared field without one value. |
 | `records.py` | The `.vitr/` store: runs, review series, repeats, test results and receipts. |
 | `runners/` | Running one test target and reporting its outcome. |
 | `retrievers/` | The built-in `chroma` vector index: complete builds into the directory Vitr gives it and nearest-first queries. It imports `chromadb` only when a build is made or opened. |
@@ -57,8 +57,9 @@ config  corpus   prompt   records   indexes, spec, gitio   support
 and open the run. The reviewer answers the prompt and the run completes with the answer.
 
 **propose.** Check the policy, resolve `HEAD` as the base, gather the corpus for the proposal,
-build the prompt, and open the run. The reviewer answers the prompt. Number the findings, settling each `design_conflict` and
-`requirement_gap` as high risk. With no open high-risk finding, build the
+build the prompt, and open the run. The reviewer answers the prompt. Add a `requirement_gap` for each declared specification field
+without one value. Number the findings, settling each `design_conflict` and `requirement_gap` as
+high risk. With no open high-risk finding, build the
 specification, seal it, verify it and scan it for private content. A failed check returns
 `INCOMPLETE` with the problems and keeps the unsealed draft in the run directory. A passing
 specification is written to `[project] specs`.

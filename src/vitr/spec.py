@@ -13,7 +13,7 @@ from .config import Config
 KIND = "vitr-spec/1"
 FIELDS = ("kind", "title", "change_class", "base", "scope", "acceptance", "tests", "data_types",
           "findings", "classifications", "references", "verdict", "stamp")
-OPTIONAL = ("replaces",)
+OPTIONAL = ("replaces", "fields")
 RISKS = ("high", "medium", "low")
 
 SECRET_PATTERNS = (
@@ -26,6 +26,30 @@ SECRET_PATTERNS = (
     ("email address", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")),
 )
 VERBATIM_LENGTH = 120
+
+
+def blank(value: Any) -> bool:
+    """A field value is blank when it is not a string, or is empty or only whitespace."""
+    return not isinstance(value, str) or not value.strip()
+
+
+def field_values(entries: list[dict[str, Any]], config: Config) -> tuple[dict[str, str], list[str]]:
+    """Map a propose answer's `fields` entries to the sealed `fields` object.
+
+    Returns the declared values in declaration order, stored exactly as
+    answered, and one problem per declared field that has no entry, a blank
+    value or more than one entry. Entries for undeclared names are ignored.
+    """
+    values, problems = {}, []
+    for name, description in config.required_fields.items():
+        found = [entry.get("value") for entry in entries if entry.get("name") == name]
+        if len(found) == 1 and not blank(found[0]):
+            values[name] = found[0]
+        elif len(found) > 1:
+            problems.append(f"The required specification field {name!r} ({description}) is answered more than once")
+        else:
+            problems.append(f"The required specification field {name!r} ({description}) has no value")
+    return values, problems
 
 
 def seal(spec: dict[str, Any]) -> str:
@@ -140,6 +164,15 @@ def verify(spec: Any, config: Config, check_base: bool = True) -> list[str]:
     findings = spec["findings"] if isinstance(spec["findings"], list) else []
     if any(isinstance(f, dict) and f.get("risk") == "high" and f.get("state") != "resolved" for f in findings):
         problems.append("an approved specification carries an open high-risk finding")
+
+    if "fields" in spec:
+        fields = spec["fields"]
+        if not isinstance(fields, dict):
+            problems.append("fields must be an object")
+        else:
+            empty = [name for name, value in fields.items() if blank(value)]
+            if empty:
+                problems.append(f"fields has blank values: {', '.join(empty)}")
 
     classifications = spec["classifications"]
     if not isinstance(classifications, dict):

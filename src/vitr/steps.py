@@ -187,6 +187,15 @@ def _project_checks(config: Config, step: str, data: dict[str, Any]) -> list[dic
     return found
 
 
+def _field_gaps(problems: list[str]) -> list[dict[str, Any]]:
+    """One `requirement_gap` per declared specification field the answer leaves without one value."""
+    return [{"id": None, "kind": "requirement_gap", "risk": "high", "summary": problem,
+             "reproduction": "The propose answer's `fields` against `[spec.required_fields]` in vitr.toml",
+             "required_behavior": "The proposal states one value for this required specification field",
+             "affected_paths": [], "acceptance_checks": ["`vitr propose` raises no requirement_gap for this field"]}
+            for problem in problems]
+
+
 def _cli_failure(store, step: str, run_id: str, engine: str, error: VitrError) -> dict[str, Any]:
     """Record a command-line reviewer failure on its run.
 
@@ -312,7 +321,8 @@ def assemble_propose(config: Config, proposal: str, revise: Path | None = None,
         prompt.data("project rules", {
             "change_classes": {n: {"tests": c.tests, "layers": list(c.layers)} for n, c in config.change_classes.items()},
             "test_layers": config.layers, "test_runner": config.runner,
-            "protected_effects": list(config.protected_effects), "base": base})
+            "protected_effects": list(config.protected_effects),
+            "required_spec_fields": dict(config.required_fields), "base": base})
         if replaced:
             prompt.data("specification being revised", replaced)
         prompt.data("proposal", proposal)
@@ -355,8 +365,10 @@ def complete_propose(config: Config, run: str, answer: dict[str, Any],
               "gate": gates(policy, "model", answer.get("change_class")), "run": run}
     if answer["status"] == "COMPLETE":
         counter = {"next_finding": 1}
+        values, field_problems = specs.field_values(answer["fields"], config)
         findings = [{**_settled(f), "id": _number(counter), "origin": "initial", "state": "open"}
-                    for f in [*answer["findings"], *_project_checks(config, "propose", answer)]]
+                    for f in [*answer["findings"], *_field_gaps(field_problems),
+                              *_project_checks(config, "propose", answer)]]
         blocked = any(f["risk"] == "high" for f in findings)
         result.update(verdict="REJECTED" if blocked else "APPROVED", findings=findings,
                       references=answer["references"])
@@ -369,6 +381,8 @@ def complete_propose(config: Config, run: str, answer: dict[str, Any],
                         "tests": answer["tests"], "data_types": answer["data_types"], "findings": findings,
                         "classifications": classifications, "references": answer["references"],
                         "verdict": "APPROVED", "stamp": stamp}
+            if config.required_fields:
+                document["fields"] = values
             if inputs["replaced"]:
                 document["replaces"] = inputs["replaced"].get("seal")
             document = specs.sealed(document)

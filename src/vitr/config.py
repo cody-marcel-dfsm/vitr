@@ -21,6 +21,7 @@ INDEX_SOURCES = ("authorities", "decisions", "history", "patterns", "code")
 DOCUMENTS = "documents."  # an index source `documents.<group>` names one `[corpus.documents]` group
 RESERVED_DIRECTORIES = (STATE_DIR, ".git")
 INDEX_LOCATION_KEYS = ("path", "collection")
+FIELD_NAME = re.compile(r"^[a-z][a-z0-9_]*\Z")
 
 
 @dataclass(frozen=True)
@@ -76,6 +77,7 @@ class Config:
     policies: dict[str, Policy] = field(default_factory=dict)
     indexes: dict[str, Index] = field(default_factory=dict)
     documents: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    required_fields: dict[str, str] = field(default_factory=dict)
 
     @property
     def state(self) -> Path:
@@ -222,7 +224,21 @@ def parse(root: Path, data: dict[str, Any]) -> Config:
         policies=policies,
         indexes=indexes,
         documents=documents,
+        required_fields=_required_fields(_table(data, "spec")),
     )
+
+
+def _required_fields(spec: dict[str, Any]) -> dict[str, str]:
+    """`[spec.required_fields]`: the fields every specification must carry, name to description, in order."""
+    table = spec.get("required_fields", {})
+    if not isinstance(table, dict):
+        raise ConfigError("[spec.required_fields] must map field names to descriptions")
+    for name, description in table.items():
+        if not FIELD_NAME.match(name):
+            raise ConfigError(f"[spec.required_fields] {name!r} must match ^[a-z][a-z0-9_]*$")
+        if not isinstance(description, str) or not description.strip():
+            raise ConfigError(f"[spec.required_fields] {name} must have a description")
+    return dict(table)
 
 
 def _documents(corpus: dict[str, Any]) -> dict[str, tuple[str, ...]]:

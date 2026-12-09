@@ -88,7 +88,7 @@ A finding is a stable record that persists across rounds of a series.
 | Field | Content |
 |---|---|
 | `id` | Stable identifier, for example `F001`. |
-| `kind` | `design_conflict` (conflicts with a governing design passage, which it identifies by document and section), `requirement_gap` (a requirement the change depends on is missing or ambiguous) or `defect` (every other finding). A `design_conflict` or `requirement_gap` is always `high`. Findings recorded without a kind keep their stored risk. |
+| `kind` | `design_conflict` (conflicts with a governing design passage, which it identifies by document and section), `requirement_gap` (a requirement the change depends on is missing or ambiguous) or `defect` (every other finding). A `design_conflict` or `requirement_gap` is always `high`. Vitr itself raises a `requirement_gap` for each required specification field the propose answer leaves without one value. Findings recorded without a kind keep their stored risk. |
 | `risk` | `high`, `medium` or `low`. Only `high` blocks. |
 | `origin` | `initial`, `repair` (introduced by a repair) or `missed` (found in previously covered, unchanged material). |
 | `state` | `open` or `resolved`, with the evidence that resolved it. |
@@ -132,6 +132,7 @@ Every proposal and review records these classifications, so that deployment work
 - The seal is `sha256("vitr-spec/1\0" + canonical JSON of every other field)`. It detects accidental edits. Authenticity comes from Git history.
 - A specification never contains secrets, personal data or verbatim private corpus text. Vitr scans for these before sealing.
 - A change in direction produces a new specification through `vitr propose --revise`, which records the seal of the specification it replaces in `replaces`.
+- A project that declares `[spec.required_fields]` gets an optional `fields` object in every specification: each declared name, in declaration order, mapped to its value exactly as the reviewer answered it. Exactly one answer entry with a value that is not blank (empty or only whitespace) supplies a field; no entry, a blank value or more than one entry is a `requirement_gap`, and entries for undeclared names are ignored. Without declarations a specification has no `fields`. Verification checks that `fields`, when present, maps names to values that are not blank, and never reads the current declarations, so a specification stays valid when they change. `fields` is a compatible addition within `vitr-spec/1`.
 - Specifications are written to the `[project] specs` directory (default `specs/`) unless `--out` names a path.
 
 ## The range check
@@ -376,6 +377,16 @@ gate = ["deterministic", "model"]
 allow = ["deterministic"]
 gate = ["deterministic"]
 ```
+
+`[spec.required_fields]` is optional. It maps each field every specification must carry to a description of what it holds, for example:
+
+```toml
+[spec.required_fields]
+first_release = "Who receives the change first."
+acceptance_environment = "Where and how the acceptance criteria are tested."
+```
+
+A field name matches `^[a-z][a-z0-9_]*$` and its description is not blank. The propose step gives the declarations to the reviewer in the project rules as `required_spec_fields`, and the reviewer answers each one in `fields`.
 
 `[tests] python` is optional. It names the interpreter the `pytest` runner starts, for a project whose tests need their own installed packages. A value containing a path separator is a path resolved against the project root; any other value is a command name. Without it the runner uses the interpreter Vitr runs in. When the named interpreter cannot be started, `vitr test` returns `ERROR`; Vitr never runs the tests with another interpreter.
 

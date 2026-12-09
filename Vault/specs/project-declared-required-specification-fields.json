@@ -1,0 +1,252 @@
+{
+  "acceptance": [
+    {
+      "criterion": "config.parse reads an optional [spec.required_fields] table into Config.required_fields, a dict of name to description in declaration order, empty when the table is absent. A key that does not match ^[a-z][a-z0-9_]*$, or a value that is not a string or is empty or only whitespace, raises ConfigError.",
+      "id": "A1"
+    },
+    {
+      "criterion": "The assembled propose prompt's project rules data item carries required_spec_fields with every declared name and description (empty when none are declared), and the propose step text tells the reviewer to answer one fields entry per declared field from the proposal or its governing design, whether or not other findings block, and an empty list when none are declared.",
+      "id": "A2"
+    },
+    {
+      "criterion": "The propose answer schema requires fields, an array of objects with exactly the string properties name and value. A propose answer without fields, or with a malformed entry, is an invalid answer: completion raises and the run stays open.",
+      "id": "A3"
+    },
+    {
+      "criterion": "With declarations and a COMPLETE answer that has exactly one non-blank entry per declared field and no high-risk finding, propose is APPROVED and writes a sealed specification whose fields object maps each declared name, in declaration order, to the value exactly as answered; that specification passes verify.",
+      "id": "A4"
+    },
+    {
+      "criterion": "With declarations, a COMPLETE answer in which a declared field has no entry, an empty or whitespace-only value, or more than one entry is REJECTED with exactly one requirement_gap finding at high risk per such field, added after the reviewer's own findings. Each such finding has every finding property, names the field and its description in summary, and says in required_behavior that the proposal must state the value. No specification is written and no INCOMPLETE path is used for these fields.",
+      "id": "A5"
+    },
+    {
+      "criterion": "Answer entries whose name is not declared are ignored: they raise no finding and do not appear in the sealed fields object.",
+      "id": "A6"
+    },
+    {
+      "criterion": "Without declarations a sealed specification has no fields key, so its content and seal are as before this change. Verification does not read the current declarations: a specification sealed without fields still verifies after a field is declared, and one sealed with fields still verifies after the declarations change or are removed.",
+      "id": "A7"
+    },
+    {
+      "criterion": "spec.verify accepts fields as an optional key and reports a problem when fields is present but is not an object, or holds a value that is not a string or is empty or only whitespace. verify and field_values share one definition of a blank value in spec.py.",
+      "id": "A8"
+    },
+    {
+      "criterion": "The installed vitr-propose skill tells the author to state, in the proposal, a value for each required specification field the project's vitr.toml declares, in generic wording that names no project.",
+      "id": "A9"
+    }
+  ],
+  "base": "b0521469bd73fb373b6cc6b56c90a3e21096627e",
+  "change_class": "feature",
+  "classifications": {
+    "api_version": "none",
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract"
+    ]
+  },
+  "data_types": [
+    "vitr.config.Config.required_fields",
+    "vitr-spec/1 optional fields object",
+    "propose answer schema: fields",
+    "propose prompt project rules: required_spec_fields",
+    "vitr.spec.field_values"
+  ],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "The assembled propose prompt's fields instruction says to answer the declared fields whether or not other findings block (criterion A2)."
+      ],
+      "affected_paths": [
+        "src/vitr/reviewer/propose.md"
+      ],
+      "id": "F001",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "Read src/vitr/reviewer/propose.md: the specification bullets sit under the sentence that applies only when nothing high-risk blocks. The proposal's Text section adds a `fields` bullet without saying where. With a declared field, answer COMPLETE with one high finding and an empty `fields` list for a proposal that states the value: completion adds a gap finding for the field.",
+      "required_behavior": "The `fields` instruction in src/vitr/reviewer/propose.md applies to every complete answer, blocked or not: the reviewer answers each declared field the proposal or its governing design states.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "A proposal the reviewer rejects for another reason can also receive false missing-field findings. The current propose step text asks for the specification content only when nothing high-risk blocks, so a reviewer who rejects may leave `fields` empty, and Vitr then raises a `requirement_gap` for every declared field even when the proposal states each value."
+    },
+    {
+      "acceptance_checks": [
+        "The full pytest suite passes with the new required property."
+      ],
+      "affected_paths": [
+        "tests/helpers.py",
+        "tests/test_core.py",
+        "tests/test_agent_engine.py",
+        "tests/test_finding_kinds.py"
+      ],
+      "id": "F002",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "tests/helpers.py `proposal_answer` builds a propose answer with no `fields`; tests in tests/test_core.py, tests/test_agent_engine.py and tests/test_finding_kinds.py complete propose runs with it. The proposal's Tests section names only tests/test_required_fields.py.",
+      "required_behavior": "The shared propose answer helper, and any test that builds a propose answer by hand, carries `fields` (an empty list when nothing is declared), and the whole suite passes.",
+      "risk": "low",
+      "state": "open",
+      "summary": "The proposal makes `fields` a required property of the propose answer but does not list the existing test fixtures that build propose answers. Without `fields` those answers become invalid and the existing suite fails."
+    },
+    {
+      "acceptance_checks": [
+        "The rejected propose result's gap finding has all finding properties and names the field (criterion A5)."
+      ],
+      "affected_paths": [
+        "src/vitr/steps.py",
+        "Vault/docs/design/review-process.md"
+      ],
+      "id": "F003",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "Compare the proposal's Contract (one `requirement_gap`, `high`, per problem) with the Findings table in Vault/docs/design/review-process.md, which lists the properties every finding carries, and with `_project_checks` in src/vitr/steps.py, which fills them all.",
+      "required_behavior": "Each Vitr-raised finding carries every finding property: summary names the field and its description, required_behavior says the proposal must state the value, and the remaining properties are filled in generic wording, as project-check findings are.",
+      "risk": "low",
+      "state": "open",
+      "summary": "The proposal does not state the content of the finding Vitr raises beyond its kind, risk and that the problem names the field and its description. A finding also needs reproduction, required_behavior, affected_paths and acceptance_checks."
+    },
+    {
+      "acceptance_checks": [
+        "The proposal's Governing design list names both passages."
+      ],
+      "affected_paths": [
+        "Vault/proposals/0011-required-spec-fields.md"
+      ],
+      "id": "F004",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "Read the proposal's Governing design list and compare with its Contract (schema change) and Text (propose.md and SKILL.md changes). Neither Vault/docs/design/review-process.md Client skills nor Vault/docs/decisions/0007-calling-agent-is-the-engine.md is cited. The substance does not conflict with either.",
+      "required_behavior": "The proposal cites the Client skills section and decision 0007 alongside the passages it already lists.",
+      "risk": "low",
+      "state": "open",
+      "summary": "The governing-design list omits two passages the change touches: the design's Client skills section, which owns the reviewer step text, the response schemas and the vitr-propose skill the proposal edits, and decision 0007, under which a completing answer is validated against the step schema before processing, which is what makes an answer without `fields` invalid."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0004-clean-open-source-design.md",
+    "Vault/docs/decisions/0007-calling-agent-is-the-engine.md",
+    "Vault/proposals/0010-design-conflicts-and-requirement-gaps.md",
+    "Vault/proposals/0012-scope-and-generic-vocabulary.md"
+  ],
+  "scope": [
+    "src/vitr/config.py",
+    "src/vitr/spec.py",
+    "src/vitr/steps.py",
+    "src/vitr/schemas/propose.json",
+    "src/vitr/reviewer/propose.md",
+    "src/vitr/skills/vitr-propose/SKILL.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/architecture.md",
+    "tests/test_required_fields.py",
+    "tests/helpers.py",
+    "tests/test_agent_engine.py",
+    "tests/test_finding_kinds.py",
+    "tests/test_core.py"
+  ],
+  "seal": "42ce92dc97fd126028a2ef73747fc3851d80a3ca99e9bdad10173e73aa976595",
+  "stamp": {
+    "engine": "claude",
+    "model": "claude-fable-5-2",
+    "time": "2026-12-09T22:54:22Z",
+    "vitr": "0.1.0.dev0"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "The table parses to an ordered name-to-description dict and is empty by default.",
+      "target": "tests/test_required_fields.py::test_required_fields_table_parses_in_declaration_order"
+    },
+    {
+      "covers": [
+        "A1"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "An invalid key, a non-string value and a blank description each raise ConfigError.",
+      "target": "tests/test_required_fields.py::test_invalid_name_or_blank_description_is_a_config_error"
+    },
+    {
+      "covers": [
+        "A2"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "The project rules item carries the declarations and the step text carries the fields instruction.",
+      "target": "tests/test_required_fields.py::test_propose_prompt_carries_the_declared_fields"
+    },
+    {
+      "covers": [
+        "A3"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "An answer missing fields or with a malformed entry fails schema validation and leaves the run open.",
+      "target": "tests/test_required_fields.py::test_answer_without_fields_is_invalid"
+    },
+    {
+      "covers": [
+        "A4"
+      ],
+      "id": "T5",
+      "layer": "unit",
+      "purpose": "A complete answer seals a specification whose fields hold every declared value unchanged, and it verifies.",
+      "target": "tests/test_required_fields.py::test_complete_answer_seals_declared_values_as_answered"
+    },
+    {
+      "covers": [
+        "A5"
+      ],
+      "id": "T6",
+      "layer": "unit",
+      "purpose": "A missing, whitespace-only or duplicated declared field rejects with one high requirement_gap naming it and writes no specification.",
+      "target": "tests/test_required_fields.py::test_missing_blank_or_duplicated_field_rejects_with_a_requirement_gap"
+    },
+    {
+      "covers": [
+        "A6"
+      ],
+      "id": "T7",
+      "layer": "unit",
+      "purpose": "Entries for undeclared names cause no finding and are not sealed.",
+      "target": "tests/test_required_fields.py::test_undeclared_entries_are_ignored"
+    },
+    {
+      "covers": [
+        "A7"
+      ],
+      "id": "T8",
+      "layer": "unit",
+      "purpose": "Without declarations no fields key is sealed, and verification is independent of later declaration changes in both directions.",
+      "target": "tests/test_required_fields.py::test_no_declarations_seals_no_fields_and_earlier_specifications_still_verify"
+    },
+    {
+      "covers": [
+        "A8"
+      ],
+      "id": "T9",
+      "layer": "unit",
+      "purpose": "verify reports a non-object fields, a non-string value and a blank value.",
+      "target": "tests/test_required_fields.py::test_malformed_or_blank_fields_fails_verify"
+    },
+    {
+      "covers": [
+        "A9"
+      ],
+      "id": "T10",
+      "layer": "unit",
+      "purpose": "The installed vitr-propose skill tells the author to state each declared field.",
+      "target": "tests/test_required_fields.py::test_installed_propose_skill_names_the_declared_fields"
+    }
+  ],
+  "title": "Project-declared required specification fields",
+  "verdict": "APPROVED"
+}

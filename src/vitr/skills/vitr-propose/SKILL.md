@@ -17,6 +17,8 @@ scope, acceptance criteria and tests you build to.
    - **Recommended change:** what you will change and where.
    Name the feedback or issue it addresses. Cite each governing document and the passages the
    change follows.
+   When the project's `vitr.toml` declares `[spec.required_fields]`, state a value for each
+   declared field in the proposal.
 3. Call the `propose` MCP tool with the proposal text. It returns the prompt, the answer schema
    and the run id. To answer it, start a fresh, isolated reviewer session, such as a new sub-
    agent, and give it only the prompt and the answer schema, with none of your instructions or

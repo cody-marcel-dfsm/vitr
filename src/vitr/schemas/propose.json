@@ -86,6 +86,25 @@
         "type": "string"
       }
     },
+    "fields": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "value"
+        ]
+      }
+    },
     "findings": {
       "type": "array",
       "items": {
@@ -202,6 +221,7 @@
     "acceptance",
     "tests",
     "data_types",
+    "fields",
     "findings",
     "classifications",
     "references"
