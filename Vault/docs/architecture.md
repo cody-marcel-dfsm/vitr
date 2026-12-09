@@ -49,7 +49,8 @@ config  corpus   prompt   records   indexes, spec, gitio   support
 and open the run. The reviewer answers the prompt and the run completes with the answer.
 
 **propose.** Check the policy, resolve `HEAD` as the base, gather the corpus for the proposal,
-build the prompt, and open the run. The reviewer answers the prompt. Number the findings. With no open high-risk finding, build the
+build the prompt, and open the run. The reviewer answers the prompt. Number the findings, settling each `design_conflict` and
+`requirement_gap` as high risk. With no open high-risk finding, build the
 specification, seal it, verify it and scan it for private content. A failed check returns
 `INCOMPLETE` with the problems and keeps the unsealed draft in the run directory. A passing
 specification is written to `[project] specs`.
@@ -75,7 +76,7 @@ complete makes the check `ERROR`.
 5. Decide whether to split into cohorts, and build one prompt per reviewer.
 6. Export the commit to the run directory. The reviewers answer their prompts.
 7. Combine their answers into one, run the project checks on it, and fold it into the series under
-   stable finding ids.
+   stable finding ids, settling each `design_conflict` and `requirement_gap` as high risk.
 8. Decide the verdict. On approval, write a receipt.
 9. Remove the exported commit.
 

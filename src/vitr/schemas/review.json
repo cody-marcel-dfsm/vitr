@@ -27,6 +27,14 @@
               "null"
             ]
           },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "design_conflict",
+              "requirement_gap",
+              "defect"
+            ]
+          },
           "risk": {
             "type": "string",
             "enum": [
@@ -59,6 +67,7 @@
         },
         "required": [
           "id",
+          "kind",
           "risk",
           "summary",
           "reproduction",

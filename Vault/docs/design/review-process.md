@@ -88,6 +88,7 @@ A finding is a stable record that persists across rounds of a series.
 | Field | Content |
 |---|---|
 | `id` | Stable identifier, for example `F001`. |
+| `kind` | `design_conflict` (conflicts with a governing design passage, which it identifies by document and section), `requirement_gap` (a requirement the change depends on is missing or ambiguous) or `defect` (every other finding). A `design_conflict` or `requirement_gap` is always `high`. Findings recorded without a kind keep their stored risk. |
 | `risk` | `high`, `medium` or `low`. Only `high` blocks. |
 | `origin` | `initial`, `repair` (introduced by a repair) or `missed` (found in previously covered, unchanged material). |
 | `state` | `open` or `resolved`, with the evidence that resolved it. |

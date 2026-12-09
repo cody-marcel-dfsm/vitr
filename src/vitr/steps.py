@@ -166,11 +166,22 @@ def _run_engine(config: Config, step: str, engine: str, prompt: str, run_dir: Pa
     return answer.answer, answer.model
 
 
+# A finding of one of these kinds is high risk by definition, whatever risk the reviewer gave it.
+HIGH_KINDS = ("design_conflict", "requirement_gap")
+
+
+def _settled(finding: dict[str, Any]) -> dict[str, Any]:
+    """The finding as stored: a `design_conflict` or `requirement_gap` is always `high`."""
+    if finding.get("kind") in HIGH_KINDS:
+        return {**finding, "risk": "high"}
+    return finding
+
+
 def _project_checks(config: Config, step: str, data: dict[str, Any]) -> list[dict[str, Any]]:
     found = []
     for check in extensions.checks():
         for problem in check(config, step, data) or []:
-            found.append({"id": None, "risk": "high", "summary": str(problem), "reproduction": "Project check",
+            found.append({"id": None, "kind": "defect", "risk": "high", "summary": str(problem), "reproduction": "Project check",
                           "required_behavior": "The project check passes", "affected_paths": [],
                           "acceptance_checks": [f"`vitr {step}` reports no project-check finding"]})
     return found
@@ -344,7 +355,7 @@ def complete_propose(config: Config, run: str, answer: dict[str, Any],
               "gate": gates(policy, "model", answer.get("change_class")), "run": run}
     if answer["status"] == "COMPLETE":
         counter = {"next_finding": 1}
-        findings = [{**f, "id": _number(counter), "origin": "initial", "state": "open"}
+        findings = [{**_settled(f), "id": _number(counter), "origin": "initial", "state": "open"}
                     for f in [*answer["findings"], *_project_checks(config, "propose", answer)]]
         blocked = any(f["risk"] == "high" for f in findings)
         result.update(verdict="REJECTED" if blocked else "APPROVED", findings=findings,
@@ -555,7 +566,7 @@ def combine(answers: list[dict[str, Any]]) -> dict[str, Any]:
 def _merge(config: Config, series: dict[str, Any], answer: dict[str, Any], changed: list[str],
            first_round: bool, run_id: str) -> None:
     """Fold the combined answer into the series' findings under stable ids."""
-    reported = [*answer["findings"], *_project_checks(config, "review", answer)]
+    reported = [_settled(f) for f in [*answer["findings"], *_project_checks(config, "review", answer)]]
     reopened = {f.get("id") for f in reported
                 if f.get("id") in series["findings"] and series["findings"][f["id"]]["state"] == "open"}
     for item in answer["resolved"]:

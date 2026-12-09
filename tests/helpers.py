@@ -111,8 +111,8 @@ def proposal_answer(**overrides) -> dict:
     return answer
 
 
-def finding(risk="high", paths=("src/app.py",), id=None) -> dict:
-    return {"id": id, "risk": risk, "summary": f"{risk} problem", "reproduction": "run it",
+def finding(risk="high", paths=("src/app.py",), id=None, kind="defect") -> dict:
+    return {"id": id, "kind": kind, "risk": risk, "summary": f"{risk} problem", "reproduction": "run it",
             "required_behavior": "works", "affected_paths": list(paths), "acceptance_checks": ["test passes"]}
 
 

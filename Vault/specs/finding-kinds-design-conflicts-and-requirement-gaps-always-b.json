@@ -1,0 +1,318 @@
+{
+  "acceptance": [
+    {
+      "criterion": "Every finding item in the propose and review answer schemas requires a string `kind` that is one of `design_conflict`, `requirement_gap` or `defect`. A propose or review answer with a finding that lacks `kind` or carries any other value is an invalid answer: completion fails, the run stays open for a corrected answer, and no specification, series round or receipt is written.",
+      "id": "A1"
+    },
+    {
+      "criterion": "Completing a propose whose answer has a `design_conflict` or `requirement_gap` finding rated `medium` or `low` returns COMPLETE and REJECTED, lists that finding with its `kind` and with `risk` `high`, and writes no specification.",
+      "id": "A2"
+    },
+    {
+      "criterion": "Completing a propose whose only finding is a `defect` rated `medium` or `low` returns APPROVED; the sealed specification's finding carries `kind` `defect` and the reviewer's risk, and the specification verifies.",
+      "id": "A3"
+    },
+    {
+      "criterion": "Completing a review whose answer has a `design_conflict` or `requirement_gap` finding rated `medium` or `low` stores it in the review series with its `kind` and `risk` `high`, returns REJECTED and writes no receipt. The same holds when the finding is re-reported under the id of an open finding. When a later round resolves it and no other high finding is open, the review returns APPROVED and writes a receipt.",
+      "id": "A4"
+    },
+    {
+      "criterion": "A finding produced by a project check carries `kind` `defect` and keeps `risk` `high`, in both the propose result and the review series.",
+      "id": "A5"
+    },
+    {
+      "criterion": "Findings recorded without `kind` keep their stored risk: a sealed specification whose findings have no `kind` still verifies, and a review series holding an open finding without `kind` blocks only when that finding's stored risk is `high`.",
+      "id": "A6"
+    },
+    {
+      "criterion": "The assembled propose prompt tells the reviewer: what a governing design is, in terms of the corpus documents that define the behavior the change touches; to confirm the proposal is written from that design and cites it; to report a conflict with a governing passage as a `design_conflict` that identifies the passage by document and section; that a proposal which explicitly amends a passage and includes that document in the change does not conflict with that passage; to report a requirement the specification depends on that the proposal and its governing design leave missing or ambiguous as a `requirement_gap` naming the requirement and the document that should state it; that every other finding is a `defect`; and that `design_conflict` and `requirement_gap` findings are always high risk.",
+      "id": "A7"
+    },
+    {
+      "criterion": "The assembled review prompt tells the reviewer to report a conflict between the candidate and a governing design passage as a `design_conflict` identifying the passage by document and section, that every other finding is a `defect`, and that `design_conflict` and `requirement_gap` findings are always high risk.",
+      "id": "A8"
+    },
+    {
+      "criterion": "The installed vitr-propose skill's first step has the author find and read the governing design for the change, write the proposal from it, and cite each governing document and the passages the proposal follows, before the step that writes the proposal file.",
+      "id": "A9"
+    },
+    {
+      "criterion": "The command line and the MCP tools give the same outcome for the same answers: completing a propose or a review over MCP with a `medium` `design_conflict` finding returns the same verdict and the same stored `kind` and `risk` as the command-line step.",
+      "id": "A10"
+    }
+  ],
+  "base": "865683ce2d69c0b3c43b4419ea293790324d38be",
+  "change_class": "feature",
+  "classifications": {
+    "api_version": "none",
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract"
+    ]
+  },
+  "data_types": [
+    "finding.kind (design_conflict | requirement_gap | defect) in the propose and review answer schemas",
+    "finding record in propose results, vitr-spec/1 `findings` and the review series: optional `kind`"
+  ],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "The assembled propose prompt carries the amendment rule (A7, T7)."
+      ],
+      "affected_paths": [
+        "src/vitr/reviewer/propose.md",
+        "Vault/docs/design/review-process.md"
+      ],
+      "id": "F001",
+      "origin": "initial",
+      "reproduction": "Read the proposal's Text section for `reviewer/propose.md`: a conflict with a governing passage is a `design_conflict`, with no exception. Compare with the constitution's governance of changes, where design changes arrive as proposals, and with decision 0007, which redefined a stated rule through an accepted change.",
+      "required_behavior": "The propose step text states that a proposal which explicitly amends a governing passage, and includes that document in the change, is assessed on its merits and is not a `design_conflict` with the passage it amends. A conflict the proposal does not acknowledge and amend stays a `design_conflict`.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "The proposal makes every conflict with a governing design passage a blocking finding but does not say how a proposal that deliberately changes that passage is treated. Read literally, a proposal that amends the design and carries the document edit would be a `design_conflict`, forced to high with no reviewer discretion, so the design could never change through `propose`."
+    },
+    {
+      "acceptance_checks": [
+        "The assembled propose prompt defines the term in corpus terms (A7, T7).",
+        "The design's Findings section carries the same definition."
+      ],
+      "affected_paths": [
+        "src/vitr/reviewer/propose.md",
+        "src/vitr/reviewer/review.md",
+        "src/vitr/skills/vitr-propose/SKILL.md",
+        "Vault/docs/design/review-process.md"
+      ],
+      "id": "F002",
+      "origin": "initial",
+      "reproduction": "Search the design's Corpus section and `reviewer/role.md` for the term: it does not appear. The proposal's Text section uses it for the skill and both step texts without defining it.",
+      "required_behavior": "The step texts, the skill and the design's Findings section define the governing design generically as the corpus documents that define the behavior the change touches (authorities, decision records and the topic sections that join the assessment), naming no project or domain.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "\"Governing design\" is used throughout the proposal but is not a term the corpus defines. Vitr's corpus kinds are authorities, decisions, topic sections, history, patterns and retrieved items; without a definition in those terms the reviewer and the proposal author can pick different documents, and a blocking kind would rest on an undefined notion."
+    },
+    {
+      "acceptance_checks": [
+        "Both assembled prompts state that the two kinds are always high risk (A7, A8; T7, T8).",
+        "The design's Findings table defines `kind` and its effect on `risk`."
+      ],
+      "affected_paths": [
+        "src/vitr/reviewer/role.md",
+        "src/vitr/reviewer/propose.md",
+        "src/vitr/reviewer/review.md",
+        "Vault/docs/design/review-process.md"
+      ],
+      "id": "F003",
+      "origin": "initial",
+      "reproduction": "Read `src/vitr/reviewer/role.md`, the risk bullet, and the proposal's list of changed texts: `role.md` is not among them, and the step texts as proposed do not say the two kinds are always high.",
+      "required_behavior": "The reviewer is told, in the role or step text, that `design_conflict` and `requirement_gap` findings are always high risk and are to be rated so; the design's Findings table states that these kinds are high risk and that Vitr records them as high. Blocking remains a function of high risk only.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "The reviewer role text still tells the reviewer that medium and low never block, and the design's `risk` row says only high blocks, while the change makes a finding the reviewer rated medium or low block when its kind is `design_conflict` or `requirement_gap`. Unless the texts state that these kinds are high risk by definition, the reviewer's instructions and the stored result disagree and constitution rule 6 holds only through a silent rewrite."
+    },
+    {
+      "acceptance_checks": [
+        "The prompt instructions ask for document and section, not a quotation (A7, A8; T7, T8)."
+      ],
+      "affected_paths": [
+        "src/vitr/reviewer/propose.md",
+        "src/vitr/reviewer/review.md"
+      ],
+      "id": "F004",
+      "origin": "initial",
+      "reproduction": "Read the proposal's Text bullets for `propose.md` and `review.md` (cite the passage) next to the last bullet of `reviewer/role.md` and constitution rule 9.",
+      "required_behavior": "The step texts ask for the passage to be identified by document path and section heading, with the conflict described in the reviewer's own words, not quoted.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "The proposal has a `design_conflict` cite the governing passage in `reproduction`. If the citation is a quotation, the reviewer copies corpus text into its answer, which the reviewer role forbids and constitution rule 9 keeps out of specifications; over time the same wording would also apply to findings that persist in records."
+    },
+    {
+      "acceptance_checks": [
+        "A re-reported low `design_conflict` under an open id is stored high and rejects (A4, T4)."
+      ],
+      "affected_paths": [
+        "src/vitr/steps.py"
+      ],
+      "id": "F005",
+      "origin": "initial",
+      "reproduction": "In `src/vitr/steps.py`, `_merge` updates an open finding in place from the re-reported item before the branch that creates new findings.",
+      "required_behavior": "The kind rule is applied once to every reported finding, new or re-reported, and to project-check findings, before the verdict is decided, in both steps.",
+      "risk": "low",
+      "state": "open",
+      "summary": "The proposal settles kinds as high for newly reported findings but does not mention the path where a review re-reports an open finding under its existing id; that path overwrites the stored fields with the reviewer's, so a re-reported `design_conflict` rated low would be stored low and stop blocking unless the same rule is applied there."
+    },
+    {
+      "acceptance_checks": [
+        "The architecture step flows name the settling and link to the design rather than restating the contract."
+      ],
+      "affected_paths": [
+        "Vault/docs/architecture.md"
+      ],
+      "id": "F006",
+      "origin": "initial",
+      "reproduction": "Read the propose flow and review step 7 in `Vault/docs/architecture.md` against the proposal's Text section.",
+      "required_behavior": "The architecture's propose and review flows mention that `steps.py` records each finding's kind and records `design_conflict` and `requirement_gap` findings as high before the verdict, linking to the design's Findings section for the definition.",
+      "risk": "low",
+      "state": "open",
+      "summary": "The architecture's propose and review flows describe numbering findings and deciding the verdict but would not mention the new settling of kinds, and the proposal does not list the architecture among its text changes."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0004-clean-open-source-design.md",
+    "Vault/docs/decisions/0005-client-skills-packaging.md",
+    "Vault/docs/decisions/0007-calling-agent-is-the-engine.md",
+    "Vault/docs/vitr-reviewer.md"
+  ],
+  "scope": [
+    "src/vitr/schemas/propose.json",
+    "src/vitr/schemas/review.json",
+    "src/vitr/steps.py",
+    "src/vitr/reviewer/propose.md",
+    "src/vitr/reviewer/review.md",
+    "src/vitr/reviewer/role.md",
+    "src/vitr/skills/vitr-propose/SKILL.md",
+    "tests/test_finding_kinds.py",
+    "tests/helpers.py",
+    "tests/test_core.py",
+    "tests/test_cohorts.py",
+    "tests/test_agent_engine.py",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/architecture.md",
+    "Vault/proposals/0010-design-conflicts-and-requirement-gaps.md",
+    "Vault/specs/"
+  ],
+  "seal": "d29983de74c94da9fe01087673e712118ca69d6b1b011143c00a7372a36c319c",
+  "stamp": {
+    "engine": "claude",
+    "model": "claude-fable-5-2",
+    "time": "2026-12-09T22:45:24Z",
+    "vitr": "0.1.0.dev0"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Propose and review answers whose finding lacks `kind` or has an unknown one fail completion as invalid answers, leave the run open and write nothing.",
+      "target": "tests/test_finding_kinds.py::test_answer_without_kind_or_with_unknown_kind_is_invalid"
+    },
+    {
+      "covers": [
+        "A2"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "A medium or low `design_conflict` or `requirement_gap` rejects the proposal, is recorded as high with its kind, and no specification is written.",
+      "target": "tests/test_finding_kinds.py::test_propose_design_conflict_or_requirement_gap_blocks_at_any_risk"
+    },
+    {
+      "covers": [
+        "A3"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "A medium `defect` still approves and the sealed, verifying specification carries the finding's kind and original risk.",
+      "target": "tests/test_finding_kinds.py::test_propose_medium_defect_approves_and_seals_kind"
+    },
+    {
+      "covers": [
+        "A4"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "A low `design_conflict` in a review is stored high, rejects and writes no receipt, including when re-reported under an open id; a later round that resolves it approves with a receipt.",
+      "target": "tests/test_finding_kinds.py::test_review_design_conflict_blocks_until_resolved"
+    },
+    {
+      "covers": [
+        "A5"
+      ],
+      "id": "T5",
+      "layer": "unit",
+      "purpose": "A registered project check's problem appears as a high `defect` in the propose result and in the review series.",
+      "target": "tests/test_finding_kinds.py::test_project_check_findings_are_high_defects"
+    },
+    {
+      "covers": [
+        "A6"
+      ],
+      "id": "T6",
+      "layer": "unit",
+      "purpose": "A specification and a series whose findings have no `kind` verify and decide by stored risk alone.",
+      "target": "tests/test_finding_kinds.py::test_findings_without_kind_keep_their_stored_risk"
+    },
+    {
+      "covers": [
+        "A7"
+      ],
+      "id": "T7",
+      "layer": "unit",
+      "purpose": "The assembled propose prompt contains the governing-design, amendment, `design_conflict`, `requirement_gap`, `defect` and always-high instructions.",
+      "target": "tests/test_finding_kinds.py::test_propose_prompt_carries_governing_design_instructions"
+    },
+    {
+      "covers": [
+        "A8"
+      ],
+      "id": "T8",
+      "layer": "unit",
+      "purpose": "The assembled review prompt contains the `design_conflict`, `defect` and always-high instructions.",
+      "target": "tests/test_finding_kinds.py::test_review_prompt_carries_design_conflict_instruction"
+    },
+    {
+      "covers": [
+        "A9"
+      ],
+      "id": "T9",
+      "layer": "unit",
+      "purpose": "After `skills.install`, the vitr-propose skill's first numbered step is reading the governing design and citing it, ahead of writing the proposal.",
+      "target": "tests/test_finding_kinds.py::test_installed_propose_skill_starts_from_the_governing_design"
+    },
+    {
+      "covers": [
+        "A10"
+      ],
+      "id": "T10",
+      "layer": "unit",
+      "purpose": "The two-phase MCP propose and review tools and the command-line steps return the same verdict, kind and risk for a medium `design_conflict`.",
+      "target": "tests/test_finding_kinds.py::test_mcp_and_command_line_settle_kinds_identically"
+    },
+    {
+      "covers": [
+        "A3",
+        "A4",
+        "A6"
+      ],
+      "id": "T11",
+      "layer": "unit",
+      "purpose": "The existing propose, review, skills and MCP tests pass with helpers that supply `kind`.",
+      "target": "tests/test_core.py"
+    },
+    {
+      "covers": [
+        "A4"
+      ],
+      "id": "T12",
+      "layer": "unit",
+      "purpose": "Cohort combination, re-reported findings and series merging still pass with findings that carry `kind`.",
+      "target": "tests/test_cohorts.py"
+    },
+    {
+      "covers": [
+        "A1",
+        "A10"
+      ],
+      "id": "T13",
+      "layer": "unit",
+      "purpose": "The existing answer-validation and two-phase MCP tests pass with the changed schemas.",
+      "target": "tests/test_agent_engine.py"
+    }
+  ],
+  "title": "Finding kinds: design conflicts and requirement gaps always block",
+  "verdict": "APPROVED"
+}
