@@ -171,19 +171,6 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "api_version": {
-          "type": "string",
-          "enum": [
-            "none",
-            "change"
-          ]
-        },
-        "api_version_request": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "protected_effects": {
           "type": "array",
           "items": {
@@ -199,8 +186,6 @@
         }
       },
       "required": [
-        "api_version",
-        "api_version_request",
         "protected_effects",
         "authentication"
       ]

@@ -100,9 +100,10 @@ After two rejected repair rounds, the next round first produces a combined repai
 
 Every proposal and review records these classifications, so that deployment workflows can act on them:
 
-- **Public API version:** `none` or `change`. A `change` names the request that asked for it.
 - **Protected effects:** the change's effects from the project's protected-effect list, for example a public contract, a stored data format or reviewer isolation. Projects define their own list.
 - **Authentication impact:** `none` or `authentication`.
+
+Verification neither requires nor rejects the retired `api_version` and `api_version_request` keys, so specifications sealed before their retirement keep verifying.
 
 ## The sealed specification
 
@@ -119,7 +120,7 @@ Every proposal and review records these classifications, so that deployment work
   "tests": [{"id": "T1", "layer": "unit", "target": "<runner-specific test id>", "covers": ["A1"], "purpose": "What it proves"}],
   "data_types": ["<type identifiers the change introduces or changes>"],
   "findings": [],
-  "classifications": {"api_version": "none", "protected_effects": [], "authentication": "none"},
+  "classifications": {"protected_effects": [], "authentication": "none"},
   "references": ["corpus documents the decision relied on"],
   "verdict": "APPROVED",
   "stamp": {"vitr": "<version>", "engine": "claude", "model": "<model id>", "time": "<UTC>"},

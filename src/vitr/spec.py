@@ -178,8 +178,6 @@ def verify(spec: Any, config: Config, check_base: bool = True) -> list[str]:
     if not isinstance(classifications, dict):
         problems.append("classifications must be an object")
     else:
-        if classifications.get("api_version") not in ("none", "change"):
-            problems.append("classifications.api_version must be none or change")
         if classifications.get("authentication") not in ("none", "authentication"):
             problems.append("classifications.authentication must be none or authentication")
         effects = classifications.get("protected_effects")

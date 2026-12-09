@@ -373,9 +373,7 @@ def complete_propose(config: Config, run: str, answer: dict[str, Any],
         result.update(verdict="REJECTED" if blocked else "APPROVED", findings=findings,
                       references=answer["references"])
         if not blocked:
-            classifications = {k: answer["classifications"][k] for k in ("api_version", "protected_effects", "authentication")}
-            if classifications["api_version"] == "change":
-                classifications["api_version_request"] = answer["classifications"].get("api_version_request")
+            classifications = {k: answer["classifications"][k] for k in ("protected_effects", "authentication")}
             document = {"kind": specs.KIND, "title": answer["title"], "change_class": answer["change_class"],
                         "base": inputs["base"], "scope": answer["scope"], "acceptance": answer["acceptance"],
                         "tests": answer["tests"], "data_types": answer["data_types"], "findings": findings,
@@ -553,14 +551,10 @@ def assign_cohorts(config: Config, paths: list[str]) -> dict[str, list[str]]:
 
 def _combine_classifications(answers: list[dict[str, Any]]) -> dict[str, Any]:
     items = [a["classifications"] for a in answers]
-    combined = {
-        "api_version": "change" if any(c["api_version"] == "change" for c in items) else "none",
+    return {
         "protected_effects": list(dict.fromkeys(e for c in items for e in c["protected_effects"])),
         "authentication": "authentication" if any(c["authentication"] == "authentication" for c in items) else "none",
     }
-    requests = [c.get("api_version_request") for c in items if c.get("api_version_request")]
-    combined["api_version_request"] = "; ".join(dict.fromkeys(requests)) or None
-    return combined
 
 
 def combine(answers: list[dict[str, Any]]) -> dict[str, Any]:

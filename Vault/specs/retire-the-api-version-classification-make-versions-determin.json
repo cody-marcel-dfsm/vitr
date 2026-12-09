@@ -1,0 +1,170 @@
+{
+  "acceptance": [
+    {
+      "criterion": "A sealed vitr-spec/1 specification whose classifications carry only protected_effects and authentication verifies with no problems.",
+      "id": "A1"
+    },
+    {
+      "criterion": "A specification sealed with the retired api_version and api_version_request keys in its classifications still verifies: verification neither requires nor rejects those keys.",
+      "id": "A2"
+    },
+    {
+      "criterion": "Neither schemas/propose.json nor schemas/review.json defines or requires an api_version or api_version_request property; classifications in both still require protected_effects and authentication and allow no other property.",
+      "id": "A3"
+    },
+    {
+      "criterion": "An approved propose step seals a specification whose classifications object has exactly the keys protected_effects and authentication.",
+      "id": "A4"
+    },
+    {
+      "criterion": "A review result's classifications, including the combination of a split review's cohorts, has exactly the keys protected_effects and authentication: protected effects combine by union in cohort order, and authentication is reported when any cohort reports it.",
+      "id": "A5"
+    },
+    {
+      "criterion": "The packaged propose reviewer instructions describe classifications as protected effects and authentication impact and do not ask for an API-version classification.",
+      "id": "A6"
+    }
+  ],
+  "base": "b722edfbd8ad5b1baf0c91e89725737f09146d37",
+  "change_class": "feature",
+  "classifications": {
+    "api_version": "none",
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract"
+    ]
+  },
+  "data_types": [
+    "vitr-spec/1 classifications",
+    "propose answer classifications",
+    "review answer classifications",
+    "review result classifications"
+  ],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "A decision record in Vault/docs/decisions/ names both retired positions under Rejected options and states why each was rejected."
+      ],
+      "affected_paths": [
+        "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md",
+        "Vault/docs/decisions/0006-knowledge-in-the-vault.md"
+      ],
+      "id": "F001",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "Read Vault/docs/CONSTITUTION.md, governance principle 2: a rejected option is removed from the design and kept only in the decision record that rejected it. The proposal's Changes list removes both positions from the constitution, design and code, and edits the 0006 summary, but adds no decision record or Rejected options entry. Vault/docs/decisions/ has no record that rejects either one, so a later proposal re-adopting them would not meet a recorded rejection.",
+      "required_behavior": "A decision record under Vault/docs/decisions/ records the decision (deterministic versions, the corral principle, classifications limited to protected effects and authentication) and lists request-gated format versions and the API-version request classification as rejected options with the reason.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "The proposal retires two accepted positions (request-gated format versions and the API-version request classification) without recording them as rejected in any decision record, and only rewrites the summary of decision 0006."
+    },
+    {
+      "acceptance_checks": [
+        "Governance principle 7 as written in Vault/docs/CONSTITUTION.md does not contradict rule 6 when read on its own."
+      ],
+      "affected_paths": [
+        "Vault/docs/CONSTITUTION.md"
+      ],
+      "id": "F002",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "Compare the proposed principle 7 text in the proposal's Changes list with Vault/docs/CONSTITUTION.md rule 6 ('Only high risk blocks') and Vault/docs/design/review-process.md, Verdicts (REJECTED with blocking findings). The constitution already says the ten rules prevail, so nothing breaks, but the new principle does not state its relation to rule 6.",
+      "required_behavior": "Principle 7 is worded so it agrees with rule 6: processes report every finding at once and keep work moving, and only a high-risk finding stops a change.",
+      "risk": "low",
+      "state": "open",
+      "summary": "The proposed wording of governance principle 7 ('record what they find while the work keeps flowing') can be read as saying nothing blocks, while constitution rule 6 and the design's Verdicts section make an open high-risk finding block."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0001-model-steps-governed-by-policy.md",
+    "Vault/docs/decisions/0004-clean-open-source-design.md",
+    "Vault/docs/decisions/0006-knowledge-in-the-vault.md",
+    "Vault/proposals/0012-scope-and-generic-vocabulary.md"
+  ],
+  "scope": [
+    "src/vitr/reviewer/propose.md",
+    "src/vitr/schemas/propose.json",
+    "src/vitr/schemas/review.json",
+    "src/vitr/spec.py",
+    "src/vitr/steps.py",
+    "tests/helpers.py",
+    "tests/test_classifications.py",
+    "tests/test_cohorts.py",
+    "tests/test_agent_engine.py",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/decisions/0006-knowledge-in-the-vault.md",
+    "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md",
+    "Vault/proposals/0013-versioning-rules-and-corrals.md",
+    "Vault/specs/"
+  ],
+  "seal": "2e7881ffca4ace1402e0a53932bf0592c17f422a406477121e33353d1d77075e",
+  "stamp": {
+    "engine": "claude",
+    "model": "claude-fable-5-2",
+    "time": "2026-12-09T23:23:17Z",
+    "vitr": "0.0.1.dev0"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "A specification with only protected effects and authentication verifies.",
+      "target": "tests/test_classifications.py::test_spec_without_api_version_verifies"
+    },
+    {
+      "covers": [
+        "A2"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Specifications sealed before the change keep verifying.",
+      "target": "tests/test_classifications.py::test_spec_with_retired_api_version_keys_still_verifies"
+    },
+    {
+      "covers": [
+        "A3"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "Both answer schemas drop the API-version properties and keep the remaining classifications required and closed.",
+      "target": "tests/test_classifications.py::test_answer_schemas_carry_no_api_version"
+    },
+    {
+      "covers": [
+        "A4"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "The propose step seals only protected_effects and authentication.",
+      "target": "tests/test_classifications.py::test_propose_seals_only_project_classifications"
+    },
+    {
+      "covers": [
+        "A5"
+      ],
+      "id": "T5",
+      "layer": "unit",
+      "purpose": "A split review's combined result carries only protected_effects and authentication, combined by union.",
+      "target": "tests/test_classifications.py::test_review_combines_only_project_classifications"
+    },
+    {
+      "covers": [
+        "A6"
+      ],
+      "id": "T6",
+      "layer": "unit",
+      "purpose": "The packaged propose instructions no longer ask for an API-version classification.",
+      "target": "tests/test_classifications.py::test_reviewer_instructions_carry_no_api_version"
+    }
+  ],
+  "title": "Retire the API-version classification, make versions deterministic and state the corral principle",
+  "verdict": "APPROVED"
+}

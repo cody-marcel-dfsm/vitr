@@ -96,7 +96,7 @@ class ScriptedEngine:
         return mock.patch("vitr.extensions.engine", lambda name: self)
 
 
-CLASSIFICATIONS = {"api_version": "none", "api_version_request": None, "protected_effects": [], "authentication": "none"}
+CLASSIFICATIONS = {"protected_effects": [], "authentication": "none"}
 
 
 def proposal_answer(**overrides) -> dict:

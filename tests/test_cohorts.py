@@ -55,7 +55,9 @@ class CohortAssignmentTests(unittest.TestCase):
 REVIEW_TABLE = '\n[review]\ncohort_paths = 2\ncohorts = { governance = ["src/policy/**"], implementation = ["src/**"], verification = ["tests/**"] }\n'
 
 
-class CohortReviewTests(unittest.TestCase):
+class CohortReviewCase(unittest.TestCase):
+    """A committed spec in a project whose review splits into cohorts."""
+
     def setUp(self):
         self.project = Project()
         self.project.write("vitr.toml", (self.project.root / "vitr.toml").read_text() + REVIEW_TABLE)
@@ -80,6 +82,8 @@ class CohortReviewTests(unittest.TestCase):
     def large(self):
         self.change("src/policy/rules.py", "src/a.py", "src/b.py", "tests/test_a.py")
 
+
+class CohortReviewTests(CohortReviewCase):
     def test_small_candidate_reviews_as_before(self):
         self.change("src/a.py", "src/b.py")
         engine = ScriptedEngine(review_answer())

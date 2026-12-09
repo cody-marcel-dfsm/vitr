@@ -38,15 +38,20 @@ ten rules prevail.
    the decision record that rejected it.
 3. **Contract first.** A change to a JSON contract, command or tool is designed as the exact
    request and result before its implementation is chosen.
-4. **Format versions are requested.** Creating, bumping, replacing or splitting a format version,
-   such as `vitr-spec/1` or `vitr-receipt/1`, requires the maintainer's explicit request for that
-   exact version. Corrections and compatible additions stay within the current version. Package
-   versions are separate from format versions.
+4. **Versions are deterministic.** The code that sets Vitr's package version increments only the
+   last component. No code changes a format version such as `vitr-spec/1` or `vitr-receipt/1`;
+   corrections and compatible additions stay within the current version. A major upgrade is a
+   defined process that extends that code when it happens. Package versions are separate from
+   format versions.
 5. **Approval rests on evidence.** A review inspects the actual change, the knowledge that
    governs it and the validation results. A correction after review is reviewed again, and the
    final approval covers the whole current candidate.
 6. **No secrets in public source.** The repository, its package and its knowledge contain no
    credentials, tokens, keys or personal data. Configuration names secrets only by reference.
+7. **Corrals guide the flow.** Vitr's processes guide work in the right direction: each reports
+   every finding at once and keeps the work moving, and only a high-risk finding stops a change
+   (rule 6). A design includes the tooling it needs within its own scope. Whatever is found broken
+   is fixed, whoever last touched it.
 
 ## Knowledge placement
 

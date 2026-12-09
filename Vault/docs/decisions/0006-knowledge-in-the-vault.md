@@ -7,7 +7,7 @@ Status: accepted, 2026-11-27.
 Vitr's constitution, architecture, design, decision records, reviewer instructions, topic map,
 proposals and specifications live under `Vault/`. The constitution carries a governance section
 for changes to Vitr itself (one owner per concern, approved facts only, contract-first design,
-requested format versions, evidence-based approval, no secrets in public source), subordinate to
+deterministic versions, evidence-based approval, no secrets in public source), subordinate to
 its ten rules.
 
 ## Rejected options
