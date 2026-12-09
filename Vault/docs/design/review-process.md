@@ -1,6 +1,6 @@
 # Vitr design
 
-Status: implemented in 0.1.0.dev0.
+Status: implemented in 0.0.1.dev0.
 
 ## Purpose
 
@@ -101,7 +101,7 @@ After two rejected repair rounds, the next round first produces a combined repai
 Every proposal and review records these classifications, so that deployment workflows can act on them:
 
 - **Public API version:** `none` or `change`. A `change` names the request that asked for it.
-- **Protected effects:** the change's effects from the project's protected-effect list, for example credential trust, permission authority, tenant isolation or an incompatible public contract. Projects define their own list.
+- **Protected effects:** the change's effects from the project's protected-effect list, for example a public contract, a stored data format or reviewer isolation. Projects define their own list.
 - **Authentication impact:** `none` or `authentication`.
 
 ## The sealed specification
@@ -127,7 +127,7 @@ Every proposal and review records these classifications, so that deployment work
 }
 ```
 
-- `change_class` comes from the project's list, for example `docs`, `bug_fix`, `deep_bug_fix` and `feature`.
+- `change_class` comes from the project's list, for example `docs`, `bug_fix` and `feature`.
 - Every acceptance criterion is covered by at least one test. The project's layer rules apply, for example features need functional and integration tests.
 - The seal is `sha256("vitr-spec/1\0" + canonical JSON of every other field)`. It detects accidental edits. Authenticity comes from Git history.
 - A specification never contains secrets, personal data or verbatim private corpus text. Vitr scans for these before sealing.
@@ -348,8 +348,7 @@ models = { codex = "model-id" }
 [change_classes]
 docs = { tests = "changed" }
 bug_fix = { tests = "spec" }
-deep_bug_fix = { tests = "spec", stages = ["sanity", "integration"] }
-feature = { tests = "spec", stages = ["sanity", "integration"], layers = ["unit", "functional", "integration"] }
+feature = { tests = "spec", stages = ["smoke", "integration"], layers = ["unit", "functional", "integration"] }
 
 [code]
 include = ["src/**", "tests/**", "pyproject.toml"]
@@ -360,7 +359,7 @@ python = ".venv/bin/python"
 layers = { unit = "tests/unit/", functional = "tests/functional/", integration = "tests/integration/" }
 
 [classifications]
-protected_effects = ["credential-trust", "permission-authority", "tenant-isolation", "incompatible-public-contract"]
+protected_effects = ["public-contract", "stored-data-format", "reviewer-isolation"]
 
 [budgets]
 review_seconds = 180
@@ -439,5 +438,7 @@ A project's own knowledge lives in its corpus and reviewer instructions. Its wor
 ## Packaging
 
 Vitr is a Python package (`pip install vitr`) for Python 3.11 and later. The core uses only the standard library. Optional extras add retrievers, for example `vitr[chroma]`. Projects in other languages run the `vitr` command; the JSON formats above are the contract between Vitr and any tool that reads its output.
+
+Package versions stay on 0.0.x; each release advances the patch number.
 
 Licensed under the Apache License 2.0.

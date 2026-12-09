@@ -1,0 +1,114 @@
+{
+  "acceptance": [
+    {
+      "criterion": "The package reports version 0.0.1.dev0: vitr.__version__ has major 0 and minor 0, and every consumer of it (command-line --version, specification stamps, MCP server info, skill markers, plugin manifest) carries that value because they read the single constant in src/vitr/__init__.py.",
+      "id": "A1"
+    },
+    {
+      "criterion": "The shared test project fixture configures the synthetic protected effect stored-data-format, and a split review whose cohort answer classifies that effect returns it in the combined classifications; no adopter-specific protected-effect name remains under tests/.",
+      "id": "A2"
+    },
+    {
+      "criterion": "No format identifier, JSON result shape, command or tool changes: vitr-spec/1 and vitr-receipt/1 are untouched, sealed specifications already under Vault/specs keep their stamps and seals, and the existing test suite passes unchanged apart from the renamed fixture effect.",
+      "id": "A3"
+    }
+  ],
+  "base": "b0521469bd73fb373b6cc6b56c90a3e21096627e",
+  "change_class": "bug_fix",
+  "classifications": {
+    "api_version": "none",
+    "authentication": "none",
+    "protected_effects": []
+  },
+  "data_types": [],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "README.md contains one statement of what the project supplies and what Vitr supplies, inside the Scope section, with a link to the design's Roles section."
+      ],
+      "affected_paths": [
+        "README.md"
+      ],
+      "id": "F001",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "Read README.md lines 22-23, immediately after the command list, and compare with the proposed Scope section text placed 'after the command list'.",
+      "required_behavior": "The new README Scope section absorbs or replaces the existing two-line statement so the README states the scope once and links to the design's Roles section, which remains the owner of the definition.",
+      "risk": "low",
+      "state": "open",
+      "summary": "The proposal says the README never states Vitr's scope, but the README already carries the rule-1 statement (project supplies knowledge, Vitr supplies the process) directly after the command list, exactly where the new Scope section is to go. Adding the section beside it would state the same thing twice in one file."
+    },
+    {
+      "acceptance_checks": [
+        "A repository search excluding Vault/specs and Vault/proposals returns no match for the replaced adopter terms or for the old package version string."
+      ],
+      "affected_paths": [
+        "Vault/docs/design/review-process.md"
+      ],
+      "id": "F002",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "Search Vault/docs/design/review-process.md for the adopter-specific change class: it appears in the change_class bullet under The sealed specification and in the Project configuration TOML, alongside the stage name and protected-effect list on the following lines.",
+      "required_behavior": "After the change, a search of the repository outside Vault/specs and Vault/proposals finds none of the adopter-specific change class, stage or protected-effect names.",
+      "risk": "low",
+      "state": "open",
+      "summary": "The proposal lists the adopter vocabulary to replace but the design's Sealed specification section also has a prose bullet naming the example change classes (including the adopter-specific one) separately from the JSON and TOML examples; the change list names only 'examples', so that bullet could be missed."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0004-clean-open-source-design.md",
+    "Vault/docs/decisions/0006-knowledge-in-the-vault.md"
+  ],
+  "scope": [
+    "README.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "src/vitr/__init__.py",
+    "tests/helpers.py",
+    "tests/test_cohorts.py",
+    "tests/test_version.py"
+  ],
+  "seal": "bbdf4fbbfc5046240731ba89095400318f1b07f524bb55e6208553bf8568da7d",
+  "stamp": {
+    "engine": "claude",
+    "model": "claude-fable-5-2",
+    "time": "2026-12-09T22:51:33Z",
+    "vitr": "0.1.0.dev0"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Proves vitr.__version__ parses with major 0 and minor 0.",
+      "target": "tests/test_version.py::test_package_version_is_0_0_x"
+    },
+    {
+      "covers": [
+        "A2",
+        "A3"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Proves the fixture's renamed protected effect is accepted from configuration and combined across cohorts with the review result and receipt contract unchanged.",
+      "target": "tests/test_cohorts.py::CohortReviewTests::test_cohorts_combine_into_one_decision"
+    },
+    {
+      "covers": [
+        "A3"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "Proves the core propose, verify, test and review contracts still hold with the renamed fixture effect and the new version in stamps.",
+      "target": "tests/test_core.py"
+    }
+  ],
+  "title": "State Vitr's scope, use generic example vocabulary, and set the package version to 0.0.1.dev0",
+  "verdict": "APPROVED"
+}

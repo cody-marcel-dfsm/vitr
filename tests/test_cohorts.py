@@ -120,7 +120,7 @@ class CohortReviewTests(unittest.TestCase):
         engine = CohortEngine(
             {"governance": review_answer([finding("low", paths=["src/policy/rules.py"])], resolved=[{"id": "F001", "evidence": "gone"}]),
              "implementation": {**review_answer([finding("low", id="F001"), finding("medium", paths=["src/a.py"])]),
-                                "classifications": {**CLASSIFICATIONS, "protected_effects": ["tenant-isolation"]},
+                                "classifications": {**CLASSIFICATIONS, "protected_effects": ["stored-data-format"]},
                                 "references": ["docs/decisions/0001.md"]},
              "verification": {**review_answer(), "classifications": {**CLASSIFICATIONS, "authentication": "authentication"}}},
             before={"governance": lambda: done.wait(5), "verification": done.set})
@@ -130,7 +130,7 @@ class CohortReviewTests(unittest.TestCase):
         self.assertEqual(findings["F002"]["affected_paths"], ["src/policy/rules.py"], "ids follow cohort order")
         self.assertEqual(findings["F003"]["affected_paths"], ["src/a.py"])
         self.assertEqual(result["verdict"], "APPROVED")
-        self.assertEqual(result["classifications"]["protected_effects"], ["tenant-isolation"])
+        self.assertEqual(result["classifications"]["protected_effects"], ["stored-data-format"])
         self.assertEqual(result["classifications"]["authentication"], "authentication")
         self.assertEqual(result["references"], ["docs/architecture.md", "docs/decisions/0001.md"])
         series = read_json(self.project.root / ".vitr/series" / f"{result['spec']}.json")

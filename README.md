@@ -19,13 +19,19 @@ language model to apply that knowledge to change:
   hold and that reach a review through retrieval alone. `vitr status` reports whether each index
   is still fresh.
 
-Each project supplies its own knowledge in `vitr.toml` and the files it names. Vitr supplies the
-process.
-
 The engine is the agent running Vitr. A model step assembles a prompt from the project's corpus
 and the reviewer answers it: over MCP that reviewer is the calling agent, which calls the tool
 once to assemble the step and again with its answer to complete it; from the command line it is
 a fresh agent-CLI session.
+
+## Scope
+
+Vitr supplies the process: its steps, the reviewer prompts, sealed specifications, findings,
+receipts, its records under `.vitr/` and its named indexes, all returned as JSON. Each project
+supplies its own knowledge, configuration, test layout, validation commands and reviewer
+instructions in `vitr.toml` and the files it names, and runs its own builds, releases and other
+processes on Vitr's results. The [review process design](Vault/docs/design/review-process.md#roles)
+defines these roles.
 
 ## Quick start
 

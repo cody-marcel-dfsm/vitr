@@ -32,7 +32,7 @@ runner = "pytest"
 layers = { unit = "tests/" }
 
 [classifications]
-protected_effects = ["tenant-isolation"]
+protected_effects = ["stored-data-format"]
 
 [policy.build]
 allow = ["deterministic"]

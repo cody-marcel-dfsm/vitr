@@ -5,6 +5,14 @@ findings, delta review and cohorts are defined in the [review process design](de
 this document links to those definitions instead of repeating them. The reviewer applies both
 documents: the design for what Vitr does, this document for where it is done.
 
+## Scope
+
+Vitr owns the process: the steps in `steps.py`, the reviewer role and step instructions, the
+response schemas, `vitr-spec/1`, `vitr-receipt/1`, the records under `.vitr/` and the named
+indexes. Each project owns its knowledge, its configuration and everything it builds on Vitr's
+results, as the design's [Roles](design/review-process.md#roles) and constitution rule 1 define.
+Vitr's code, package data and documents use generic examples only.
+
 ## Layers
 
 ```
