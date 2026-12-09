@@ -22,8 +22,9 @@ cites it.
 
 In every complete answer, blocking or not, answer `fields` with one entry per field in the
 project rules' `required_spec_fields`: its `name` and its `value` as the proposal or its
-governing design states it. Answer an empty list when none are declared. A declared field left
-without a value is a `requirement_gap`.
+governing design states it. Answer an empty list when none are declared. When neither states a
+declared field, leave its entry out and invent no value; Vitr raises that `requirement_gap`
+itself, so report no finding of your own for it.
 
 When nothing high-risk blocks, write the specification the implementer builds to:
 
