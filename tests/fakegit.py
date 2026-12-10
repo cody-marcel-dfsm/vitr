@@ -35,6 +35,7 @@ class Repository:
         self.root = Path(root).resolve()
         self.commits: dict[str, dict[str, Entry]] = {}
         self.order: list[str] = []
+        self.parents: dict[str, list[str]] = {}
         self.messages: dict[str, str] = {}
         _REPOSITORIES[self.root] = self
 
@@ -87,6 +88,7 @@ class Repository:
         listing = "".join(f"{mode} {blob_id(content)} {path}\n" for path, (mode, content) in sorted(files.items()))
         sha = hashlib.sha1(f"{parent}\n{len(self.order)}\n{message}\n{listing}".encode()).hexdigest()
         self.commits[sha] = files
+        self.parents[sha] = [parent] if parent else []
         self.messages[sha] = message
         self.order.append(sha)
         return sha
@@ -122,6 +124,11 @@ class Repository:
                 blob = lambda entry: blob_id(entry[1]) if entry else "0" * 40
                 tokens += [("\n" if index == 0 else "") + f":{mode(old)} {mode(new)} {blob(old)} {blob(new)} {status}", path]
         return "".join(token + "\0" for token in tokens)
+
+    def ancestor_commits(self, candidate):
+        candidate = self.resolve(candidate)
+        lines = [" ".join([sha, *self.parents.get(sha, [])]) for sha in self.order]
+        return gitio.ancestor_order("\n".join(lines), candidate)
 
     def specification_commits(self, base, commit, paths, include, exclude, ignore=frozenset()) -> dict[str, str]:
         return gitio.parse_specification_log(self.log(base, commit), paths, include, exclude, ignore)
@@ -191,8 +198,7 @@ def install():
         "confine": _serve("confine", lambda r, writable, call: call()),
         "uncommitted": _serve("uncommitted", Repository.uncommitted),
         "listed": _serve("listed", Repository.listed),
-        "ancestor_commits": _serve("ancestor_commits", lambda r, candidate:
-                                  list(reversed(r.order[:r.order.index(r.resolve(candidate))]))),
+        "ancestor_commits": _serve("ancestor_commits", Repository.ancestor_commits),
         "specification_commits": _serve("specification_commits", Repository.specification_commits),
     })
 

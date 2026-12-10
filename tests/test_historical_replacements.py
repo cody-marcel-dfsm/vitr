@@ -147,3 +147,97 @@ def test_real_ancestor_graph_reads_this_one_repository_without_mutation():
     graph = gitio.git(root, "rev-list", "--parents", candidate)
     assert gitio.ancestor_commits(root, candidate) == gitio.ancestor_order(graph, candidate)
     assert candidate not in gitio.ancestor_commits(root, candidate)
+
+
+def test_merge_history_selects_nearest_tied_identity_through_check(project):
+    base = project.head()
+    first, a = revision(project, target="retired.py")
+    path = Path(first["spec"])
+    original = project.commit("original")
+    left = project.commit("left valid occurrence")
+    bad = {**a, "title": "invalid right occurrence retains declared seal"}
+    write_json(path, bad)
+    right = project.commit("right invalid occurrence")
+    write_json(path, a)
+    current, b = revision(project, path)
+    merged = project.commit("merged successor")
+    repository = project.repository
+    repository.parents[left] = [original]
+    repository.parents[right] = [original]
+    repository.parents[merged] = [right, left]
+    result, ran = check(project, base)
+    selected = min(left, right)
+    archived = next(entry for entry in result["specs"] if "historical_commit" in entry)
+    assert archived["historical_commit"] == selected
+    assert result["verdict"] == ("APPROVED" if selected == left else "REJECTED")
+    repository.parents[merged] = [left, right]
+    again, _ = check(project, base)
+    assert again == result, "parent discovery order never changes evidence or results"
+
+
+def test_invalid_nearest_occurrence_does_not_fall_back_to_older_valid_seal(project):
+    base = project.head()
+    first, a = revision(project, target="retired.py")
+    path = Path(first["spec"])
+    project.commit("older valid")
+    write_json(path, {**a, "title": "tampered nearest occurrence"})
+    nearest = project.commit("nearest invalid")
+    revision(project, path)
+    project.commit("current successor")
+    result, ran = check(project, base)
+    assert result["verdict"] == "REJECTED" and not ran
+    archived = next(entry for entry in result["specs"] if "historical_commit" in entry)
+    assert archived["historical_commit"] == nearest
+    assert "seal does not match" in str(archived["problems"])
+
+
+def test_recovered_history_connects_unchanged_sibling_fork_and_preserves_independent_tests(project):
+    first, a = revision(project, target="retired.py")
+    original = Path(first["spec"])
+    project.commit("original")
+    with ScriptedEngine(proposal_answer(title="Unchanged sibling")).patch():
+        sibling = steps.propose(project.config(), "Separate successor.", "claude", revise=original)
+    project.commit("original and unchanged sibling")
+    base = project.head()
+    revision(project, original)
+    with ScriptedEngine(proposal_answer(title="Independent live")).patch():
+        independent = steps.propose(project.config(), "Independent.", "claude")
+    project.commit("same-path successor plus independent obligation")
+    result, ran = check(project, base)
+    assert result["verdict"] == "REJECTED" and ran == ["tests/test_app.py"]
+    sibling_path = Path(sibling["spec"]).relative_to(project.root).as_posix()
+    assert "ambiguous replacement fork" in str(next(e for e in result["specs"] if e["path"] == sibling_path))
+    assert any("historical_commit" in e for e in result["specs"])
+
+
+@pytest.mark.parametrize("shallow", [False, True])
+def test_unreachable_branch_or_shallow_history_cannot_supply_predecessor(project, shallow):
+    base = project.head()
+    first, _ = revision(project, target="retired.py")
+    project.commit("identity exists on unrelated history")
+    revision(project, Path(first["spec"]))
+    current = project.commit("captured candidate")
+    project.repository.parents[current] = [] if shallow else [base]
+    result, ran = check(project, base)
+    assert result["verdict"] == "REJECTED" and not ran
+    assert "unknown replaces seal" in str(result)
+
+
+def test_one_ancestry_scan_and_cached_path_reads_for_multihop_chain(project):
+    base = project.head()
+    first, _ = revision(project, target="retired.py")
+    project.commit("original")
+    second, _ = revision(project, Path(first["spec"]))
+    project.commit("middle")
+    revision(project, Path(second["spec"]))
+    candidate = project.commit("current")
+    with mock.patch.object(gitio, "ancestor_commits", wraps=gitio.ancestor_commits) as ancestry, \
+            mock.patch.object(gitio, "tree", wraps=gitio.tree) as trees, \
+            mock.patch.object(gitio, "show", wraps=gitio.show) as blobs:
+        result, ran = check(project, base)
+    assert result["verdict"] == "APPROVED" and ran == ["tests/test_app.py"]
+    assert ancestry.call_count == 1
+    historical_trees = [call.args[1] for call in trees.call_args_list if call.args[1] != candidate and call.args[1] != base]
+    assert len(historical_trees) == len(set(historical_trees))
+    historical_blobs = [(call.args[1], call.args[2]) for call in blobs.call_args_list if call.args[1] != candidate]
+    assert len(historical_blobs) == len(set(historical_blobs))
