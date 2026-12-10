@@ -490,3 +490,40 @@ def test_cycle_guard_fails_closed_even_if_shape_verifier_accepts_cycle(project):
     with mock.patch.object(specifications, "verify", return_value=[]):
         entries = specifications.replacement_entries(docs, {}, ["specs/a.json"], project.config())
     assert all(e["test"] is None and "replaced_by" not in e and "cycle" in str(e["problems"]) for e in entries)
+
+
+@pytest.mark.parametrize("field", ["change_class", "acceptance_id", "covers_member"])
+@pytest.mark.parametrize("value", [[], {}], ids=["array", "object"])
+@pytest.mark.parametrize("position", ["changed", "ancestor", "successor"])
+def test_malformed_fields_reject_only_their_component(project, capsys, field, value, position):
+    from vitr import cli, spec as specifications
+    base = head(project)
+    parent = replacement(project, "Parent", target="retired.py") if position == "successor" else None
+    bad = replacement(project, "Malformed", parent, "malformed.py")
+    doc = read_json(project.root / bad)
+    if field == "change_class":
+        doc["change_class"] = value
+    elif field == "acceptance_id":
+        doc["acceptance"][0]["id"] = value
+    else:
+        doc["tests"][0]["covers"] = [value]
+    write_json(project.root / bad, specifications.sealed(doc))
+    if position != "changed":
+        project.commit("malformed historical component member")
+        base = head(project)
+        if position == "ancestor":
+            replacement(project, "Changed successor", bad, "dependent.py")
+        else:
+            project.write(parent, json.dumps(read_json(project.root / parent), indent=4))
+    independent = replacement(project, "Independent", target="independent.py")
+    project.commit("current range")
+    result, ran = selected(project, base)
+    assert (result["status"], result["verdict"]) == ("COMPLETE", "REJECTED"), result
+    assert ran == ["independent.py"]
+    assert all(e["test"] is None and e["problems"] and bad in str(e["problems"])
+               and "replaced_by" not in e for e in result["specs"] if e["path"] != independent)
+    assert next(e for e in result["specs"] if e["path"] == independent)["test"] == "APPROVED"
+    with mock.patch("vitr.extensions.runner", return_value=lambda config, target: {"outcome": "passed"}):
+        assert cli.main(["-C", str(project.root), "check", "--base", base, "--context", "build"]) == 1
+        printed = json.loads(capsys.readouterr().out)
+        assert mcp.call(project.root, "check", {"base": base, "context": "build"}) == printed == result

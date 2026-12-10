@@ -111,7 +111,8 @@ def verify(spec: Any, config: Config, check_base: bool = True) -> list[str]:
         problems.append("the verdict is not APPROVED")
     if not isinstance(spec["title"], str) or not spec["title"].strip():
         problems.append("title is empty")
-    change_class = config.change_classes.get(spec["change_class"])
+    change_class = (config.change_classes.get(spec["change_class"])
+                    if isinstance(spec["change_class"], str) else None)
     if change_class is None:
         problems.append(f"change_class {spec['change_class']!r} is not in vitr.toml")
     if not isinstance(spec["base"], str) or not gitio.HEX40.match(spec["base"]):
@@ -128,6 +129,7 @@ def verify(spec: Any, config: Config, check_base: bool = True) -> list[str]:
     criterion_ids = [item.get("id") for item in criteria if isinstance(item, dict)]
     if len(criterion_ids) != len(criteria) or not all(isinstance(i, str) for i in criterion_ids):
         problems.append("every acceptance criterion needs an id and a criterion")
+    criterion_ids = [identifier for identifier in criterion_ids if isinstance(identifier, str)]
     if len(set(criterion_ids)) != len(criterion_ids):
         problems.append("acceptance ids are not unique")
 
@@ -146,9 +148,12 @@ def verify(spec: Any, config: Config, check_base: bool = True) -> list[str]:
             problems.append(f"test {test['id']} covers must be a list")
             continue
         for criterion in covers:
+            if not isinstance(criterion, str):
+                problems.append(f"test {test['id']} covers members must be strings")
+                continue
             if criterion not in criterion_ids:
                 problems.append(f"test {test['id']} covers unknown criterion {criterion!r}")
-        covered.update(covers)
+            covered.add(criterion)
         if config.layers and test["layer"] not in config.layers:
             problems.append(f"test {test['id']} has unknown layer {test['layer']!r}")
     if len(set(test_ids)) != len(test_ids):

@@ -1,0 +1,158 @@
+{
+  "acceptance": [
+    {
+      "criterion": "Optional replaces values verify only when they are strings of exactly 64 lowercase hexadecimal characters. Specifications without replaces continue to verify. Existing seals and the vitr-spec/1 format version remain unchanged.",
+      "id": "A1"
+    },
+    {
+      "criterion": "Check indexes declared seal identities and replaces links from every candidate-committed JSON specification under the normalized configured specification directory. Only undirected components containing an added or modified specification participate. Unchanged disconnected invalid documents and duplicate identities have no effect. Malformed changed JSON rejects individually; malformed unchanged JSON cannot satisfy a predecessor.",
+      "id": "A2"
+    },
+    {
+      "criterion": "Every document in a participating component verifies, including unchanged ancestors, successors and siblings. Unknown predecessors, duplicate identities, forks, cycles, malformed replaces values and invalid specifications reject the entire component before its targets run. All affected entries identify offending paths or identities, retain test null and omit replaced_by.",
+      "id": "A3"
+    },
+    {
+      "criterion": "Each valid participating component runs only its surviving tip, including an unchanged successor of a changed intermediate. Independent valid components still run when another component rejects. Retired specifications contribute no targets.",
+      "id": "A4"
+    },
+    {
+      "criterion": "The existing top-level check result shape is preserved. specs lists every participating path and malformed changed path in sorted order, retaining path, seal, problems and test. Only verified retired entries in valid components add replaced_by with their immediate successor seal and retain test null. Active tips omit replaced_by. Approval requires no problems and either verified retirement or passing active-tip tests for every entry.",
+      "id": "A5"
+    },
+    {
+      "criterion": "Active tips share distinct targets in first-appearance order and one confined committed-candidate copy. Each active tip records exactly its own outcomes and the shared duration. Retirement creates no synthetic historical result and changes no retired result. Missing runners, interpreter startup failures and unavailable confinement remain ERROR without substituted execution. Candidate copies are removed however execution ends.",
+      "id": "A6"
+    },
+    {
+      "criterion": "Graph discovery, validation and execution use the candidate commit resolved once at check startup. Working-tree edits, later commits and specifications outside that candidate do not alter graph membership or selected targets. CLI and MCP return identical replacement-aware results.",
+      "id": "A7"
+    },
+    {
+      "criterion": "The governing design states full approved supersession, exact graph membership, validation, scheduling and result contracts. A successor carries all surviving acceptance and test obligations. Architecture assigns specification verification and graph resolution to spec.py, orchestration to steps.py and no behavior to transports. Documentation and specifications contain only generic project-independent content.",
+      "id": "A8"
+    },
+    {
+      "criterion": "Array and object values in change_class, acceptance criterion ids and test covers members produce specification validation problems rather than uncaught exceptions. For changed specifications and unchanged connected specifications, check rejects the affected component, schedules none of its targets and still executes independent valid components, identically through CLI and MCP.",
+      "id": "A9"
+    },
+    {
+      "criterion": "The committed-candidate documentation wording test is replaced with behavioral assertions using a controlled fixture. Git blob and diff assertions use a controlled code file without depending on README wording. These tests preserve committed-candidate and Git plumbing coverage while their outcomes remain independent of non-code wording. Fixtures create no additional repository; real repository plumbing remains read-only.",
+      "id": "A10"
+    }
+  ],
+  "base": "4c2d05e517d457f468b393526e2b8699bd4ad243",
+  "change_class": "bug_fix",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract",
+      "determinism-contract"
+    ]
+  },
+  "data_types": [
+    "vitr-spec/1 optional replaces field: exact lowercase SHA-256 seal",
+    "Internal candidate specification identity graph and component validation results",
+    "Check specification entry: optional replaced_by immediate-successor seal",
+    "Specification validation problems for malformed change_class, acceptance ids and covers members"
+  ],
+  "findings": [],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0003-reviews-bind-to-code.md",
+    "Vault/docs/decisions/0004-clean-open-source-design.md",
+    "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md",
+    "Vault/docs/decisions/0010-one-repository-per-project.md"
+  ],
+  "replaces": "662463862d6c7c2ed2bea193ed604dcff699a9660deb4c341654381756211f38",
+  "scope": [
+    "src/vitr/spec.py",
+    "src/vitr/steps.py",
+    "tests/test_check.py",
+    "tests/test_core.py",
+    "tests/test_committed_candidate.py",
+    "tests/test_gitio.py",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/specs/active-specification-replacement-chains.json"
+  ],
+  "seal": "ed07ca5a362ab429141c93bdd2a13047f07dc9ca5ab9c30a2908d406d03624f9",
+  "stamp": {
+    "engine": "codex",
+    "model": "gpt-6.1-sol",
+    "time": "2026-12-10T20:07:22Z",
+    "vitr": "0.0.1.dev0"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A9"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Verify absent, valid and malformed replaces values on resealed documents, and directly verify array/object change_class, acceptance id and covers member values return validation problems.",
+      "target": "tests/test_core.py"
+    },
+    {
+      "covers": [
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Exercise exact multi-hop entries, unchanged ancestors and successors, unchanged sibling forks, connected and disconnected duplicates, malformed JSON and field shapes, unknown predecessors, cycles, independent execution, shared targets, historical record preservation, failure behavior, normalized directories, named-commit isolation and CLI/MCP parity.",
+      "target": "tests/test_check.py"
+    },
+    {
+      "covers": [
+        "A6",
+        "A7",
+        "A10"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "Replace wording checks with controlled committed-candidate behavior and retain dirty-tree isolation, shared-copy cleanup, runner configuration, failure and Git environment coverage.",
+      "target": "tests/test_committed_candidate.py"
+    },
+    {
+      "covers": [
+        "A6",
+        "A10"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "Use code-based blob and diff assertions while retaining read-only real Git plumbing, exact materialization, fake conformance and confinement coverage without creating another repository.",
+      "target": "tests/test_gitio.py"
+    },
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10"
+      ],
+      "id": "T5",
+      "layer": "unit",
+      "purpose": "Run the complete suite to confirm the revised change preserves existing specification, transport, determinism and committed-candidate contracts.",
+      "target": "tests/"
+    }
+  ],
+  "title": "Active specification replacement chains and validation repairs",
+  "verdict": "APPROVED"
+}

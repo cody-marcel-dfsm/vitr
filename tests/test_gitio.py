@@ -51,11 +51,13 @@ def test_repository_functions_read_head(tmp_path):
         gitio.resolve(ROOT, "refs/heads/vitr-no-such-name")
     files = gitio.tree(ROOT, head)
     assert "src/vitr/gitio.py" in files and all(gitio.HEX40.match(blob) for blob in files.values())
-    assert fakegit.blob_id(gitio.show(ROOT, head, "README.md")) == files["README.md"]
+    assert fakegit.blob_id(gitio.show(ROOT, head, "src/vitr/gitio.py")) == files["src/vitr/gitio.py"]
     gitio.export(ROOT, head, tmp_path / "export")
     assert _written(tmp_path / "export") == sorted(files)
-    assert gitio.diff(ROOT, head, head, ["README.md"]) == ""
-    assert "+# Vitr" in gitio.diff(ROOT, EMPTY_TREE, head, ["README.md"])
+    assert gitio.diff(ROOT, head, head, ["src/vitr/gitio.py"]) == ""
+    added = gitio.diff(ROOT, EMPTY_TREE, head, ["src/vitr/gitio.py"])
+    assert "new file mode" in added and "+++ b/src/vitr/gitio.py" in added
+    assert any(line.startswith("+") and not line.startswith("+++") for line in added.splitlines())
     listed = set(gitio.listed(ROOT))
     assert {path for path in files if (ROOT / path).is_file()} <= listed
     assert not [path for path in listed if path.startswith(".vitr/")]

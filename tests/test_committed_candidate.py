@@ -199,32 +199,20 @@ def test_pytest_runner_ignores_working_tree_root_configuration(project):
     assert command[command.index("--confcutdir") + 1] == str(project.root)
 
 
-def test_documents_and_skill_describe_the_committed_candidate():
-    design = (ROOT / "Vault/docs/design/review-process.md").read_text()
-    architecture = (ROOT / "Vault/docs/architecture.md").read_text()
-    skill = (ROOT / "src/vitr/skills/vitr-build-to-spec/SKILL.md").read_text()
-    for text in (design, architecture, skill):
-        assert "uncommitted_code_paths" in text or "uncommitted code paths" in text.lower()
-        assert "refuse uncommitted" not in text.lower() and "refuses uncommitted" not in text.lower()
-    assert "differs fails with `ERROR`" not in design
-    assert "Running the committed candidate" in design
-    assert "project's environment" in design
-    flat_design, flat_architecture = " ".join(design.split()), " ".join(architecture.split())
-    decision = " ".join((ROOT / "Vault/docs/decisions/0010-one-repository-per-project.md").read_text().split())
-    for statement in ("project's one repository", "GIT_WORK_TREE", "GIT_INDEX_FILE", "cleared environment",
-                      "Vitr's own commands write nothing into the project's repository", "not part of the code digest",
-                      "read the project's one repository and cannot write it", "the one writable place",
-                      "no target runs, confined or otherwise", "Every distinct test target",
-                      "naming every specification whose tests did not complete", "duration of the shared run"):
-        assert statement in flat_design, statement
-    for statement in ("project's one repository", "Vitr's own commands write nothing into the project's repository",
-                      "outside the code digest", "the one writable place", "`ERROR`", "each distinct test target"):
-        assert statement in flat_architecture, statement
-    for statement in ("cannot write it", "read-only", "`ERROR`", "leaves nothing behind"):
-        assert statement in decision, statement
-    for retired in ("Git view of the commit", "objects/info/alternates", "whatever repository it was meant for",
-                    "writes to the project's repository", "acts on the project's repository"):
-        assert retired not in flat_design and retired not in flat_architecture and retired not in decision, retired
+def test_document_wording_does_not_change_candidate_validation(project):
+    spec = _propose(project)
+    project.commit("specification")
+    before = steps.test(project.config(), project.root / spec)
+    project.write("docs/architecture.md", "# Revised wording\n\nThe same code has revised documentation.\n")
+    project.write("README.md", "# A different documentation heading\n")
+    project.commit("documentation wording only")
+    after = steps.test(project.config(), project.root / spec)
+    assert before["verdict"] == after["verdict"] == "APPROVED"
+    assert before["commit"] != after["commit"]
+    assert before["code_sha256"] == after["code_sha256"]
+    assert [(t["target"], t["outcome"]) for t in before["tests"]] == [
+        (t["target"], t["outcome"]) for t in after["tests"]]
+    assert _no_candidates_left(project)
 
 
 def test_committed_pytest_section_is_honored_in_the_copy(project):

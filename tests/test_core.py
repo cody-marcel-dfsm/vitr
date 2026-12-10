@@ -318,3 +318,18 @@ class ReplacementShapeTests(ProjectCase):
                 document = specs.sealed({**original, "replaces": value})
                 self.assertEqual(specs.verify(document, self.config),
                                  ["replaces must be a 64-character lowercase hexadecimal seal"])
+
+    def test_malformed_field_types_are_verification_problems(self):
+        result, _ = self.propose(proposal_answer())
+        original = read_json(Path(result["spec"]))
+        for value in ([], {}):
+            for field in ("change_class", "acceptance_id", "covers_member"):
+                with self.subTest(value=value, field=field):
+                    document = json.loads(json.dumps(original))
+                    if field == "change_class":
+                        document[field] = value
+                    elif field == "acceptance_id":
+                        document["acceptance"][0]["id"] = value
+                    else:
+                        document["tests"][0]["covers"] = [value]
+                    self.assertTrue(specs.verify(specs.sealed(document), self.config))
