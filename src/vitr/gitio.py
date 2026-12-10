@@ -5,6 +5,8 @@ from __future__ import annotations
 import ctypes
 import hashlib
 import io
+import json
+import selectors
 import os
 import pickle
 import re
@@ -163,8 +165,107 @@ def ancestor_order(output: str, candidate: str) -> list[str]:
     return ordered
 
 
-def ancestor_commits(root: Path, candidate: str) -> list[str]:
-    return ancestor_order(git(root, "rev-list", "--parents", candidate), candidate)
+HISTORY_GRAPH_BYTES = 16 * 1024 * 1024
+HISTORY_COMMITS = 100000
+HISTORY_PATH_BYTES = 64 * 1024
+HISTORY_BLOB_BYTES = 8 * 1024 * 1024
+HISTORY_STDERR_BYTES = 64 * 1024
+
+
+def _bounded_process(command: list[str], limit: int) -> bytes:
+    """Drain both pipes with bounded retention; always reap this exact owned child."""
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+        buffers = {process.stdout: bytearray(), process.stderr: bytearray()}
+        with selectors.DefaultSelector() as selector:
+            for pipe in buffers:
+                selector.register(pipe, selectors.EVENT_READ)
+            try:
+                while selector.get_map():
+                    for key, _ in selector.select():
+                        pipe = key.fileobj
+                        chunk = os.read(pipe.fileno(), 64 * 1024)
+                        if not chunk:
+                            selector.unregister(pipe)
+                            continue
+                        maximum = limit if pipe is process.stdout else HISTORY_STDERR_BYTES
+                        if len(buffers[pipe]) + len(chunk) > maximum:
+                            raise VitrError("Historical Git output exceeded its " +
+                                            ("stdout" if pipe is process.stdout else "stderr") + " limit")
+                        buffers[pipe].extend(chunk)
+                if process.wait() != 0:
+                    raise VitrError("Historical Git command failed")
+                return bytes(buffers[process.stdout])
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                process.wait()
+
+
+def _historical_git(root: Path, *args: str, limit: int) -> bytes:
+    return _bounded_process(["git", "--literal-pathspecs", "-C", str(root), *args], limit)
+
+
+def ancestor_commits(root: Path, candidate: str, bounded: bool = False) -> list[str]:
+    if not bounded:
+        return ancestor_order(git(root, "rev-list", "--parents", candidate), candidate)
+    output = _historical_git(root, "rev-list", "--parents", candidate, limit=HISTORY_GRAPH_BYTES)
+    if output.count(b"\n") > HISTORY_COMMITS:
+        raise VitrError("Historical ancestor count exceeded its limit")
+    try:
+        return ancestor_order(output.decode("ascii"), candidate)
+    except UnicodeError as error:
+        raise VitrError("Invalid historical ancestor graph") from error
+
+
+def historical_blob(root: Path, commit: str, path: str) -> str | None:
+    """One literal path only: an absent path is empty successful metadata."""
+    output = _historical_git(root, "ls-tree", "-z", "--full-tree", commit, "--", path,
+                             limit=HISTORY_PATH_BYTES)
+    try:
+        if output and not output.endswith(b"\0"):
+            raise ValueError("unterminated metadata")
+        entries = _entries(output)
+        if not entries:
+            return None
+        if len(entries) != 1:
+            raise ValueError("multiple path entries")
+        mode, kind, blob, name = entries[0]
+        if name != path or kind != "blob" or not HEX40.fullmatch(blob) or not re.fullmatch("[0-7]{6}", mode):
+            raise ValueError("invalid path entry")
+        return blob
+    except (ValueError, UnicodeError) as error:
+        raise VitrError("Invalid historical path metadata") from error
+
+
+def historical_content(root: Path, blob: str) -> bytes:
+    return _historical_git(root, "cat-file", "blob", blob, limit=HISTORY_BLOB_BYTES)
+
+
+class HistoricalPredecessors:
+    """Lazy ancestry plus one transient decoded document, independent of source-tree size."""
+    def __init__(self, root: Path, candidate: str):
+        self.root, self.candidate = root, candidate
+        self.ancestors = None
+
+    def __call__(self, path: str, seal: str):
+        if self.ancestors is None:
+            self.ancestors = ancestor_commits(self.root, self.candidate, bounded=True)
+        previous_blob, document = None, None
+        for at in self.ancestors:
+            blob = historical_blob(self.root, at, path)
+            if blob is None:
+                continue
+            if blob != previous_blob:
+                # Release the previous decoded body before reading the next blob.
+                document = None
+                previous_blob = blob
+                try:
+                    document = json.loads(historical_content(self.root, blob))
+                except ValueError:
+                    document = None
+            if isinstance(document, dict) and document.get("seal") == seal:
+                return document, at
+        return None
 
 
 def tree(root: Path, commit: str) -> dict[str, str]:

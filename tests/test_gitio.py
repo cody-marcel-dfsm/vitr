@@ -406,3 +406,72 @@ def test_own_commits_parser():
     with mock.patch.object(gitio, "git", side_effect=lambda root, *args: calls.append(args) or ""):
         assert gitio.own_commits(ROOT, "a", "b", "specs/a.json", ("src/**",), (), ()) == []
     assert calls == [(*gitio.SPECIFICATION_LOG, "a..b")]
+
+# Bounded history reads are tested with real owned pipe actors and the existing repository.
+def test_bounded_history_process_exact_limit_and_failed_exit():
+    assert gitio._bounded_process([sys.executable, "-c", "import os; os.write(1,b'x'*65536)"], 65536) == b"x" * 65536
+    with pytest.raises(VitrError, match="command failed"):
+        gitio._bounded_process([sys.executable, "-c", "raise SystemExit(9)"], 1024)
+
+
+@pytest.mark.parametrize("stream", [1, 2])
+def test_bounded_history_overflow_reaps_owned_child(stream):
+    children = []
+    real = subprocess.Popen
+    def owned(*args, **kwargs):
+        child = real(*args, **kwargs)
+        children.append(child)
+        return child
+    with mock.patch.object(gitio, "HISTORY_STDERR_BYTES", 1024), \
+         mock.patch.object(gitio.subprocess, "Popen", side_effect=owned):
+        with pytest.raises(VitrError, match="limit"):
+            gitio._bounded_process([sys.executable, "-c",
+                f"import os,time; os.write({stream},b'x'*8192); time.sleep(20)"], 1024)
+    assert len(children) == 1 and children[0].poll() is not None
+    assert children[0].stdout.closed and children[0].stderr.closed
+
+
+def test_bounded_history_drains_both_streams():
+    actor = "import os\nfor i in range(64):\n os.write(1,b'o'*1024); os.write(2,b'e'*1024)"
+    assert gitio._bounded_process([sys.executable, "-c", actor], 65536) == b"o" * 65536
+
+
+def test_literal_historical_path_and_blob_on_existing_repository():
+    at = gitio.resolve(ROOT, "HEAD")
+    blob = gitio.historical_blob(ROOT, at, "README.md")
+    assert blob == gitio.tree(ROOT, at)["README.md"]
+    assert gitio.historical_content(ROOT, blob) == gitio.show(ROOT, at, "README.md")
+    assert gitio.historical_blob(ROOT, at, "missing-history-spec.json") is None
+
+
+@pytest.mark.parametrize("output", [b"bad", b"100644 blob " + b"a"*40 + b"\twrong\0",
+    b"040000 tree " + b"a"*40 + b"\tspec.json\0",
+    b"100644 blob " + b"a"*40 + b"\tspec.json\0" + b"100644 blob " + b"a"*40 + b"\tspec.json\0"])
+def test_malformed_historical_metadata_fails(output):
+    with mock.patch.object(gitio, "_historical_git", return_value=output):
+        with pytest.raises(VitrError, match="metadata"):
+            gitio.historical_blob(ROOT, "a"*40, "spec.json")
+
+
+def test_bounded_history_graph_cardinality_and_graph_output_caps():
+    current, parent = "a"*40, "b"*40
+    graph = f"{current} {parent}\n{parent}\n".encode()
+    with mock.patch.object(gitio, "_historical_git", return_value=graph) as reader:
+        assert gitio.ancestor_commits(ROOT, current, bounded=True) == [parent]
+        assert reader.call_args.kwargs["limit"] == gitio.HISTORY_GRAPH_BYTES
+        with mock.patch.object(gitio, "HISTORY_COMMITS", 1):
+            with pytest.raises(VitrError, match="count"):
+                gitio.ancestor_commits(ROOT, current, bounded=True)
+    with mock.patch.object(gitio, "_historical_git", return_value=b"invalid graph\n"):
+        with pytest.raises(VitrError, match="ancestor"):
+            gitio.ancestor_commits(ROOT, current, bounded=True)
+
+
+def test_historical_blob_cap_is_forwarded_and_literal_path_preserved():
+    with mock.patch.object(gitio, "_historical_git", return_value=b"{}") as read:
+        assert gitio.historical_content(ROOT, "a"*40) == b"{}"
+        assert read.call_args.kwargs["limit"] == gitio.HISTORY_BLOB_BYTES
+    with mock.patch.object(gitio, "_historical_git", return_value=b"") as read:
+        assert gitio.historical_blob(ROOT, "a"*40, "specs/[literal]*.json") is None
+        assert read.call_args.args[-2:] == ("--", "specs/[literal]*.json")
+        assert read.call_args.kwargs["limit"] == gitio.HISTORY_PATH_BYTES

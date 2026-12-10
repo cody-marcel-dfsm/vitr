@@ -1,0 +1,92 @@
+{
+  "acceptance": [
+    {
+      "criterion": "Historical same-path predecessor lookup reads exactly one literal full-tree path at one immutable ancestor, reads blob content by its returned blob ID, never lists a whole historical tree, and retains at most one decoded nonmatching historical document per lookup, with no cache keyed by every commit/path.",
+      "id": "A1"
+    },
+    {
+      "criterion": "Historical predecessor semantics are unchanged: ancestry is ordered by shortest parent distance then full SHA from the captured candidate only; the first occurrence with the requested seal returns immediately, including invalid content; repeated matching occurrences are one identity; an absent path is empty metadata; malformed JSON is a nonmatching document; exceeding any cap, malformed Git framing, a nonblob spec-path entry, a corrupt or unavailable object, or a failed Git command makes the check ERROR with a null verdict and a safe message before affected targets execute.",
+      "id": "A2"
+    },
+    {
+      "criterion": "Git stdout and stderr for incremental historical discovery are read through one bounded subprocess helper with the caps stated in the design (16MiB and 100000 commits for the ancestor graph, 64KiB for path metadata, 8MiB per blob, 64KiB stderr); pipes are drained without deadlock, the owned child is terminated and waited on when a cap is exceeded, and a many-history, large-unrelated-inventory measurement shows no historical whole-tree calls and no memory growth proportional to commits times unrelated files. Cap boundaries, stderr flood, malformed metadata and child cleanup are tested, and the native check and the command line check return identical results.",
+      "id": "A3"
+    },
+    {
+      "criterion": "Vault/docs/design/review-process.md (range check) and Vault/docs/architecture.md (check flow) define the bounded same-path historical lookup, and the change is published through ordinary source publication with all existing schema, API and package version fields unchanged.",
+      "id": "A4"
+    }
+  ],
+  "base": "b9a2b9cb3d8b5b2ca422f82d51b24526eb012797",
+  "change_class": "bug_fix",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": []
+  },
+  "data_types": [],
+  "findings": [],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md"
+  ],
+  "scope": [
+    "src/vitr/gitio.py",
+    "src/vitr/steps.py",
+    "tests/test_historical_replacements.py",
+    "tests/test_gitio.py",
+    "tests/test_check.py",
+    "tests/fakegit.py",
+    "tests/conftest.py",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/architecture.md"
+  ],
+  "seal": "ae5d0e61c03152cd66199c00aa9898821ee2f22e287a91d2b949a7832d0789a0",
+  "stamp": {
+    "engine": "claude",
+    "model": "claude-haiku-5-5",
+    "time": "2026-12-10T23:21:10Z",
+    "vitr": "0.0.1.dev0"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3",
+        "A4"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Proves bounded same-path lookup, exact nearest-occurrence semantics, cap and failure ERROR paths, and the documented contract for historical predecessor resolution.",
+      "target": "tests/test_historical_replacements.py"
+    },
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3",
+        "A4"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Proves the bounded gitio historical resolver and subprocess helper: literal path metadata, blob reads by ID, stdout and stderr caps, child termination and cleanup, and malformed framing.",
+      "target": "tests/test_gitio.py"
+    },
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3",
+        "A4"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "Proves check parity between the command line and native paths, unchanged independent component behavior, and ERROR before targets run on exceeded caps or unavailable objects.",
+      "target": "tests/test_check.py"
+    }
+  ],
+  "title": "Bound same-path predecessor discovery in the range check",
+  "verdict": "APPROVED"
+}

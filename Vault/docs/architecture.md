@@ -85,7 +85,7 @@ copy.
 **check.** Check the policy and resolve `base` and `HEAD`. Compare their trees for the changed
 code paths and the changed specifications. Reject changed code with no changed specification.
 Read candidate-committed specifications and have `spec.py` resolve and verify replacement components
-touching the changed specifications, including unchanged ancestors and successors. Missing predecessor identities resolve lazily from the same path in captured-candidate ancestry ordered by shortest parent distance then SHA, retaining immutable historical commit evidence. Reject invalid
+touching the changed specifications, including unchanged ancestors and successors. Bounded gitio.HistoricalPredecessors retains ancestry plus one transient decoded body, reading literal path metadata and immutable blobs without per-ancestor source trees (caps and failures follow the design). Missing predecessor identities resolve lazily from the same path in captured-candidate ancestry ordered by shortest parent distance then SHA, retaining immutable historical commit evidence. Reject invalid
 components and retain their per-path problems; independent valid components still run. Run each
 valid component's surviving tip at its own commit (`gitio.specification_commits`: the newest code
 commit of the range whose message has a `Spec:` line naming it, else the range's commit), in one candidate copy

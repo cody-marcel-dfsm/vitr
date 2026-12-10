@@ -21,7 +21,7 @@ from vitr.errors import VitrError
 _REAL = {name: getattr(gitio, name) for name in
          ("resolve", "exists", "tree", "show", "diff", "export", "materialize", "candidate_environment",
           "confine", "uncommitted", "listed", "specification_commits", "ancestor_commits",
-          "own_commits")}
+          "own_commits", "historical_blob", "historical_content")}
 _REPOSITORIES: dict[Path, "Repository"] = {}
 
 Entry = tuple[str, bytes]  # (mode, content); a symbolic link's content is its target
@@ -126,7 +126,7 @@ class Repository:
                 tokens += [("\n" if index == 0 else "") + f":{mode(old)} {mode(new)} {blob(old)} {blob(new)} {status}", path]
         return "".join(token + "\0" for token in tokens)
 
-    def ancestor_commits(self, candidate):
+    def ancestor_commits(self, candidate, bounded=False):
         candidate = self.resolve(candidate)
         lines = [" ".join([sha, *self.parents.get(sha, [])]) for sha in self.order]
         return gitio.ancestor_order("\n".join(lines), candidate)
@@ -201,6 +201,11 @@ def install():
         "confine": _serve("confine", lambda r, writable, call: call()),
         "uncommitted": _serve("uncommitted", Repository.uncommitted),
         "listed": _serve("listed", Repository.listed),
+        "historical_blob": _serve("historical_blob", lambda r, commit, path:
+                                  blob_id(r.files(commit)[path][1]) if path in r.files(commit) else None),
+        "historical_content": _serve("historical_content", lambda r, blob:
+                                     next(content for files in r.commits.values() for mode, content in files.values()
+                                          if blob_id(content) == blob)),
         "ancestor_commits": _serve("ancestor_commits", Repository.ancestor_commits),
         "specification_commits": _serve("specification_commits", Repository.specification_commits),
         "own_commits": _serve("own_commits", lambda r, base, commit, path, include, exclude, ignore:

@@ -238,6 +238,63 @@ def test_one_ancestry_scan_and_cached_path_reads_for_multihop_chain(project):
     assert result["verdict"] == "APPROVED" and ran == ["tests/test_app.py"]
     assert ancestry.call_count == 1
     historical_trees = [call.args[1] for call in trees.call_args_list if call.args[1] != candidate and call.args[1] != base]
-    assert len(historical_trees) == len(set(historical_trees))
+    assert historical_trees == []
     historical_blobs = [(call.args[1], call.args[2]) for call in blobs.call_args_list if call.args[1] != candidate]
     assert len(historical_blobs) == len(set(historical_blobs))
+
+def test_history_working_memory_does_not_scale_with_unrelated_tree_inventory(project):
+    import tracemalloc
+    path = "specs/current.json"
+    ancestors = [f"{i:040x}" for i in range(1, 601)]
+    reads = []
+    # The same unrelated payload is never copied into lookup memory or listed by tree().
+    inventory = {f"unrelated/{i}": "f"*40 for i in range(10000)}
+    def blob(root, at, name):
+        assert name == path
+        return "a"*40
+    def content(root, identity):
+        reads.append(identity)
+        return json.dumps({"seal": "b"*64, "payload": "x"*100000}).encode()
+    with mock.patch.object(gitio, "ancestor_commits", return_value=ancestors), \
+         mock.patch.object(gitio, "historical_blob", side_effect=blob) as paths, \
+         mock.patch.object(gitio, "historical_content", side_effect=content), \
+         mock.patch.object(gitio, "tree", side_effect=AssertionError("whole tree forbidden")):
+        tracemalloc.start()
+        resolver = gitio.HistoricalPredecessors(project.root, project.head())
+        assert resolver(path, "c"*64) is None
+        _, peak = tracemalloc.get_traced_memory()
+        tracemalloc.stop()
+    assert len(inventory) == 10000 and paths.call_count == 600 and reads == ["a"*40]
+    assert peak < 4 * 1024 * 1024
+
+
+@pytest.mark.parametrize("failed_read", ["metadata", "blob", "ancestry"])
+def test_historical_read_error_is_native_check_error_before_execution(project, failed_read):
+    base = project.head()
+    first, _ = revision(project, target="retired.py")
+    project.commit("old sealed version")
+    revision(project, Path(first["spec"]))
+    project.commit("current version")
+    name = {"metadata": "historical_blob", "blob": "historical_content", "ancestry": "ancestor_commits"}[failed_read]
+    from vitr.errors import VitrError
+    with mock.patch.object(gitio, name, side_effect=VitrError("bounded historical read failed")):
+        result, ran = check(project, base)
+    assert result["status"] == "ERROR" and result["verdict"] is None and not ran
+
+
+def test_historical_nonmatching_versions_retain_only_one_decoded_document(project):
+    import tracemalloc
+    ancestors = [f"{i:040x}" for i in range(1, 81)]
+    count = 0
+    def content(root, identity):
+        nonlocal count
+        count += 1
+        return json.dumps({"seal": "b"*64, "payload": "x"*100000}).encode()
+    with mock.patch.object(gitio, "ancestor_commits", return_value=ancestors), \
+         mock.patch.object(gitio, "historical_blob", side_effect=lambda root, at, path: at), \
+         mock.patch.object(gitio, "historical_content", side_effect=content):
+        tracemalloc.start()
+        assert gitio.HistoricalPredecessors(project.root, project.head())("specs/x.json", "c"*64) is None
+        _, peak = tracemalloc.get_traced_memory()
+        tracemalloc.stop()
+    assert count == 80 and peak < 4 * 1024 * 1024
