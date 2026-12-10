@@ -403,7 +403,7 @@ def test_unchanged_successor_runs_when_intermediate_changes_and_named_commit_is_
     assert d not in [e["path"] for e in result["specs"]]
 
 
-@pytest.mark.parametrize("problem", ["unknown", "fork", "duplicate", "bad-ancestor", "bad-json", "malformed"])
+@pytest.mark.parametrize("problem", ["unknown", "fork", "duplicate", "bad-ancestor", "bad-json", "malformed", "bad-shape"])
 def test_invalid_component_reports_paths_and_keeps_independent_obligations(project, problem, capsys):
     a = replacement(project, "Ancestor", target="retired.py")
     old = read_json(project.root / a)
@@ -416,16 +416,19 @@ def test_invalid_component_reports_paths_and_keeps_independent_obligations(proje
         write_json(project.root / a, old)
     if problem == "bad-json":
         project.write(a, "{bad JSON")
+    if problem == "bad-shape":
+        old["change_class"] = []
+        write_json(project.root / a, old)
     project.commit("historical inputs")
     base = head(project)
     # For invalid predecessors construct the new document through sealing of a test fixture;
     # the proposal path is exercised by the valid chain and fork cases.
-    if problem in ("bad-ancestor", "bad-json", "unknown", "malformed"):
+    if problem in ("bad-ancestor", "bad-json", "unknown", "malformed", "bad-shape"):
         from vitr import spec as specifications
         b = replacement(project, "Invalid component", target="dependent.py")
         doc = read_json(project.root / b)
         doc["replaces"] = {"unknown": "0" * 64, "malformed": [],
-                           "bad-ancestor": old["seal"], "bad-json": old["seal"]}[problem]
+                           "bad-ancestor": old["seal"], "bad-json": old["seal"], "bad-shape": old["seal"]}[problem]
         write_json(project.root / b, specifications.sealed(doc))
     else:
         b = replacement(project, "Changed successor", a, "dependent.py")

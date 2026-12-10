@@ -241,7 +241,10 @@ def replacement_entries(documents: dict[str, Any], read_problems: dict[str, list
             document = documents.get(path)
             errors = read_problems.get(path)
             if errors is None:
-                errors = verify(document, config)
+                try:
+                    errors = verify(document, config)
+                except (TypeError, AttributeError) as error:
+                    errors = [f"invalid specification shape: {error}"]
             entry = {"path": path, "seal": document.get("seal") if isinstance(document, dict) else None,
                      "problems": list(errors), "test": None}
             entries[path] = entry
