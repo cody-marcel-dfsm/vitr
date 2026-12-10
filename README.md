@@ -8,7 +8,7 @@ language model to apply that knowledge to change:
 - `vitr propose` reviews a proposed change and, on approval, writes a sealed specification:
   scope, acceptance criteria and the tests that prove them.
 - `vitr test` runs exactly the specification's tests. `vitr verify` checks the seal. `vitr check`
-  is a build's gate over a commit range: changed code needs a changed specification that verifies
+  checks a commit range for a build: changed code needs a changed specification that verifies
   and passes its tests.
 - `vitr review` reviews the finished change against the specification and the knowledge, reports
   every problem at once, blocks only on high risk, and re-examines only what changed.

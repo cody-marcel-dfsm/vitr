@@ -44,7 +44,7 @@ def signalling_flock(blocked):
     return mock.patch("fcntl.flock", flock)
 
 
-class Gate(FileRetriever):
+class Paced(FileRetriever):
     """A build or query that records its start in `log`, then waits for `proceed`."""
 
     def __init__(self, log, label, started, proceed):
@@ -101,12 +101,12 @@ def test_whole_runs_serialize(project):
     b_started, b_proceed = context.Event(), context.Event()
     b_proceed.set()
     done = context.Queue()
-    first = context.Process(target=run_reindex, args=(project.root, Gate(log, "A", a_started, a_proceed), done))
+    first = context.Process(target=run_reindex, args=(project.root, Paced(log, "A", a_started, a_proceed), done))
     first.start()
     assert a_started.wait(WAIT)
     assert not lock_is_free(config), "a running reindex holds the lock exclusively"
     second = context.Process(target=run_reindex,
-                             args=(project.root, Gate(log, "B", b_started, b_proceed), done, b_blocked))
+                             args=(project.root, Paced(log, "B", b_started, b_proceed), done, b_blocked))
     second.start()
     assert b_blocked.wait(WAIT), "the second reindex waits for the first"
     assert not b_started.is_set()
@@ -186,7 +186,7 @@ def test_query_keeps_its_build_through_publication_and_cleanup(project):
 
     querying, finish = context.Event(), context.Event()
     queries = context.Queue()
-    reader = context.Process(target=run_query, args=(project.root, Gate(None, "Q", querying, finish), queries))
+    reader = context.Process(target=run_query, args=(project.root, Paced(None, "Q", querying, finish), queries))
     reader.start()
     assert querying.wait(WAIT)
 

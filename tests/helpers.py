@@ -36,7 +36,7 @@ protected_effects = ["stored-data-format"]
 
 [policy.build]
 allow = ["deterministic"]
-gate = ["deterministic"]
+decides = ["deterministic"]
 """
 
 

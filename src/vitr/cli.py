@@ -35,7 +35,7 @@ def _parser() -> argparse.ArgumentParser:
         command = sub.add_parser(name, help=help_text)
         command.add_argument("spec", type=Path)
         command.add_argument("--context", default="implementation")
-    check = sub.add_parser("check", help="gate a commit range: changed code needs a changed specification that "
+    check = sub.add_parser("check", help="check a commit range: changed code needs a changed specification that "
                                          "verifies and passes its tests")
     check.add_argument("--base", required=True, help="the commit the range starts from")
     check.add_argument("--context", default="implementation")

@@ -13,6 +13,7 @@ from .errors import ConfigError
 CONFIG_NAME = "vitr.toml"
 STATE_DIR = ".vitr"
 CLASSES = ("deterministic", "model")
+POLICY_KEYS = ("allow", "decides", "change_classes", "require")
 TEST_MODES = ("changed", "spec")
 DEFAULT_COHORT_PATHS = 40
 COHORT_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
@@ -36,7 +37,7 @@ class ChangeClass:
 class Policy:
     context: str
     allow: tuple[str, ...]
-    gate: tuple[str, ...]
+    decides: tuple[str, ...]
     change_classes: tuple[str, ...] = ()
     require: tuple[str, ...] = ()
 
@@ -173,18 +174,24 @@ def parse(root: Path, data: dict[str, Any]) -> Config:
 
     policies = {}
     for context, value in _table(data, "policy").items():
+        if not isinstance(value, dict):
+            raise ConfigError(f"[policy.{context}] must be a table")
+        unknown = [key for key in value if key not in POLICY_KEYS]
+        if unknown:
+            raise ConfigError(f"[policy.{context}] has unknown key {unknown[0]!r}; its keys are allow, decides, "
+                              "change_classes and require")
         allow = _strings(value, "allow", f"policy.{context}")
-        gate = _strings(value, "gate", f"policy.{context}")
-        for listed in (*allow, *gate):
+        decides = _strings(value, "decides", f"policy.{context}")
+        for listed in (*allow, *decides):
             if listed not in CLASSES:
                 raise ConfigError(f"[policy.{context}] names unknown class {listed!r}")
-        if not set(gate) <= set(allow):
-            raise ConfigError(f"[policy.{context}] gate must be a subset of allow")
+        if not set(decides) <= set(allow):
+            raise ConfigError(f"[policy.{context}] decides must be a subset of allow")
         require = _strings(value, "require", f"policy.{context}")
         if not set(require) <= set(CLASSES):
             raise ConfigError(f"[policy.{context}] require names an unknown class")
         policies[context] = Policy(
-            context, allow, gate, _strings(value, "change_classes", f"policy.{context}"), require)
+            context, allow, decides, _strings(value, "change_classes", f"policy.{context}"), require)
 
     engines = _strings(reviewer, "engines", "reviewer") or ("claude",)
     models = reviewer.get("models", {})

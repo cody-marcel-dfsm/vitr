@@ -7,7 +7,8 @@ These rules hold for every change to Vitr. A change that breaks one is a high-ri
    files it names.
 2. **The determinism contract is explicit.** Every step declares whether it is deterministic or
    model-based, and every result records it. A project's policy decides where model steps run and
-   what they may gate. Vitr's architecture never forbids a model step in any context.
+   whether their results decide a verdict. Vitr's architecture never forbids a model step in any
+   context.
 3. **Every request is a fresh assessment.** Vitr never answers a request from an earlier result.
    Request identity exists to detect repeats, and a repeat is a quality event.
 4. **Knowledge is live.** The corpus, index, configuration and reviewer instructions are read as

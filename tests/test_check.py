@@ -143,7 +143,7 @@ def test_uncommitted_specification_edit_is_refused(project):
 
 
 def test_policy_and_unknown_base(project):
-    project.write("vitr.toml", CONFIG + '\n[policy.review_only]\nallow = ["model"]\ngate = ["model"]\n')
+    project.write("vitr.toml", CONFIG + '\n[policy.review_only]\nallow = ["model"]\ndecides = ["model"]\n')
     project.commit("policy")
     config = project.config()
     result = steps.check(config, head(project), "review_only")

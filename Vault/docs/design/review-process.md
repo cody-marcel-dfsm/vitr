@@ -47,24 +47,24 @@ Every Vitr step declares its determinism class, and every result records it.
 | `deterministic` | `verify`, `test`, `check`, request identity, seal checks, project checks | The same inputs always produce the same result. |
 | `model` | `ask`, `propose`, `review` | A model produces the result. Vitr records the request, engine and model it was produced from. Every request runs a fresh assessment against the current knowledge. |
 
-The project's determinism policy states, for each context, which classes may run and which may decide a gate. Contexts are `implementation` (before submission) and each named build stage. Nothing in Vitr's architecture prevents a model step in any context; the policy governs where model steps run and what authority their results carry.
+The project's determinism policy states, for each context, which classes may run and which decide the verdict (`decides`). Contexts are `implementation` (before submission) and each named build stage. Nothing in Vitr's architecture prevents a model step in any context; the policy governs where model steps run and what authority their results carry.
 
 ```toml
 [policy.implementation]
 allow = ["deterministic", "model"]
-gate = ["deterministic", "model"]
+decides = ["deterministic", "model"]
 
 [policy.build]
 allow = ["deterministic"]
-gate = ["deterministic"]
+decides = ["deterministic"]
 ```
 
-A project enables model-based validation in a build by adding `model` to that stage's policy. Controls apply to every model result used as a gate:
+A project enables model-based validation in a build by adding `model` to that stage's policy. A `[policy.<context>]` table holds exactly `allow`, `decides`, `change_classes` and `require`; `decides` is a subset of `allow`, and any other key, the retired `gate` included, fails the configuration plainly. Controls apply to every model result that decides a verdict:
 
 - **Provenance:** the receipt records the engine, model and request identity.
-- **Repeat detection:** a gate request matching an earlier request is recorded as a repeat, linked to the earlier attempts, and assessed fresh (see Request identity).
-- **Scope:** the policy can restrict a model gate to listed change classes or risk levels, and can require a deterministic gate alongside it.
-- **Visibility:** model-decided gates are marked as such in receipts, status and build output.
+- **Repeat detection:** a deciding request matching an earlier request is recorded as a repeat, linked to the earlier attempts, and assessed fresh (see Request identity).
+- **Scope:** `change_classes` restricts a deciding model step to the listed change classes, and `require = ["deterministic"]` requires a passing `vitr test` on the same code before a deciding review runs.
+- **Visibility:** every propose and review result and every receipt carries `decides`, and a receipt records `decided_by`.
 
 ## Verdicts
 
@@ -79,7 +79,7 @@ Every model step returns a status and, when complete, a verdict.
 | `ERROR` | none | The step failed: the reviewer process failed, the completing answer was malformed, or the run is missing. | 3 |
 | `POLICY` | none | The project's policy does not allow the step in this context. | 4 |
 
-`INCOMPLETE` and `ERROR` never approve and never invent a defect.
+`INCOMPLETE` and `ERROR` never approve and never invent a defect. A result whose class the context's policy does not list in `decides` carries `"decides": false`: it reports its status and verdict, and exits 0.
 
 ## Findings
 
@@ -372,11 +372,11 @@ cohorts = { governance = ["docs/**", "src/policy/**"], implementation = ["src/**
 
 [policy.implementation]
 allow = ["deterministic", "model"]
-gate = ["deterministic", "model"]
+decides = ["deterministic", "model"]
 
 [policy.build]
 allow = ["deterministic"]
-gate = ["deterministic"]
+decides = ["deterministic"]
 ```
 
 `[spec.required_fields]` is optional. It maps each field every specification must carry to a description of what it holds, for example:
@@ -424,7 +424,7 @@ Vitr discovers extensions through Python entry points:
 | `vitr propose <file>` | Reviews a proposal and writes a sealed specification on approval. |
 | `vitr verify <spec>` | Checks a specification's shape, seal, coverage and base. Deterministic. |
 | `vitr test <spec>` | Runs the specification's tests on the committed code and records the result against its code digest. Deterministic. |
-| `vitr check --base <commit>` | Gates the range from `base` to `HEAD` for a build. Deterministic. See The range check. |
+| `vitr check --base <commit>` | Checks the range from `base` to `HEAD` for a build. Deterministic. See The range check. |
 | `vitr review` | Reviews the finished change and writes a receipt on approval. |
 | `vitr reindex [--index <name>]...` | Rebuilds every configured index, or the named ones, completely from the current sources, and publishes each new build atomically. Deterministic. See Indexes. |
 | `vitr status` | Shows the current series, open findings, coverage and each index's freshness. |

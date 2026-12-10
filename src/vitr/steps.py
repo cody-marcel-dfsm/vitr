@@ -31,8 +31,9 @@ def require(config: Config, context: str, determinism: str) -> Policy:
     return policy
 
 
-def gates(policy: Policy, determinism: str, change_class: str | None) -> bool:
-    if determinism not in policy.gate:
+def decides(policy: Policy, determinism: str, change_class: str | None) -> bool:
+    """Whether a result of this class decides the verdict and the exit code in this policy's context."""
+    if determinism not in policy.decides:
         return False
     if determinism == "model" and policy.change_classes and change_class not in policy.change_classes:
         return False
@@ -47,8 +48,8 @@ def exit_code(result: dict[str, Any]) -> int:
     if result.get("status") == "ERROR":
         return EXIT_ERROR
     if result.get("status") == "INCOMPLETE":
-        return EXIT_INCOMPLETE if result.get("gate", True) else EXIT_APPROVED
-    if result.get("verdict") == "REJECTED" and result.get("gate", True):
+        return EXIT_INCOMPLETE if result.get("decides", True) else EXIT_APPROVED
+    if result.get("verdict") == "REJECTED" and result.get("decides", True):
         return EXIT_REJECTED
     return EXIT_APPROVED
 
@@ -362,7 +363,7 @@ def complete_propose(config: Config, run: str, answer: dict[str, Any],
     stamp = {"vitr": __version__, "engine": name, "model": model, "time": utc_now()}
     result = {"step": "propose", "class": "model", "engine": name, "model": model,
               "status": answer["status"], "verdict": None, "missing": answer.get("missing"),
-              "gate": gates(policy, "model", answer.get("change_class")), "run": run}
+              "decides": decides(policy, "model", answer.get("change_class")), "run": run}
     if answer["status"] == "COMPLETE":
         counter = {"next_finding": 1}
         values, field_problems = specs.field_values(answer["fields"], config)
@@ -482,7 +483,7 @@ def test(config: Config, path: Path, context: str = "implementation") -> dict[st
 # check ------------------------------------------------------------------
 
 def check(config: Config, base: str, context: str = "implementation") -> dict[str, Any]:
-    """The build's gate over a range: code changed from `base` to HEAD needs a changed
+    """The build's check of a range: code changed from `base` to HEAD needs a changed
     specification, and every changed specification must verify and pass its tests."""
     try:
         require(config, context, "deterministic")
@@ -621,8 +622,8 @@ def assemble_review(config: Config, path: Path, commit: str = "HEAD", request: s
         request_text, request_sha = review_identity(document["seal"], request, code_sha)
         record.update(commit=commit, code_sha256=code_sha, request_sha256=request_sha, spec=document["seal"])
 
-        gate = gates(policy, "model", document["change_class"])
-        if gate and "deterministic" in policy.require:
+        deciding = decides(policy, "model", document["change_class"])
+        if deciding and "deterministic" in policy.require:
             tested = store.test_result(document["seal"], code_sha)
             if not tested or tested["verdict"] != "APPROVED":
                 raise PolicyError(f"The {context} policy requires a passing `vitr test` for this code first")
@@ -682,7 +683,7 @@ def assemble_review(config: Config, path: Path, commit: str = "HEAD", request: s
         record["related"] = [r["run"] for r in related]
         _save_pending(store, run_id, {"record": record, "inputs": {
             "document": document, "commit": commit, "code_sha256": code_sha,
-            "request_sha256": request_sha, "gate": gate, "changed": changed,
+            "request_sha256": request_sha, "decides": deciding, "changed": changed,
             "cohorts": [{"name": name, "paths": paths} for name, paths in cohorts.items()],
             "split": split}}, list(prompts.items()))
     except (VitrError, OSError, ValueError) as error:
@@ -737,11 +738,13 @@ def complete_review(config: Config, run: str, outcomes: dict[str | None, dict[st
         commit = inputs["commit"]
         code_sha = inputs["code_sha256"]
         request_sha = inputs["request_sha256"]
-        gate = inputs["gate"]
+        if "decides" not in inputs:
+            raise VitrError("This review was assembled by an earlier Vitr; assemble it again with `vitr review`")
+        deciding = inputs["decides"]
         changed = inputs["changed"]
         models = list(dict.fromkeys(o["model"] for o in outcomes.values() if o["model"]))
         result = {"step": "review", "class": "model", "engine": name, "model": ", ".join(models) or None,
-                  "gate": gate, "status": "COMPLETE", "verdict": None, "missing": None,
+                  "decides": deciding, "status": "COMPLETE", "verdict": None, "missing": None,
                   "spec": document["seal"], "commit": commit, "code_sha256": code_sha,
                   "request_sha256": request_sha, "run": run}
         if split:
@@ -773,7 +776,7 @@ def complete_review(config: Config, run: str, outcomes: dict[str | None, dict[st
             if verdict == "APPROVED":
                 receipt = {"kind": "vitr-receipt/1", "spec": document["seal"], "commit": commit,
                            "code_sha256": code_sha, "request_sha256": request_sha, "context": record["context"],
-                           "decided_by": "model", "gate": gate, "engine": name, "model": result["model"],
+                           "decided_by": "model", "decides": deciding, "engine": name, "model": result["model"],
                            "vitr": __version__, "time": utc_now(), "references": references,
                            "open_findings": [f["id"] for f in still_open]}
                 if split:

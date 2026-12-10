@@ -40,11 +40,11 @@ cohort_paths = 40
 
 [policy.implementation]
 allow = ["deterministic", "model"]
-gate = ["deterministic", "model"]
+decides = ["deterministic", "model"]
 
 [policy.build]
 allow = ["deterministic"]
-gate = ["deterministic"]
+decides = ["deterministic"]
 """
 
 INSTRUCTIONS = """\

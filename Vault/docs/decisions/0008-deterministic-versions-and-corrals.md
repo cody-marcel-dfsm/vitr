@@ -12,5 +12,5 @@ Classifications carry the project's protected effects and authentication impact 
 
 ## Rejected options
 
-- **Request-gated format versions.** Rejected: the maintainer set versioning as deterministic code, with nothing written as requiring an explicit request for a version change.
+- **Format versions changed only on request.** Rejected: the maintainer set versioning as deterministic code, with nothing written as requiring an explicit request for a version change.
 - **An API-version request classification.** Rejected: public API versions are a consuming project's vocabulary, which constitution rule 1 keeps out of Vitr, and no code changes a public API version, so there is no request to record.

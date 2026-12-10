@@ -6,8 +6,8 @@ Status: accepted, 2026-11-27.
 
 Vitr's purpose is to apply a model to a project's knowledge. `ask`, `propose` and `review` are
 model steps. Each project's determinism policy states, per context, which classes of step may run
-and which may decide a gate. A project that allows only deterministic gates in its builds says so
-in its policy.
+and which decide the verdict (`decides`). A project whose builds take their verdict from deterministic
+steps alone says so in its policy.
 
 ## Rejected options
 

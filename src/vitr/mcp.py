@@ -40,7 +40,7 @@ TOOLS = [
      "inputSchema": {"type": "object", "required": ["spec"], "properties": {"spec": _SPEC, "context": _CONTEXT}}},
     {"name": "test", "description": "Run exactly the specification's tests on the committed code. Deterministic.",
      "inputSchema": {"type": "object", "required": ["spec"], "properties": {"spec": _SPEC, "context": _CONTEXT}}},
-    {"name": "check", "description": "Gate the range from a base commit to HEAD: changed code needs a changed "
+    {"name": "check", "description": "Check the range from a base commit to HEAD: changed code needs a changed "
                                      "specification that verifies and passes its tests. Deterministic.",
      "inputSchema": {"type": "object", "required": ["base"],
                      "properties": {"base": {"type": "string", "description": "the commit the range starts from"},

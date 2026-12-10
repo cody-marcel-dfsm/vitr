@@ -13,12 +13,6 @@ from helpers import (Project, ScriptedEngine, finding, indexed_project, proposal
 
 
 class ConfigTests(unittest.TestCase):
-    def test_gate_must_be_subset_of_allow(self):
-        with self.assertRaises(ConfigError):
-            parse(Path("."), {"project": {"name": "x"}, "change_classes": {"docs": {}},
-                              "code": {"include": ["src/**"]},
-                              "policy": {"build": {"allow": ["deterministic"], "gate": ["model"]}}})
-
     def test_code_include_required(self):
         with self.assertRaises(ConfigError):
             parse(Path("."), {"project": {"name": "x"}, "change_classes": {"docs": {}}})

@@ -1,0 +1,208 @@
+{
+  "acceptance": [
+    {
+      "criterion": "A `[policy.<context>]` table with `decides = [\"deterministic\", \"model\"]` and a matching `allow` parses, and the resulting `Policy` carries those classes in its `decides` field; `Policy` has no `gate` field.",
+      "id": "A1"
+    },
+    {
+      "criterion": "A `[policy.<context>]` table whose `decides` lists a class that `allow` does not (for example `decides = [\"model\"]` with `allow = [\"deterministic\"]`) fails with `ConfigError`.",
+      "id": "A2"
+    },
+    {
+      "criterion": "A `[policy.<context>]` table carrying any key other than `allow`, `decides`, `change_classes` and `require` fails with a `ConfigError` that names the context and the unknown key and lists the accepted keys; a table carrying `gate` fails this way, and `gate` is not read as an alias.",
+      "id": "A3"
+    },
+    {
+      "criterion": "`exit_code` reads `decides`: a `REJECTED` result with `decides` false exits 0 and with `decides` true exits 1.",
+      "id": "A4"
+    },
+    {
+      "criterion": "An approved review's result and its receipt carry a boolean `decides` and no `gate` key, and the receipt's `kind` is still `vitr-receipt/1`.",
+      "id": "A5"
+    },
+    {
+      "criterion": "A completed propose result carries a boolean `decides` and no `gate` key.",
+      "id": "A6"
+    },
+    {
+      "criterion": "The starter `vitr.toml` written by `vitr init` parses under the new policy parser, sets `decides` in its policy tables and carries no `gate` key.",
+      "id": "A7"
+    },
+    {
+      "criterion": "The command line help for `check` and the MCP `check` tool description describe checking a commit range and do not contain the word \"gate\" in any letter case.",
+      "id": "A8"
+    }
+  ],
+  "base": "ec04ce35da719180cf174e5613f18891fc1d7185",
+  "change_class": "bug_fix",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract",
+      "determinism-contract"
+    ]
+  },
+  "data_types": [
+    "vitr.config.Policy",
+    "vitr-receipt/1",
+    "review result",
+    "propose result",
+    "review pending inputs"
+  ],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "A unit test writes pending review inputs carrying `gate` and no `decides`, completes the run, and gets a plain Vitr error rather than a `KeyError`."
+      ],
+      "affected_paths": [
+        "src/vitr/steps.py"
+      ],
+      "id": "F001",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "`src/vitr/steps.py` `assemble_review` saves `\"gate\": gate` in the pending inputs (line 685) and `complete_review` reads `inputs[\"gate\"]` (line 740). After the rename, completing a run assembled by the earlier code looks up a key that is not there and raises a bare `KeyError`, which is not a `VitrError`.",
+      "required_behavior": "Completing a review whose pending inputs lack `decides` fails plainly with a Vitr error that tells the user to assemble the review again. It does not read `gate` as an alias and does not raise an unhandled `KeyError`.",
+      "risk": "low",
+      "state": "open",
+      "summary": "The proposal does not say what happens to a review assembled before the rename and completed after it. Its stored pending inputs carry `gate`, and completion would read `decides`."
+    },
+    {
+      "acceptance_checks": [
+        "Decision 0009 lists the alias among its rejected options and states the receipt field rename as a correction within the current format, without relying on decision 0004."
+      ],
+      "affected_paths": [
+        "Vault/docs/decisions/0009-decides-not-gate.md"
+      ],
+      "id": "F002",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "Read `Vault/docs/decisions/0004-clean-open-source-design.md`, section Decision: it excludes compatibility readers, aliases and migration shims for the in-house reviewers Vitr replaces, and says nothing about Vitr's own earlier keys. Compare the proposal's Governing design entry for decision 0004.",
+      "required_behavior": "Decision 0009 states on its own authority that `gate` is rejected plainly with no alias and records the alias as a rejected option. It also records that renaming the result and receipt field is a correction within `vitr-receipt/1` under governance principle 4. It does not attribute the no-alias rule to decision 0004.",
+      "risk": "low",
+      "state": "open",
+      "summary": "The proposal cites decision 0004 as ruling out aliases for earlier formats or keys, but 0004 only covers compatibility with the in-house reviewers Vitr replaces. The no-alias rule for Vitr's own retired key rests on the new decision 0009 alone."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0001-model-steps-governed-by-policy.md",
+    "Vault/docs/decisions/0004-clean-open-source-design.md",
+    "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md"
+  ],
+  "scope": [
+    "src/vitr/config.py",
+    "src/vitr/steps.py",
+    "src/vitr/init.py",
+    "src/vitr/cli.py",
+    "src/vitr/mcp.py",
+    "vitr.toml",
+    "README.md",
+    "tests/helpers.py",
+    "tests/test_core.py",
+    "tests/test_check.py",
+    "tests/test_index_concurrency.py",
+    "tests/test_policy_decides.py",
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0001-model-steps-governed-by-policy.md",
+    "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md",
+    "Vault/docs/decisions/0009-decides-not-gate.md",
+    "Vault/proposals/0002-vault.md",
+    "Vault/proposals/0014-decides-replaces-gate.md"
+  ],
+  "seal": "71b3f094c72eed0c7f1a0f9ebea5374f2a016f54bf6a8252b62522ebea7ca3cb",
+  "stamp": {
+    "engine": "claude",
+    "model": "claude-fable-5-2",
+    "time": "2026-12-10T00:54:40Z",
+    "vitr": "0.0.1.dev0"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Proves `decides` parses into `Policy.decides`.",
+      "target": "tests/test_policy_decides.py::test_policy_reads_decides"
+    },
+    {
+      "covers": [
+        "A2"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Proves a `decides` class outside `allow` is a `ConfigError`.",
+      "target": "tests/test_policy_decides.py::test_decides_must_be_subset_of_allow"
+    },
+    {
+      "covers": [
+        "A3"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "Proves a policy table carrying `gate` fails with a `ConfigError` naming the key and the accepted keys, with no alias.",
+      "target": "tests/test_policy_decides.py::test_retired_gate_key_fails_plainly"
+    },
+    {
+      "covers": [
+        "A3"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "Proves any other unknown policy key is rejected the same way, naming the key.",
+      "target": "tests/test_policy_decides.py::test_unknown_policy_key_fails_plainly"
+    },
+    {
+      "covers": [
+        "A4"
+      ],
+      "id": "T5",
+      "layer": "unit",
+      "purpose": "Proves the exit code of a `REJECTED` result follows `decides`.",
+      "target": "tests/test_policy_decides.py::test_non_deciding_rejection_exits_zero"
+    },
+    {
+      "covers": [
+        "A5"
+      ],
+      "id": "T6",
+      "layer": "unit",
+      "purpose": "Proves an approved review's result and `vitr-receipt/1` receipt carry `decides` and no `gate`.",
+      "target": "tests/test_policy_decides.py::test_review_result_and_receipt_carry_decides"
+    },
+    {
+      "covers": [
+        "A6"
+      ],
+      "id": "T7",
+      "layer": "unit",
+      "purpose": "Proves a completed propose result carries `decides` and no `gate`.",
+      "target": "tests/test_policy_decides.py::test_propose_result_carries_decides"
+    },
+    {
+      "covers": [
+        "A7"
+      ],
+      "id": "T8",
+      "layer": "unit",
+      "purpose": "Proves the starter configuration parses and uses `decides`.",
+      "target": "tests/test_policy_decides.py::test_starter_config_uses_decides"
+    },
+    {
+      "covers": [
+        "A8"
+      ],
+      "id": "T9",
+      "layer": "unit",
+      "purpose": "Proves both transports describe `check` without the retired word.",
+      "target": "tests/test_policy_decides.py::test_check_descriptions_do_not_say_gate"
+    }
+  ],
+  "title": "Rename the policy key and result field `gate` to `decides` and reject unknown policy keys",
+  "verdict": "APPROVED"
+}

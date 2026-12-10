@@ -3,7 +3,7 @@
 **Problem:** Vitr's knowledge is spread across `docs/`, `proposals/` and `specs/`, with no
 architecture document describing its components and data flow, and a constitution that covers
 Vitr's own rules but none of the governance principles its reviewer is meant to enforce (one owner
-per concern, approved facts only, contract-first design, a format-version gate, evidence-based
+per concern, approved facts only, contract-first design, a format-version request rule, evidence-based
 approval, no secrets in public source).
 
 **Cause:** The repository grew from a single design document; knowledge placement was never set.
