@@ -96,13 +96,13 @@ def _open_failure(store, step, context, error):
     return result
 
 
-def _awaiting_result(step, run, engine, prompts):
+def _awaiting_result(step, run, engine, prompts, answer_step=None):
     """The reviewer's call: the run id, its prompts, and the answer schema."""
     return {"step": step, "class": "model", "status": "AWAITING_REVIEWER",
             "verdict": None, "run": run, "engine": engine, "model": None,
             "prompts": [{"cohort": cohort, "prompt": prompt.text()}
                         for cohort, prompt in prompts],
-            "schema": schema(step)}
+            "schema": schema(answer_step or step)}
 
 
 def _save_pending(store, run, pending, prompts):
@@ -165,7 +165,7 @@ def _rooted(config, value):
 
 
 def _run_engine(config: Config, step: str, engine: str, prompt: str, run_dir: Path,
-                cwd: Path | None = None) -> tuple[dict[str, Any], str]:
+                cwd: Path | None = None, answer_step: str | None = None) -> tuple[dict[str, Any], str]:
     """Run one reviewer process and return its structured answer and model.
 
     The command line runs a fresh agent-CLI session as the reviewer. The
@@ -173,7 +173,7 @@ def _run_engine(config: Config, step: str, engine: str, prompt: str, run_dir: Pa
     """
     run = extensions.engine(engine)
     answer = run(EngineRequest(
-        prompt=prompt, schema=schema(step), cwd=cwd or config.root, run_dir=run_dir,
+        prompt=prompt, schema=schema(answer_step or step), cwd=cwd or config.root, run_dir=run_dir,
         timeout=config.budget(step), model=config.models.get(engine), effort=config.efforts.get(engine),
         read_dirs=(config.root,) if cwd else ()))
     write_json(run_dir / "answer.json", answer.answer)
@@ -358,7 +358,7 @@ def _base_only_binding(config: Config, revise: Path, proposal_commit: str, base:
     except (OSError, ValueError, TypeError, AttributeError) as error:
         raise VitrError(f"Cannot read or verify base-only original: {error}") from error
     candidate = copy.deepcopy({key: value for key, value in committed.items()
-                               if key not in ("seal", "stamp", "findings")})
+                               if key not in ("seal", "stamp", "findings", "reconciles", "reconciliation")})
     candidate.update(base=base, replaces=committed["seal"])
     return committed, candidate
 
@@ -372,9 +372,84 @@ def _bound_propose_answer(answer, candidate):
     return effective
 
 
+def _reconciliation_binding(config, sources, proposal_commit, base, out):
+    if not isinstance(sources, list) or len(sources) < 2 or any(not isinstance(path, (str, Path)) for path in sources):
+        raise VitrError("Reconciliation requires at least two specification paths")
+    originals, source_paths = [], []
+    directory = config.path(config.specs).resolve()
+    for source in sources:
+        path = _rooted(config, source).resolve()
+        try:
+            path.relative_to(directory)
+            relative = path.relative_to(config.root.resolve()).as_posix()
+        except ValueError:
+            raise VitrError("Reconciliation sources must be inside the configured specs directory") from None
+        if not relative.endswith(".json"):
+            raise VitrError("Reconciliation sources must be JSON specification paths")
+        original, _ = _base_only_binding(config, path, proposal_commit, base)
+        originals.append(original)
+        source_paths.append(relative)
+    seals = [document["seal"] for document in originals]
+    if len(set(source_paths)) != len(source_paths) or len(set(seals)) != len(seals):
+        raise VitrError("Reconciliation sources must have unique paths and seals")
+    documents, unreadable = {}, {}
+    prefix = directory.relative_to(config.root.resolve()).as_posix().rstrip("/") + "/"
+    if prefix == "./":
+        prefix = ""
+    for path in sorted(gitio.tree(config.root, proposal_commit)):
+        if path.startswith(prefix) and path.endswith(".json"):
+            try:
+                documents[path] = json.loads(gitio.show(config.root, proposal_commit, path))
+            except ValueError as error:
+                unreadable[path] = [str(error)]
+    entries = specs.replacement_entries(documents, unreadable, source_paths, config,
+        gitio.HistoricalPredecessors(config.root, proposal_commit), allow_forks=True)
+    problems = [problem for entry in entries for problem in entry["problems"]]
+    if problems:
+        raise VitrError("Invalid reconciliation ancestry: " + "; ".join(dict.fromkeys(problems)))
+    closure = {entry["seal"]: next(document for document in documents.values()
+        if isinstance(document, dict) and document.get("seal") == entry["seal"]) for entry in entries}
+    adjacent = {identity: set() for identity in closure}
+    parents = set()
+    for identity, document in closure.items():
+        for parent in specs.parent_seals(document):
+            adjacent[identity].add(parent)
+            adjacent[parent].add(identity)
+            parents.add(parent)
+    reached, pending = set(), [seals[0]]
+    while pending:
+        identity = pending.pop()
+        if identity not in reached:
+            reached.add(identity)
+            pending.extend(adjacent[identity] - reached)
+    if reached != set(closure) or set(seals) != set(closure) - parents:
+        raise VitrError("Reconciliation inputs must be all active tips of exactly one component")
+    protected_paths = [entry["path"] for entry in entries]
+    if out is not None and _rooted(config, out).resolve() in {config.path(path).resolve() for path in protected_paths}:
+        raise VitrError("Reconciliation output must preserve original specification paths")
+    return sorted(originals, key=lambda document: document["seal"]), closure, protected_paths
+
+
+def _reconciliation_values(answer, config, originals):
+    allowed = set(config.required_fields)
+    for original in originals:
+        allowed.update(original.get("fields", {}))
+    values, problems = specs.field_values(answer["fields"], config)
+    for name in allowed - set(config.required_fields):
+        found = [entry["value"] for entry in answer["fields"] if entry["name"] == name]
+        if len(found) > 1 or any(specs.blank(value) for value in found):
+            problems.append("Invalid reconciliation extension field " + name)
+        elif found:
+            values[name] = found[0]
+    unknown = sorted({entry["name"] for entry in answer["fields"]} - allowed)
+    problems.extend("Unknown reconciliation extension field " + name for name in unknown)
+    return values, problems
+
+
 def assemble_propose(config: Config, proposal: str, revise: Path | None = None,
                      out: Path | None = None, context: str = "implementation",
-                     engine: str = "caller", base: str | None = None, base_only: bool = False) -> dict[str, Any]:
+                     engine: str = "caller", base: str | None = None, base_only: bool = False,
+                     reconcile: list[Path] | None = None) -> dict[str, Any]:
     """Assemble a propose: build the reviewer prompt and open the run.
 
     Returns the reviewer's call: the run id, the prompt, and the answer
@@ -394,6 +469,8 @@ def assemble_propose(config: Config, proposal: str, revise: Path | None = None,
             raise VitrError("base_only must be a boolean")
         if base_only and (revise is None or base is None):
             raise VitrError("Base-only revision requires explicit --revise and --base")
+        if reconcile is not None and (revise is not None or base_only):
+            raise VitrError("Reconciliation is exclusive with revise and base_only")
         record["base_only"] = base_only
         if base is not None and (not isinstance(base, str) or not base.strip()):
             raise VitrError("The proposal base must be a nonblank commit revision")
@@ -412,6 +489,9 @@ def assemble_propose(config: Config, proposal: str, revise: Path | None = None,
             record["preserved_from"] = replaced["seal"]
         else:
             replaced = read_json(_rooted(config, revise)) if revise else None
+        originals, closure, protected_paths = [], {}, []
+        if reconcile is not None:
+            originals, closure, protected_paths = _reconciliation_binding(config, reconcile, proposal_commit, base, out)
         knowledge = corpus.gather(config, proposal)
         prompt = Prompt(config, "propose")
         prompt.corpus(config, knowledge)
@@ -425,6 +505,10 @@ def assemble_propose(config: Config, proposal: str, revise: Path | None = None,
         if base_only:
             prompt.data("native revision mode", {"revision_mode": "base-only", "preserved_from": replaced["seal"]})
             prompt.data("fixed base-only candidate", bound_candidate)
+        if originals:
+            prompt.data("native reconciliation sources", originals)
+            prompt.data("authenticated reconciliation ancestry", closure)
+            prompt.data("native reconciliation obligations", list(specs.OBLIGATIONS))
         prompt.data("proposal", proposal)
         _save_pending(store, run_id, {"record": record, "inputs": {
             "proposal": proposal,
@@ -432,6 +516,7 @@ def assemble_propose(config: Config, proposal: str, revise: Path | None = None,
             "out": str(_rooted(config, out)) if out else None,
             "base": base, "proposal_commit": proposal_commit, "requested_base": requested_base, "replaced": replaced,
             "base_only": base_only, "bound_candidate": bound_candidate,
+            "reconciliation_sources": originals, "reconciliation_paths": protected_paths,
             "private_texts": knowledge.private_texts()}}, [(None, prompt)])
     except VitrError as error:
         result = failure("propose", "model", error)
@@ -439,7 +524,8 @@ def assemble_propose(config: Config, proposal: str, revise: Path | None = None,
         store.save_run({**record, **result})
         return result
     store.save_run({**record, "status": "AWAITING_REVIEWER", "verdict": None})
-    return _awaiting_result("propose", run_id, engine, [(None, prompt)])
+    return _awaiting_result("propose", run_id, engine, [(None, prompt)],
+                            "propose-reconcile" if originals else None)
 
 
 def complete_propose(config: Config, run: str, answer: dict[str, Any],
@@ -454,7 +540,8 @@ def complete_propose(config: Config, run: str, answer: dict[str, Any],
     pending = _load_pending(store, run, "propose")
     record = pending["record"]
     inputs = pending["inputs"]
-    problems = validate_answer("propose", answer)
+    originals = inputs.get("reconciliation_sources", [])
+    problems = validate_answer("propose-reconcile" if originals else "propose", answer)
     if problems:
         raise InvalidAnswer("The answer is not a valid propose answer: " + "; ".join(problems))
     write_json(store.run_dir(run) / "answer.json", answer)
@@ -470,9 +557,16 @@ def complete_propose(config: Config, run: str, answer: dict[str, Any],
         result.update(revision_mode="base-only", preserved_from=inputs["replaced"]["seal"])
     if answer["status"] == "COMPLETE":
         counter = {"next_finding": 1}
-        values, field_problems = specs.field_values(answer["fields"], config)
+        values, field_problems = (_reconciliation_values(answer, config, originals) if originals else
+                                  specs.field_values(answer["fields"], config))
+        correspondence_gaps = []
+        if originals:
+            comparison = copy.deepcopy(answer)
+            comparison["fields"] = values
+            comparison.update(replaces=originals[0]["seal"], reconciles=[item["seal"] for item in originals[1:]])
+            correspondence_gaps = specs.reconciliation_problems(comparison, {item["seal"]: item for item in originals})
         try:
-            target_gaps = _target_gaps(config, copy.deepcopy(answer) if inputs.get("base_only") else answer)
+            target_gaps = _target_gaps(config, copy.deepcopy(answer) if inputs.get("base_only") or originals else answer)
         except VitrError as error:
             result.update(status="ERROR", verdict=None, message=str(error))
             store.save_run({**record, **result})
@@ -480,16 +574,16 @@ def complete_propose(config: Config, run: str, answer: dict[str, Any],
             return result
         try:
             project_findings = _project_checks(config, "propose",
-                                               copy.deepcopy(answer) if inputs.get("base_only") else answer)
+                                               copy.deepcopy(answer) if inputs.get("base_only") or originals else answer)
         except Exception as error:
-            if not inputs.get("base_only"):
+            if not inputs.get("base_only") and not originals:
                 raise
             result.update(status="ERROR", verdict=None, message=f"Base-only project check failed: {error}")
             store.save_run({**record, **result})
             _drop_pending(store, run)
             return result
         findings = [{**_settled(f), "id": _number(counter), "origin": "initial", "state": "open"}
-                    for f in [*answer["findings"], *_field_gaps(field_problems), *target_gaps,
+                    for f in [*answer["findings"], *_field_gaps([*field_problems, *correspondence_gaps]), *target_gaps,
                               *project_findings]]
         blocked = any(f["risk"] == "high" for f in findings)
         result.update(verdict="REJECTED" if blocked else "APPROVED", findings=findings,
@@ -505,10 +599,13 @@ def complete_propose(config: Config, run: str, answer: dict[str, Any],
                 document = copy.deepcopy(inputs["bound_candidate"])
                 document.update(findings=findings, verdict="APPROVED", stamp=stamp)
             else:
-                if config.required_fields:
+                if config.required_fields or (originals and values):
                     document["fields"] = values
                 if inputs["replaced"]:
                     document["replaces"] = inputs["replaced"].get("seal")
+            if originals:
+                document.update(replaces=originals[0]["seal"], reconciles=[item["seal"] for item in originals[1:]],
+                                reconciliation=copy.deepcopy(answer["reconciliation"]))
             document = specs.sealed(document)
             # Scan against the corpus the reviewer was given at assembly, so a
             # corpus edit before completion cannot let its private text through.
@@ -519,8 +616,12 @@ def complete_propose(config: Config, run: str, answer: dict[str, Any],
                 result.update(status="INCOMPLETE", verdict=None, missing="; ".join(problems))
             else:
                 path = Path(inputs["out"]) if inputs["out"] else specs.default_path(config, document["title"])
-                write_json(path, document)
-                result.update(spec=str(path), seal=document["seal"])
+                if originals and path.resolve() in {_rooted(config, original).resolve()
+                                                    for original in inputs["reconciliation_paths"]}:
+                    result.update(status="ERROR", verdict=None, message="Reconciliation output must preserve original specification paths")
+                else:
+                    write_json(path, document)
+                    result.update(spec=str(path), seal=document["seal"])
     store.save_run({**record, **result})
     _drop_pending(store, run)
     return result
@@ -528,7 +629,7 @@ def complete_propose(config: Config, run: str, answer: dict[str, Any],
 
 def propose(config: Config, proposal: str, engine: str | None = None, revise: Path | None = None,
             out: Path | None = None, context: str = "implementation", base: str | None = None,
-            base_only: bool = False) -> dict[str, Any]:
+            base_only: bool = False, reconcile: list[Path] | None = None) -> dict[str, Any]:
     """Propose from the command line: assemble, then a fresh agent-CLI session answers."""
     store = records.Store(config)
     try:
@@ -536,13 +637,13 @@ def propose(config: Config, proposal: str, engine: str | None = None, revise: Pa
         name = _engine_name(config, engine)
     except VitrError as error:
         return _open_failure(store, "propose", context, error)
-    assembled = assemble_propose(config, proposal, revise, out, context, engine=name, base=base, base_only=base_only)
+    assembled = assemble_propose(config, proposal, revise, out, context, engine=name, base=base, base_only=base_only, reconcile=reconcile)
     if assembled["status"] != "AWAITING_REVIEWER":
         return assembled
     run_id = assembled["run"]
     try:
         answer, model = _run_engine(config, "propose", name, assembled["prompts"][0]["prompt"],
-                                    store.run_dir(run_id))
+                                    store.run_dir(run_id), answer_step="propose-reconcile" if reconcile is not None else None)
         return complete_propose(config, run_id, answer, model=model)
     except VitrError as error:
         return _cli_failure(store, "propose", run_id, name, error)

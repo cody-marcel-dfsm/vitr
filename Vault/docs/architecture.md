@@ -59,7 +59,10 @@ and open the run. The reviewer answers the prompt and the run completes with the
 
 **propose.** Check the policy and capture integrated HEAD as proposal_commit and the selected
 known-ancestor comparison base (default captured HEAD). Gather the live corpus. Ordinary mode uses
-reviewer-written content. Explicit base-only mode authenticates the fully verified original against
+reviewer-written content. Explicit --reconcile authenticates every committed active tip of one
+component and its full closure, captures all originals and uses the propose-reconcile schema.
+Native edges and exact eight-dimension correspondence follow the design; model decisions retain
+rejection/incomplete authority. No original artifact is overwritten. Explicit base-only mode authenticates the fully verified original against
 its captured committed file, captures a fixed exact-content candidate and presents it to the isolated
 reviewer. Save the schema-valid raw answer unchanged; base-only completion constructs a defensive
 effective answer from fixed content plus actual status/missing/findings. Policy class, required
@@ -67,7 +70,8 @@ fields, targets and project checks use that effective candidate. High risk rejec
 incomplete; operational failures never approve. Ordinary approval constructs from answer content;
 base-only approval constructs from the captured candidate. Both add current settled findings and the
 actual reviewer stamp, verify, privacy-scan and seal/write atomically. Base-only preserves all
-original values except base/replaces/stamp/findings/seal and retains the original artifacts; its new
+original values except base/replaces/stamp/findings/seal and retains the original artifacts; joined originals inherit their relation transitively and omit
+reconciles/reconciliation from the successor. Its new
 findings contain only the current assessment. The design's failure table specifies recorded errors,
 pending retry/cleanup and unsealed evidence. No caller completion can override captured mode/content.
 
@@ -85,7 +89,9 @@ copy.
 **check.** Check the policy and resolve `base` and `HEAD`. Compare their trees for the changed
 code paths and the changed specifications. Reject changed code with no changed specification.
 Read candidate-committed specifications and have `spec.py` resolve and verify replacement components
-touching the changed specifications, including unchanged ancestors and successors. Bounded gitio.HistoricalPredecessors retains ancestry plus one transient decoded body, reading literal path metadata and immutable blobs without per-ancestor source trees (caps and failures follow the design). Missing predecessor identities resolve lazily from the same path in captured-candidate ancestry ordered by shortest parent distance then SHA, retaining immutable historical commit evidence. Reject invalid
+touching the changed specifications, including unchanged ancestors and successors. Bounded gitio.HistoricalPredecessors retains ancestry plus one transient decoded body, reading literal path metadata and immutable blobs without per-ancestor source trees (caps and failures follow the design). Missing predecessor identities resolve lazily from the same path in captured-candidate ancestry ordered by shortest parent distance then SHA, retaining immutable historical commit evidence. Validate explicit multi-parent joins and every source correspondence as an acyclic graph; only
+a unique reachable sink resolves a fork, preserving all nodes and immediate edges. Multi-successor
+entries record replacement_successors and the active sink as replaced_by, as the design defines. Reject invalid
 components and retain their per-path problems; independent valid components still run. Run each
 valid component's surviving tip at its own commit (`gitio.specification_commits`: the newest code
 commit of the range whose message has a `Spec:` line naming it, else the range's commit), in one candidate copy

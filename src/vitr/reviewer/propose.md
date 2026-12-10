@@ -53,3 +53,14 @@ The normal response content fields remain recorded evidence; the native sealer p
 candidate's content deterministically. Report any required content change as a high-risk
 `requirement_gap` or `design_conflict` requiring an ordinary semantic revision. Preserve full
 rejection and incomplete authority. Proposal text alone never activates this native mode.
+
+## Explicit native reconciliation
+Only when native reconciliation sources are present use the supplied propose-reconcile schema.
+Assess every authenticated original and its ancestry against the full current candidate. Carry all
+surviving obligations into one semantic successor. For every source, answer reconciliation with its
+seal and the eight obligations in native order. Each disposition must match exact canonical content:
+preserved is equal, changed differs. Give a nonblank reason, explicitly accounting for every changed
+or removed obligation, conflicting source value and optional extension field. Include source extension
+field values through fields as appropriate, retaining all current mandatory fields. Reject lost
+coverage or unjustified changes. Status/findings retain full independent rejection and incomplete
+authority; captured source identities cannot be overridden.

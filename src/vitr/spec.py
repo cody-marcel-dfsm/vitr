@@ -13,7 +13,7 @@ from .config import Config
 KIND = "vitr-spec/1"
 FIELDS = ("kind", "title", "change_class", "base", "scope", "acceptance", "tests", "data_types",
           "findings", "classifications", "references", "verdict", "stamp")
-OPTIONAL = ("replaces", "fields")
+OPTIONAL = ("replaces", "fields", "reconciles", "reconciliation")
 RISKS = ("high", "medium", "low")
 
 SECRET_PATTERNS = (
@@ -174,6 +174,8 @@ def verify(spec: Any, config: Config, check_base: bool = True) -> list[str]:
                                or re.fullmatch(r"[0-9a-f]{64}", spec["replaces"]) is None):
         problems.append("replaces must be a 64-character lowercase hexadecimal seal")
 
+    problems.extend(reconciliation_shape(spec))
+
     if "fields" in spec:
         fields = spec["fields"]
         if not isinstance(fields, dict):
@@ -200,72 +202,124 @@ def default_path(config: Config, title: str) -> Path:
     return config.path(config.specs) / f"{slug}.json"
 
 
-def replacement_entries(documents: dict[str, Any], read_problems: dict[str, list[str]],
-                        changed: list[str], config: Config, history=None) -> list[dict[str, Any]]:
-    """Verify candidate components touching the range and mark immediate successors.
+OBLIGATIONS = ("acceptance", "tests", "data_types", "change_class", "scope", "references", "fields", "classifications")
 
-    Index declared identities before verification so invalid ancestors, duplicate identities
-    and unchanged siblings cannot disappear from a participating component.
-    """
-    identities: dict[str, list[str]] = {}
-    predecessors: dict[str, str] = {}
+
+def parent_seals(document):
+    """Declared usable edges; malformed declarations still fail full verification."""
+    if not isinstance(document, dict):
+        return []
+    values = [document["replaces"]] if isinstance(document.get("replaces"), str) else []
+    if isinstance(document.get("reconciles"), list):
+        values += [value for value in document["reconciles"] if isinstance(value, str)]
+    return list(dict.fromkeys(values))
+
+
+def reconciliation_shape(document):
+    present = "reconciles" in document
+    if not present:
+        return ["reconciliation requires reconciles"] if "reconciliation" in document else []
+    extra, primary = document["reconciles"], document.get("replaces")
+    if (not isinstance(primary, str) or re.fullmatch(r"[0-9a-f]{64}", primary) is None
+            or not isinstance(extra, list) or not extra
+            or not all(isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) for value in extra)
+            or extra != sorted(set(extra)) or any(value <= primary for value in extra)):
+        return ["reconciles must be sorted unique additional seals greater than replaces"]
+    correspondence = document.get("reconciliation")
+    if not isinstance(correspondence, list) or len(correspondence) != len(extra) + 1:
+        return ["reconciliation must cover every predecessor exactly once"]
+    problems = []
+    for row, identity in zip(correspondence, [primary, *extra]):
+        if not isinstance(row, dict) or set(row) != {"seal", "obligations"} or row.get("seal") != identity:
+            problems.append("reconciliation sources must match sorted predecessor seals")
+            continue
+        entries = row.get("obligations")
+        if not isinstance(entries, list) or len(entries) != len(OBLIGATIONS):
+            problems.append("reconciliation needs all eight ordered obligations")
+            continue
+        for item, field in zip(entries, OBLIGATIONS):
+            if (not isinstance(item, dict) or set(item) != {"field", "disposition", "reason"}
+                    or item.get("field") != field or item.get("disposition") not in ("preserved", "changed")
+                    or blank(item.get("reason"))):
+                problems.append("reconciliation needs ordered obligations, dispositions and nonblank reasons")
+    return problems
+
+
+def reconciliation_problems(document, originals):
+    problems = reconciliation_shape(document)
+    if problems or "reconciles" not in document:
+        return problems
+    for row in document["reconciliation"]:
+        original = originals.get(row["seal"])
+        if original is None:
+            problems.append("unknown reconciliation predecessor " + row["seal"])
+            continue
+        for entry in row["obligations"]:
+            field = entry["field"]
+            same = canonical(document.get(field, {})) == canonical(original.get(field, {}))
+            if same != (entry["disposition"] == "preserved"):
+                problems.append("reconciliation " + row["seal"] + " " + field + " disposition does not match content")
+    return problems
+
+
+def replacement_entries(documents: dict[str, Any], read_problems: dict[str, list[str]],
+                        changed: list[str], config: Config, history=None, allow_forks=False) -> list[dict[str, Any]]:
+    """Verify complete participating DAGs; only explicit, authenticated joins resolve forks."""
+    identities, predecessors = {}, {}
     paths = set(documents) | set(read_problems)
     adjacent = {path: set() for path in paths}
-    for path, document in documents.items():
+    historical = {}
+
+    def index(path, document):
         if isinstance(document, dict):
             identity = document.get("seal")
             if isinstance(identity, str):
                 identities.setdefault(identity, []).append(path)
-            parent = document.get("replaces")
-            if isinstance(parent, str):
-                predecessors[path] = parent
-    for members in identities.values():
-        for path in members[1:]:
-            adjacent[members[0]].add(path)
-            adjacent[path].add(members[0])
-    for path, parent in predecessors.items():
-        for other in identities.get(parent, []):
-            adjacent[path].add(other)
-            adjacent[other].add(path)
+            predecessors[path] = parent_seals(document)
 
-    historical = {}
-    if history is not None:
-        visited = set()
-        for seed in changed:
-            pending = [seed]
-            while pending:
-                path = pending.pop()
-                if path in visited:
+    for path, document in documents.items():
+        index(path, document)
+
+    def connect():
+        for members in identities.values():
+            for path in members[1:]:
+                adjacent[members[0]].add(path)
+                adjacent[path].add(members[0])
+        for path, parents in list(predecessors.items()):
+            for parent in parents:
+                for other in identities.get(parent, []):
+                    adjacent[path].add(other)
+                    adjacent[other].add(path)
+
+    connect()
+    visited = set()
+    for seed in changed:
+        pending = [seed]
+        while pending:
+            path = pending.pop()
+            if path in visited:
+                continue
+            visited.add(path)
+            for parent in predecessors.get(path, []):
+                if parent in identities or history is None:
                     continue
-                visited.add(path)
-                parent = predecessors.get(path)
-                if parent is not None and parent not in identities:
-                    original = historical.get(path, {}).get("path", path)
-                    found = history(original, parent)
-                    if found is not None:
-                        document, at = found
-                        key = original + "\0" + parent
-                        documents[key] = document
-                        historical[key] = {"path": original, "historical_commit": at}
-                        identities[parent] = [key]
-                        adjacent[key] = set()
-                        if isinstance(document.get("replaces"), str):
-                            predecessors[key] = document["replaces"]
-                        for child, wanted in predecessors.items():
-                            if wanted == parent:
-                                adjacent[child].add(key)
-                                adjacent[key].add(child)
-                        for other in identities.get(predecessors.get(key), []):
-                            adjacent[key].add(other)
-                            adjacent[other].add(key)
-                pending.extend(adjacent[path] - visited)
+                original = historical.get(path, {}).get("path", path)
+                found = history(original, parent)
+                if found is not None:
+                    document, at = found
+                    key = original + "\0" + parent
+                    documents[key] = document
+                    historical[key] = {"path": original, "historical_commit": at}
+                    adjacent[key] = set()
+                    index(key, document)
+                    connect()
+            pending.extend(adjacent[path] - visited)
 
     def label(path):
         evidence = historical.get(path)
         return f"{evidence['path']}@{evidence['historical_commit']}" if evidence else path
 
-    entries = {}
-    seen = set()
+    entries, seen = {}, set()
     for seed in changed:
         if seed in seen:
             continue
@@ -286,7 +340,8 @@ def replacement_entries(documents: dict[str, Any], read_problems: dict[str, list
                     errors = verify(document, config)
                 except (TypeError, AttributeError) as error:
                     errors = [f"invalid specification shape: {error}"]
-            entry = {"path": historical.get(path, {}).get("path", path), "seal": document.get("seal") if isinstance(document, dict) else None,
+            entry = {"path": historical.get(path, {}).get("path", path),
+                     "seal": document.get("seal") if isinstance(document, dict) else None,
                      "problems": list(errors), "test": None}
             entry.update(historical.get(path, {}))
             entries[path] = entry
@@ -294,37 +349,46 @@ def replacement_entries(documents: dict[str, Any], read_problems: dict[str, list
             identity = entry["seal"]
             if isinstance(identity, str) and len(identities[identity]) > 1:
                 problems.append("duplicate specification seal " + identity + ": " + ", ".join(sorted(identities[identity])))
-            if path in predecessors:
-                parent = predecessors[path]
+            originals = {}
+            for parent in predecessors.get(path, []):
                 matches = identities.get(parent, [])
                 if not matches:
                     problems.append(f"{label(path)}: unknown replaces seal {parent}")
                 elif len(matches) == 1:
-                    successors.setdefault(matches[0], []).append(path)
+                    successors.setdefault(matches[0], set()).add(path)
+                    originals[parent] = documents[matches[0]]
+            if isinstance(document, dict):
+                problems.extend(f"{label(path)}: {error}" for error in reconciliation_problems(document, originals))
+        # Iterative topological elimination covers arbitrary multi-parent histories.
+        remaining = {path: 0 for path in component}
+        for children in successors.values():
+            for child in children:
+                remaining[child] += 1
+        ready = [path for path, count in remaining.items() if not count]
+        finished = 0
+        while ready:
+            path = ready.pop()
+            finished += 1
+            for child in successors.get(path, []):
+                remaining[child] -= 1
+                if remaining[child] == 0:
+                    ready.append(child)
+        if finished != len(component):
+            problems.append("replacement cycle")
+        sinks = sorted(path for path in component if not successors.get(path))
         for parent, children in sorted(successors.items()):
-            if len(children) > 1:
+            if len(children) > 1 and len(sinks) != 1 and not allow_forks:
                 problems.append(f"{label(parent)}: ambiguous replacement fork: " + ", ".join(sorted(children)))
-        # Every node has at most one declared predecessor. Follow it iteratively, avoiding
-        # recursion limits on long histories and retaining an explicit cycle check.
-        finished = set()
-        for path in sorted(component):
-            trail = set()
-            while path not in finished:
-                if path in trail:
-                    problems.append(f"{label(path)}: replacement cycle")
-                    break
-                trail.add(path)
-                matches = identities.get(predecessors.get(path), [])
-                if len(matches) != 1:
-                    break
-                path = matches[0]
-            finished.update(trail)
         if problems:
             evidence = "invalid replacement component: " + "; ".join(sorted(set(problems)))
             for path in component:
                 entries[path]["problems"].append(evidence)
         else:
             for parent, children in successors.items():
-                entries[parent]["replaced_by"] = documents[children[0]]["seal"]
+                if len(children) == 1:
+                    entries[parent]["replaced_by"] = documents[next(iter(children))]["seal"]
+                elif not allow_forks:
+                    entries[parent]["replaced_by"] = documents[sinks[0]]["seal"]
+                    entries[parent]["replacement_successors"] = sorted(documents[child]["seal"] for child in children)
     return sorted(entries.values(), key=lambda entry: (entry["path"], "historical_commit" in entry,
                                                       entry.get("historical_commit", ""), str(entry["seal"])))

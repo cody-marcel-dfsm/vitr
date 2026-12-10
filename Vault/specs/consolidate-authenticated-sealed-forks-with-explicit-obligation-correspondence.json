@@ -1,0 +1,189 @@
+{
+  "acceptance": [
+    {
+      "criterion": "vitr propose accepts --reconcile with at least two inputs, and the MCP assembly accepts reconcile as an array of strings; reconcile is exclusive with revise and base_only, and CLI and MCP return identical JSON.",
+      "id": "A1"
+    },
+    {
+      "criterion": "Each reconcile input is authenticated as a fully verified, committed, unmodified specification inside the configured specs directory; invalid, missing, uncommitted, modified, outside, unrelated, non-tip or partial inputs return ERROR before any model launch and produce no output.",
+      "id": "A2"
+    },
+    {
+      "criterion": "A joined specification seals replaces as the first sorted source seal and reconciles as the remaining sorted seals, set from captured sources and never from model content; reconciles is a nonempty sorted unique array of lowercase 64-hex seals that excludes the primary and is greater than the primary.",
+      "id": "A3"
+    },
+    {
+      "criterion": "Only explicit consolidation uses the propose-reconcile response schema with a required reconciliation array of one object per input, each with exactly the eight obligation fields in order (acceptance, tests, data_types, change_class, scope, references, fields, classifications); every reason is nonblank; changed reasons account for every changed obligation; a dimension mismatch against the parents yields a deterministic high-risk requirement_gap and no output.",
+      "id": "A4"
+    },
+    {
+      "criterion": "A participating component accepts a fork only when exactly one sink is reachable from every node and every branch converges through approved reconciliation edges with verified correspondence; unjoined extra leaves, cycles, unknown or duplicate ancestors, and malformed seals reject the component while independent components still run; history reads keep the existing bounds and ERROR behavior.",
+      "id": "A5"
+    },
+    {
+      "criterion": "A node with one immediate successor keeps replaced_by; a node with several immediate successors in a valid joined component has replaced_by set to the unique sink and replacement_successors set to the sorted immediate successor seals; only the sink executes at its own-commit association, and every retired node has test null.",
+      "id": "A6"
+    },
+    {
+      "criterion": "Ordinary revise of a joined original emits replaces set to the original seal only; base-only revision of a joined original inherits the join through replaces and omits the original reconciles and reconciliation while preserving all other original values; original nodes and records remain unchanged.",
+      "id": "A7"
+    },
+    {
+      "criterion": "Completion requests that supply reconcile, base or base_only are argument errors that leave the pending run retryable; moving refs or files do not change captured inputs; an output path equal to any original specification path is rejected.",
+      "id": "A8"
+    },
+    {
+      "criterion": "Linear proposals and check outputs without reconciliation are byte-identical to the current defaults, and default propose and review schemas are unchanged.",
+      "id": "A9"
+    },
+    {
+      "criterion": "Vault/docs/design/review-process.md and Vault/docs/architecture.md describe the reconcile input, the sealed reconciles and reconciliation fields, the fork admission rule and replacement_successors, and the base-only exception.",
+      "id": "A10"
+    }
+  ],
+  "base": "8b020cdee4b93fe7cfa7bab8f431310528a6ff91",
+  "change_class": "feature",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract",
+      "determinism-contract"
+    ]
+  },
+  "data_types": [
+    "reconcile input list",
+    "reconciliation object",
+    "reconciliation obligation object",
+    "propose-reconcile response schema",
+    "reconciles field",
+    "replacement_successors field"
+  ],
+  "findings": [],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0003-reviews-bind-to-code.md",
+    "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md"
+  ],
+  "scope": [
+    "src/vitr/spec.py",
+    "src/vitr/steps.py",
+    "src/vitr/cli.py",
+    "src/vitr/mcp.py",
+    "src/vitr/schemas/propose-reconcile.json",
+    "src/vitr/reviewer/propose.md",
+    "tests/test_lineage_reconciliation.py",
+    "tests/test_historical_replacements.py",
+    "tests/test_check.py",
+    "tests/test_propose.py",
+    "tests/test_cli.py",
+    "tests/test_mcp.py",
+    "tests/test_spec.py",
+    "tests/fakegit.py",
+    "tests/conftest.py",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/architecture.md"
+  ],
+  "seal": "a69f9b1ab3e70d6ee12b9bd8e8783c4bc8a91c9c6bf630405704c72b7d2631b7",
+  "stamp": {
+    "engine": "claude",
+    "model": "claude-haiku-5-5",
+    "time": "2026-12-10T23:25:56Z",
+    "vitr": "0.0.1.dev0"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A3",
+        "A4",
+        "A10"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Proves the sealed reconciles relation, the reconciliation correspondence (eight ordered obligations, nonblank reasons, dimension mismatch as requirement_gap), and that the governing documents describe the contract.",
+      "target": "tests/test_lineage_reconciliation.py"
+    },
+    {
+      "covers": [
+        "A5",
+        "A6"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Proves the join admission rule on controlled DAG fixtures: two-branch, transitive and multi-ancestor joins, unjoined leaves, cycles, unknown and duplicate ancestors, and replaced_by and replacement_successors assignment.",
+      "target": "tests/test_lineage_reconciliation.py"
+    },
+    {
+      "covers": [
+        "A2",
+        "A8"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "Proves that invalid, uncommitted, modified, outside, unrelated, non-tip and partial inputs fail before model launch, and that completion overrides and ref or file movement leave captured inputs unchanged.",
+      "target": "tests/test_propose.py"
+    },
+    {
+      "covers": [
+        "A1"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "Proves the --reconcile argument requires at least two inputs and is exclusive with --revise and --base-only.",
+      "target": "tests/test_cli.py"
+    },
+    {
+      "covers": [
+        "A1",
+        "A4"
+      ],
+      "id": "T5",
+      "layer": "unit",
+      "purpose": "Proves the MCP reconcile array is accepted, selects the internal response schema only for consolidation, and returns the same JSON as the command line.",
+      "target": "tests/test_mcp.py"
+    },
+    {
+      "covers": [
+        "A6",
+        "A9"
+      ],
+      "id": "T6",
+      "layer": "unit",
+      "purpose": "Proves a sink alone executes at its own-commit association and that linear check outputs are unchanged by the new fields.",
+      "target": "tests/test_check.py"
+    },
+    {
+      "covers": [
+        "A5"
+      ],
+      "id": "T7",
+      "layer": "unit",
+      "purpose": "Proves the existing historical predecessor bounds and ERROR behavior still hold for joined components.",
+      "target": "tests/test_historical_replacements.py"
+    },
+    {
+      "covers": [
+        "A3",
+        "A7"
+      ],
+      "id": "T8",
+      "layer": "unit",
+      "purpose": "Proves verification of the reconciles and reconciliation shapes and that base-only preservation omits the original reconciles and reconciliation fields.",
+      "target": "tests/test_spec.py"
+    },
+    {
+      "covers": [
+        "A7",
+        "A8"
+      ],
+      "id": "T9",
+      "layer": "unit",
+      "purpose": "Proves ordinary and base-only revisions of a joined original emit replaces only, and that an output path equal to an original path is rejected.",
+      "target": "tests/test_propose.py"
+    }
+  ],
+  "title": "Authenticated native fork consolidation",
+  "verdict": "APPROVED"
+}
