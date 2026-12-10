@@ -1,0 +1,142 @@
+{
+  "acceptance": [
+    {
+      "criterion": "A participating specification whose predecessor seal is absent from the candidate identity index may resolve it only from the same specification path in proper ancestors of the captured candidate. Resolution supports native same-title propose --revise overwrites, recursive same-path predecessor chains and ancestors before the range base. Candidate identities retain precedence; unrelated branches, later commits, working files and other historical paths cannot supply missing identities.",
+      "id": "A1"
+    },
+    {
+      "criterion": "Historical lookup orders proper ancestors by minimum parent-edge distance from the captured candidate, then ascending full commit SHA. One rev-list --parents invocation supplies ancestry for the check. Each lookup stops at the first document declaring the requested seal in that order; the selected document must pass existing specification verification, including seal, shape, base, class and coverage checks. Invalid selected evidence is never bypassed for a later occurrence. Ancestor and decoded path-version caches live only within the check.",
+      "id": "A2"
+    },
+    {
+      "criterion": "History discovery is lazy and confined to missing predecessor links of components touching changed candidate specifications. Historical nodes are distinct from current path nodes; repeated historical occurrences of the same path and seal are one identity. Expanded components retain current duplicate, fork, cycle and shape validation, including unchanged current successors and siblings connected through a recovered historical identity. Historical siblings are not discovered as active successors, and disconnected current obligations remain unaffected.",
+      "id": "A3"
+    },
+    {
+      "criterion": "Invalid historical evidence and unresolved predecessors, including unavailable or shallow history that cannot supply them, reject only dependent components before their tests run. Problems identify the relevant path, requested seal and available commit evidence. Independent valid participating components still execute. Invalid component entries have test null and omit replaced_by; history failure never substitutes another source or approves an unresolved component.",
+      "id": "A4"
+    },
+    {
+      "criterion": "The check retains its top-level result shape and current participating entries. Each recovered historical entry carries path, seal, historical_commit, problems and test. Valid historical retirements have test null and immediate replaced_by evidence; invalid entries omit replaced_by. Entries sort by (path, historical_rank, historical_commit, seal), with current rank 0 and empty historical_commit, historical rank 1. CLI and MCP expose identical results.",
+      "id": "A5"
+    },
+    {
+      "criterion": "Only verified current surviving tips execute. Existing per-specification own-commit selection, per-commit target sharing, committed-candidate confinement, cleanup, error handling and outcome recording remain intact. Historical nodes never execute targets, create synthetic test results or rewrite existing specifications, seals or test evidence. The captured candidate remains authoritative if HEAD or the working tree changes during the check.",
+      "id": "A6"
+    },
+    {
+      "criterion": "The review-process design explicitly amends graph membership, historical evidence selection, validation, scheduling and result ordering. Architecture assigns Git ancestry and committed-content reads to gitio.py, graph resolution and verification to spec.py, and orchestration to steps.py. Transports acquire no behavior. Existing format versions, request identity and fresh model-assessment behavior remain unchanged.",
+      "id": "A7"
+    },
+    {
+      "criterion": "Neutral synthetic history fixtures use the in-process Git fake, including merge ancestry and repeated occurrences. Real Git plumbing tests read only the project's existing repository. Tests create or write no additional repository, and the complete native suite preserves existing replacement-chain and own-commit behavior.",
+      "id": "A8"
+    }
+  ],
+  "base": "edf6df56615b6467007650555b40aa3a1b3c2437",
+  "change_class": "bug_fix",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract",
+      "determinism-contract"
+    ]
+  },
+  "data_types": [
+    "Internal captured-candidate ancestor ordering and per-check path-version cache",
+    "Internal replacement graph with distinct current and historical nodes",
+    "Check historical specification entry with historical_commit and immediate replaced_by evidence"
+  ],
+  "findings": [],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0002-fresh-assessment-and-repeats.md",
+    "Vault/docs/decisions/0003-reviews-bind-to-code.md",
+    "Vault/docs/decisions/0004-clean-open-source-design.md",
+    "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md",
+    "Vault/docs/decisions/0010-one-repository-per-project.md",
+    "Vault/specs/active-specification-replacement-chains.json",
+    "Vault/specs/active-specification-replacement-chain-repairs.json",
+    "Vault/proposals/0021-each-specification-tested-at-its-own-commit.md"
+  ],
+  "scope": [
+    "src/vitr/spec.py",
+    "src/vitr/steps.py",
+    "src/vitr/gitio.py",
+    "tests/fakegit.py",
+    "tests/test_check.py",
+    "tests/test_historical_replacements.py",
+    "tests/test_gitio.py",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/architecture.md",
+    "Vault/specs/resolve-same-path-specification-predecessors-from-committed-history.json"
+  ],
+  "seal": "f84fd9e96402b66ca8730a4ed04cde09c7953a124c778081c12dbb6a2abf065d",
+  "stamp": {
+    "engine": "codex",
+    "model": "gpt-6.1-sol",
+    "time": "2026-12-10T20:27:33Z",
+    "vitr": "0.0.1.dev0"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A8"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Exercise native same-title revision, recursive chains before the range base, deterministic merge and repeated-occurrence selection, current/history graph connections, invalid selected evidence, missing history, forbidden sources, lazy discovery, exact entry ordering, historical non-execution and transport parity using neutral in-process histories.",
+      "target": "tests/test_historical_replacements.py"
+    },
+    {
+      "covers": [
+        "A3",
+        "A4",
+        "A5",
+        "A6"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Preserve candidate-only chains, unchanged successors and sibling forks, duplicate and cycle rejection, independent component execution, named-candidate isolation, own-commit dispatch, target sharing, cleanup and failure behavior.",
+      "target": "tests/test_check.py"
+    },
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A8"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "Validate ancestry parsing, shortest-distance and SHA ordering, proper-ancestor exclusion and bounded ancestry calls with controlled outputs; compare real ancestry and committed-content reads against the existing repository without mutation.",
+      "target": "tests/test_gitio.py"
+    },
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "Run the complete native suite for historical resolution and regression coverage of JSON contracts, specification verification, transports, determinism, committed candidates and repository isolation; review the authority amendments alongside these results.",
+      "target": "tests/"
+    }
+  ],
+  "title": "Resolve same-path specification predecessors from committed history",
+  "verdict": "APPROVED"
+}

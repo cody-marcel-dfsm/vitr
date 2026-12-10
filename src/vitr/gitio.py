@@ -116,6 +116,29 @@ def _listing(root: Path, commit: str) -> list[tuple[str, str, str, str]]:
     return _entries(git(root, "ls-tree", "-r", "-z", "--full-tree", commit, binary=True))
 
 
+def ancestor_order(output: str, candidate: str) -> list[str]:
+    """Proper ancestors by shortest parent distance, then full SHA, independent of log order."""
+    parents = {}
+    for line in output.splitlines():
+        values = line.split()
+        if not values or any(not HEX40.fullmatch(value) for value in values):
+            raise VitrError("Invalid committed ancestor graph")
+        parents[values[0]] = values[1:]
+    if candidate not in parents:
+        raise VitrError("Captured candidate is missing from its ancestor graph")
+    seen, frontier, ordered = {candidate}, {candidate}, []
+    while frontier:
+        following = {parent for child in frontier for parent in parents.get(child, [])} - seen
+        ordered.extend(sorted(following))
+        seen.update(following)
+        frontier = following
+    return ordered
+
+
+def ancestor_commits(root: Path, candidate: str) -> list[str]:
+    return ancestor_order(git(root, "rev-list", "--parents", candidate), candidate)
+
+
 def tree(root: Path, commit: str) -> dict[str, str]:
     """Map every file path in `commit` to its blob id."""
     return {path: blob for _mode, kind, blob, path in _listing(root, commit) if kind == "blob"}

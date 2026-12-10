@@ -606,7 +606,30 @@ def check(config: Config, base: str, context: str = "implementation", commit: st
                     documents[relative] = json.loads(gitio.show(config.root, commit, relative))
                 except ValueError as error:
                     read_problems[relative] = [f"not a readable JSON specification: {error}"]
-            result["specs"] = specs.replacement_entries(documents, read_problems, spec_paths, config)
+            ancestors, history_trees, history_documents = None, {}, {}
+
+            def historical_predecessor(path, seal):
+                nonlocal ancestors
+                if ancestors is None:
+                    ancestors = gitio.ancestor_commits(config.root, commit)
+                for at in ancestors:
+                    if at not in history_trees:
+                        history_trees[at] = gitio.tree(config.root, at)
+                    if path not in history_trees[at]:
+                        continue
+                    identity = (at, path)
+                    if identity not in history_documents:
+                        try:
+                            history_documents[identity] = json.loads(gitio.show(config.root, at, path))
+                        except ValueError:
+                            history_documents[identity] = None
+                    previous = history_documents[identity]
+                    if isinstance(previous, dict) and previous.get("seal") == seal:
+                        return previous, at
+                return None
+
+            result["specs"] = specs.replacement_entries(documents, read_problems, spec_paths, config,
+                                                        historical_predecessor)
         tested = [(entry, documents[entry["path"]]) for entry in result["specs"]
                   if not entry["problems"] and "replaced_by" not in entry]
         if tested and not config.runner:

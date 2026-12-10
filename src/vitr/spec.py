@@ -201,7 +201,7 @@ def default_path(config: Config, title: str) -> Path:
 
 
 def replacement_entries(documents: dict[str, Any], read_problems: dict[str, list[str]],
-                        changed: list[str], config: Config) -> list[dict[str, Any]]:
+                        changed: list[str], config: Config, history=None) -> list[dict[str, Any]]:
     """Verify candidate components touching the range and mark immediate successors.
 
     Index declared identities before verification so invalid ancestors, duplicate identities
@@ -228,6 +228,42 @@ def replacement_entries(documents: dict[str, Any], read_problems: dict[str, list
             adjacent[path].add(other)
             adjacent[other].add(path)
 
+    historical = {}
+    if history is not None:
+        visited = set()
+        for seed in changed:
+            pending = [seed]
+            while pending:
+                path = pending.pop()
+                if path in visited:
+                    continue
+                visited.add(path)
+                parent = predecessors.get(path)
+                if parent is not None and parent not in identities:
+                    original = historical.get(path, {}).get("path", path)
+                    found = history(original, parent)
+                    if found is not None:
+                        document, at = found
+                        key = original + "\0" + parent
+                        documents[key] = document
+                        historical[key] = {"path": original, "historical_commit": at}
+                        identities[parent] = [key]
+                        adjacent[key] = set()
+                        if isinstance(document.get("replaces"), str):
+                            predecessors[key] = document["replaces"]
+                        for child, wanted in predecessors.items():
+                            if wanted == parent:
+                                adjacent[child].add(key)
+                                adjacent[key].add(child)
+                        for other in identities.get(predecessors.get(key), []):
+                            adjacent[key].add(other)
+                            adjacent[other].add(key)
+                pending.extend(adjacent[path] - visited)
+
+    def label(path):
+        evidence = historical.get(path)
+        return f"{evidence['path']}@{evidence['historical_commit']}" if evidence else path
+
     entries = {}
     seen = set()
     for seed in changed:
@@ -250,10 +286,11 @@ def replacement_entries(documents: dict[str, Any], read_problems: dict[str, list
                     errors = verify(document, config)
                 except (TypeError, AttributeError) as error:
                     errors = [f"invalid specification shape: {error}"]
-            entry = {"path": path, "seal": document.get("seal") if isinstance(document, dict) else None,
+            entry = {"path": historical.get(path, {}).get("path", path), "seal": document.get("seal") if isinstance(document, dict) else None,
                      "problems": list(errors), "test": None}
+            entry.update(historical.get(path, {}))
             entries[path] = entry
-            problems.extend(f"{path}: {error}" for error in errors)
+            problems.extend(f"{label(path)}: {error}" for error in errors)
             identity = entry["seal"]
             if isinstance(identity, str) and len(identities[identity]) > 1:
                 problems.append("duplicate specification seal " + identity + ": " + ", ".join(sorted(identities[identity])))
@@ -261,12 +298,12 @@ def replacement_entries(documents: dict[str, Any], read_problems: dict[str, list
                 parent = predecessors[path]
                 matches = identities.get(parent, [])
                 if not matches:
-                    problems.append(f"{path}: unknown replaces seal {parent}")
+                    problems.append(f"{label(path)}: unknown replaces seal {parent}")
                 elif len(matches) == 1:
                     successors.setdefault(matches[0], []).append(path)
         for parent, children in sorted(successors.items()):
             if len(children) > 1:
-                problems.append(f"{parent}: ambiguous replacement fork: " + ", ".join(sorted(children)))
+                problems.append(f"{label(parent)}: ambiguous replacement fork: " + ", ".join(sorted(children)))
         # Every node has at most one declared predecessor. Follow it iteratively, avoiding
         # recursion limits on long histories and retaining an explicit cycle check.
         finished = set()
@@ -274,7 +311,7 @@ def replacement_entries(documents: dict[str, Any], read_problems: dict[str, list
             trail = set()
             while path not in finished:
                 if path in trail:
-                    problems.append(f"{path}: replacement cycle")
+                    problems.append(f"{label(path)}: replacement cycle")
                     break
                 trail.add(path)
                 matches = identities.get(predecessors.get(path), [])
@@ -289,4 +326,5 @@ def replacement_entries(documents: dict[str, Any], read_problems: dict[str, list
         else:
             for parent, children in successors.items():
                 entries[parent]["replaced_by"] = documents[children[0]]["seal"]
-    return [entries[path] for path in sorted(entries)]
+    return sorted(entries.values(), key=lambda entry: (entry["path"], "historical_commit" in entry,
+                                                      entry.get("historical_commit", ""), str(entry["seal"])))
