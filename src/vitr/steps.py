@@ -770,6 +770,14 @@ def _merge(config: Config, series: dict[str, Any], answer: dict[str, Any], chang
                                           "state": "open", "found_in": run_id, "revisions": []}
 
 
+def _own_commits(config: Config, path: Path, base: str, commit: str) -> list[tuple[str, list[str]]]:
+    """The specification's own commits in `base..commit`, oldest first, with their code paths."""
+    relative = Path(path).resolve().relative_to(config.root.resolve()).as_posix()
+    directory = config.path(config.specs).resolve().relative_to(config.root.resolve()).as_posix()
+    ignore = ("**/*.json",) if directory == "." else (directory + "/**",)
+    return gitio.own_commits(config.root, base, commit, relative, config.code_include, config.code_exclude, ignore)
+
+
 def assemble_review(config: Config, path: Path, commit: str = "HEAD", request: str = "",
                     context: str = "implementation", engine: str = "caller") -> dict[str, Any]:
     """Assemble a review: build the reviewer prompts and open the run.
@@ -804,7 +812,13 @@ def assemble_review(config: Config, path: Path, commit: str = "HEAD", request: s
         same, related = store.earlier(request_sha, code_sha)
         series = store.series(document["seal"])
         rounds = series["rounds"]
-        if rounds:
+        since = rounds[-1]["commit"] if rounds else document["base"]
+        # Sessions interleave commits: an owned specification is reviewed over its own commits only.
+        owned = _own_commits(config, path, document["base"], commit)
+        own = (_own_commits(config, path, since, commit) if rounds else owned) if owned else []
+        if owned:
+            changed = sorted({p for _, paths in own for p in paths})
+        elif rounds:
             previous = rounds[-1]["code"]
             changed = sorted(p for p in set(code) | set(previous) if code.get(p) != previous.get(p))
         else:
@@ -812,7 +826,6 @@ def assemble_review(config: Config, path: Path, commit: str = "HEAD", request: s
             changed = sorted(p for p in set(code) | set(base_code) if code.get(p) != base_code.get(p))
         rejected_rounds = sum(1 for r in rounds if r["verdict"] == "REJECTED")
         open_findings = [f for f in series["findings"].values() if f["state"] == "open"]
-        since = rounds[-1]["commit"] if rounds else document["base"]
 
         cohorts = {n: p for n, p in assign_cohorts(config, changed).items() if p}
         split = rejected_rounds < 2 and len(changed) > config.cohort_paths and len(cohorts) >= 2
@@ -834,8 +847,20 @@ def assemble_review(config: Config, path: Path, commit: str = "HEAD", request: s
                 prompt.data("cohort", {"name": cohort, "instruction": "Review this cohort's changed paths and every "
                                        "open finding. Other cohorts review the remaining changed paths."})
                 candidate["changed_code_paths_in_other_cohorts"] = len(changed) - len(paths)
+            if owned:
+                candidate["own_commits"] = [sha for sha, _ in own]
+                candidate["interleaved_commits"] = (
+                    "Other sessions' commits interleave on this line. changed_code_paths and the diff are this "
+                    "specification's own commits (those whose `Spec:` line names it). Review these changes, the "
+                    "code they rely on and the downstream consumers they affect, in the whole candidate, and "
+                    "every open finding; report no defect that only another commit's change introduced.")
             prompt.data("candidate", candidate)
-            diff = gitio.diff(config.root, since, commit, paths)
+            if owned:
+                wanted = set(paths)
+                diff = "".join(gitio.diff(config.root, sha + "^", sha, [p for p in changes if p in wanted])
+                               for sha, changes in own)
+            else:
+                diff = gitio.diff(config.root, since, commit, paths)
             prompt.data("diff", diff if len(diff) <= DIFF_LIMIT else diff[:DIFF_LIMIT] + "\n[diff truncated; read the files]")
             if open_findings:
                 prompt.data("open findings", open_findings)

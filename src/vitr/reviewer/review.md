@@ -24,6 +24,12 @@ specification's base is included.
   which runs from that commit. It is `no` when the diff introduces it, and `unknown` when the diff
   and the files cannot decide; then say why in `reproduction`. A `yes` is a problem the earlier
   round should have reported.
+- When `candidate` lists `own_commits`, other sessions' commits interleave on this line, and
+  `changed_code_paths` and the diff are this specification's own commits. Review those changes, the
+  code they rely on and the downstream consumers they affect, reading any file in the candidate, and
+  every open finding. Report no defect that only another commit's change introduced; that commit's
+  own specification covers it. An empty `own_commits` means no new own commit since the previous
+  round: assess the open findings.
 - When a `cohort` item is present, the candidate was split for review. Review that cohort's
   changed paths and every open finding; other reviewers cover the remaining changed paths. You can
   still read any file in the candidate to trace dependencies.

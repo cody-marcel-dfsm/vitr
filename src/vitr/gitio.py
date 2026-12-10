@@ -65,11 +65,23 @@ def parse_specification_log(output: str, paths: list[str], include: tuple[str, .
     the first commit that changes a code path outside `ignore` and the specifications, and has a
     `Spec:` line whose value is exactly the specification's path. A specification no such commit
     names is absent."""
+    skipped = set(paths) | set(ignore)
+    wanted, found = set(paths), {}
+    for commit, message, changed in _log_records(output):
+        if not any(path not in skipped and matches(path, include) and not matches(path, exclude) for path in changed):
+            continue
+        for name in spec_lines(message):
+            if name in wanted and name not in found:
+                found[name] = commit
+    return found
+
+
+def _log_records(output: str) -> list[tuple[str, str, list[str]]]:
+    """`SPECIFICATION_LOG` output as (commit, message, changed paths), newest first."""
     tokens = output.split("\0")
     if tokens and tokens[-1] in ("", "\n"):
         tokens.pop()
-    skipped = set(paths) | set(ignore)
-    wanted, found, position = set(paths), {}, 0
+    records, position = [], 0
     while position < len(tokens):
         header = _COMMIT_TOKEN.match(tokens[position])
         if header is None or position + 1 >= len(tokens):
@@ -81,12 +93,27 @@ def parse_specification_log(output: str, paths: list[str], include: tuple[str, .
                 raise VitrError("git log listed a change without its path")
             changed.append(tokens[position + 1])
             position += 2
-        if not any(path not in skipped and matches(path, include) and not matches(path, exclude) for path in changed):
-            continue
-        for name in spec_lines(message):
-            if name in wanted and name not in found:
-                found[name] = commit
-    return found
+        records.append((commit, message, changed))
+    return records
+
+
+def parse_own_commits(output: str, path: str, include: tuple[str, ...], exclude: tuple[str, ...],
+                      ignore: tuple[str, ...]) -> list[tuple[str, list[str]]]:
+    """A specification's own commits from `SPECIFICATION_LOG` output, oldest first, each with the
+    code paths it changes: the commits with a `Spec:` line naming `path` that change a code path
+    outside the `ignore` patterns (the specifications directory)."""
+    own = []
+    for commit, message, changed in _log_records(output):
+        code = sorted(p for p in changed if matches(p, include) and not matches(p, exclude) and not matches(p, ignore))
+        if code and path in spec_lines(message):
+            own.append((commit, code))
+    return own[::-1]
+
+
+def own_commits(root: Path, base: str, commit: str, path: str, include: tuple[str, ...], exclude: tuple[str, ...],
+                ignore: tuple[str, ...]) -> list[tuple[str, list[str]]]:
+    """A specification's own commits in `base..commit`, oldest first, read with one `git log`."""
+    return parse_own_commits(git(root, *SPECIFICATION_LOG, f"{base}..{commit}"), path, include, exclude, ignore)
 
 
 def specification_commits(root: Path, base: str, commit: str, paths: list[str], include: tuple[str, ...],

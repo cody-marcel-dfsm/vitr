@@ -387,3 +387,18 @@ def test_spec_lines_read_the_whole_message():
     for separator in ("\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029", "\x0b", "\x0c", "\r"):
         assert gitio.spec_lines(f"Body{separator}Spec: specs/x.json") == [], f"only LF ends a line: {separator!r}"
     assert gitio.spec_lines("Spec: specs/a.json\r\n") == ["specs/a.json"]
+
+
+def test_own_commits_parser():
+    new, mid, old = "1" * 40, "2" * 40, "3" * 40
+    output = _log((new, "Spec: specs/a.json", ["specs/a.json", "docs/x.md"]),
+                  (mid, "other\n\nSpec: specs/b.json", ["src/b.py"]),
+                  (old, "own\n\nSpec: specs/a.json\n\nCo-Authored-By: x", ["src/a.py", "specs/a.json", "src/b.py"]))
+    own = gitio.parse_own_commits(output, "specs/a.json", ("src/**", "specs/**"), (), ("specs/**",))
+    assert own == [(old, ["src/a.py", "src/b.py"])], "oldest first; spec-only and other specifications' commits excluded"
+    assert gitio.parse_own_commits(output, "specs/a.json", ("src/**",), ("src/b.py",), ("specs/**",)) == [(old, ["src/a.py"])]
+    assert gitio.parse_own_commits("", "specs/a.json", ("src/**",), (), ()) == []
+    calls = []
+    with mock.patch.object(gitio, "git", side_effect=lambda root, *args: calls.append(args) or ""):
+        assert gitio.own_commits(ROOT, "a", "b", "specs/a.json", ("src/**",), (), ()) == []
+    assert calls == [(*gitio.SPECIFICATION_LOG, "a..b")]

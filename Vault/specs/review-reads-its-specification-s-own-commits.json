@@ -1,0 +1,98 @@
+{
+  "acceptance": [
+    {
+      "criterion": "For a specification named by at least one commit in base..candidate, review changed paths and the diff from only its own qualifying commits in since..candidate. Qualifying commits must change code outside the configured specifications directory and carry a matching Spec line, using the range check's parsing and path rules. The paths are the union of those commits' code changes against their first parents, and the combined own-commit diff is ordered oldest first.",
+      "id": "A1"
+    },
+    {
+      "criterion": "An owned review identifies the qualifying commits in candidate data and tells the reviewer that commits from other sessions may interleave, the review covers the owned changes and their dependencies and downstream consumers in the whole candidate, and it does not report a defect introduced only by another specification's commit.",
+      "id": "A2"
+    },
+    {
+      "criterion": "Ownership is determined over specification base..candidate. For later rounds, owned paths and diffs use only that specification's qualifying commits in previous-round-commit..candidate. If an owned specification has no new qualifying commits, changed paths and diff are empty while every open finding is still assessed.",
+      "id": "A3"
+    },
+    {
+      "criterion": "If no qualifying commit in base..candidate names the specification, review retains the existing whole-range changed-code-path behavior from since..candidate. Existing candidate code digest and request identity, cohorting, finding and receipt behavior remain unchanged.",
+      "id": "A4"
+    },
+    {
+      "criterion": "The design and packaged review instruction define the owned and unowned behavior consistently with the Delta review rule; series, command line and MCP result and receipt contracts remain unchanged.",
+      "id": "A5"
+    }
+  ],
+  "base": "30d6640a16dda51acee912e39d45bd5c1faf33f8",
+  "change_class": "bug_fix",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract",
+      "reviewer-isolation",
+      "determinism-contract"
+    ]
+  },
+  "data_types": [],
+  "findings": [],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0003-reviews-bind-to-code.md",
+    "Vault/docs/decisions/0010-one-repository-per-project.md"
+  ],
+  "scope": [
+    "src/vitr/gitio.py",
+    "src/vitr/steps.py",
+    "src/vitr/reviewer/review.md",
+    "Vault/docs/design/review-process.md",
+    "tests/test_review_own_commits.py",
+    "tests/test_gitio.py",
+    "tests/fakegit.py"
+  ],
+  "seal": "4254c924d449fdbe32029845c48e7c9b08c09577d550a5bd3649216e805882bf",
+  "stamp": {
+    "engine": "codex",
+    "model": "gpt-6-luna",
+    "time": "2026-12-10T20:44:12Z",
+    "vitr": "0.0.1.dev0"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Exercise interleaved sessions, own-commit path union and ordered diff, later-round ownership, empty owned deltas with open findings, the unowned fallback, candidate prompt metadata and instruction/design boundaries.",
+      "target": "tests/test_review_own_commits.py"
+    },
+    {
+      "covers": [
+        "A1",
+        "A3"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Test own_commits parsing from crafted git log output, including Spec line matching, code path filtering, first-parent changes and commit ordering.",
+      "target": "tests/test_gitio.py"
+    },
+    {
+      "covers": [
+        "A2",
+        "A3",
+        "A4"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "Prove review prompt assembly uses ownership for changed paths and diffs, preserves open-finding assessment on empty deltas, and retains whole-range fallback for unowned specifications.",
+      "target": "tests/test_steps.py"
+    }
+  ],
+  "title": "Review reads its specification's own commits",
+  "verdict": "APPROVED"
+}

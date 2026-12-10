@@ -20,7 +20,8 @@ from vitr.errors import VitrError
 
 _REAL = {name: getattr(gitio, name) for name in
          ("resolve", "exists", "tree", "show", "diff", "export", "materialize", "candidate_environment",
-          "confine", "uncommitted", "listed", "specification_commits", "ancestor_commits")}
+          "confine", "uncommitted", "listed", "specification_commits", "ancestor_commits",
+          "own_commits")}
 _REPOSITORIES: dict[Path, "Repository"] = {}
 
 Entry = tuple[str, bytes]  # (mode, content); a symbolic link's content is its target
@@ -134,6 +135,8 @@ class Repository:
         return gitio.parse_specification_log(self.log(base, commit), paths, include, exclude, ignore)
 
     def files(self, commit: str) -> dict[str, Entry]:
+        if commit.endswith("^") and commit[:-1] in self.commits and self.order.index(commit[:-1]) > 0:
+            commit = self.order[self.order.index(commit[:-1]) - 1]  # the first (only) parent
         if commit not in self.commits:
             raise VitrError(f"git ls-tree failed: {commit} is not a commit")
         return self.commits[commit]
@@ -200,6 +203,8 @@ def install():
         "listed": _serve("listed", Repository.listed),
         "ancestor_commits": _serve("ancestor_commits", Repository.ancestor_commits),
         "specification_commits": _serve("specification_commits", Repository.specification_commits),
+        "own_commits": _serve("own_commits", lambda r, base, commit, path, include, exclude, ignore:
+                              gitio.parse_own_commits(r.log(base, commit), path, include, exclude, ignore)),
     })
 
 

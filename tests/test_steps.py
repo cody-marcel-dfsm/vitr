@@ -237,3 +237,20 @@ def test_cohort_finding_revisions():
 
 def test_quality_counts():
     run(QualityCountTests, "check_quality_counts")
+
+
+class OwnershipPromptTests(SeriesCase):
+    def check_review_assembly_uses_ownership(self):
+        spec = self.spec.relative_to(self.project.root).as_posix()
+        self.project.write("src/app.py", "def add(a, b):\n    return b + a\n")
+        own = self.project.commit(f"own\n\nSpec: {spec}")
+        self.project.write("src/other.py", "x = 1\n")
+        self.project.commit("another session")
+        with mock.patch.object(steps.gitio, "diff", wraps=steps.gitio.diff) as diff:
+            _, engine = self.review(review_answer([finding("high")]))
+        self.assertEqual([call.args[1:] for call in diff.call_args_list], [(own + "^", own, ["src/app.py"])])
+        self.assertIn('"own_commits"', engine.requests[0].prompt)
+
+
+def test_review_assembly_uses_ownership():
+    run(OwnershipPromptTests, "check_review_assembly_uses_ownership")
