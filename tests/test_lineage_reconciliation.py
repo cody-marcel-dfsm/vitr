@@ -181,3 +181,20 @@ def test_schemas_and_governing_join_contract_are_explicit():
     assert "reconciliation" in schema("propose-reconcile")["required"]
     design = (Path(__file__).parents[1] / "Vault/docs/design/review-process.md").read_text()
     assert "Explicit authenticated consolidation" in design and "replacement_successors" in design
+
+def test_reconcile_authenticates_known_old_nonancestor_bases_and_binds_new_ancestor(project):
+    published = project.head()
+    project.write("docs/old-unpublished.md", "Old proposal context before linear replay")
+    old_base = project.commit("old unpublished comparison base")
+    _, branches = fork(project)
+    captured = project.head()
+    # Simulate a legitimate replay: the objects remain known, while current ancestry has moved.
+    project.repository.parents[captured] = [published]
+    assert old_base not in gitio.ancestor_commits(project.root, captured)
+    assert all(gitio.exists(project.root, read_json(path)["base"]) for path in branches)
+    assert all(read_json(path)["base"] not in gitio.ancestor_commits(project.root, captured) for path in branches)
+    with ScriptedEngine(answer_for(branches)).patch():
+        result = steps.propose(project.config(), "Reconcile historical approved sources on a stable base.",
+            "claude", reconcile=branches, base=published)
+    assert result["verdict"] == "APPROVED", result
+    assert read_json(Path(result["spec"]))["base"] == published
