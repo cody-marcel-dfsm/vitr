@@ -32,7 +32,7 @@ def proposed(project, response):
 
 
 @pytest.mark.parametrize("target", ["pytest tests/test_app.py", "python -m pytest tests/test_app.py",
-    "tools/vitr --help", "complete native range check", "tests/does_not_exist.py", "-k", "", "::test_app"])
+    "tools/vitr --help", "complete native range check", "tests/does_not_exist.py", "-k", "", "::test_app", "  ::test_app"])
 def test_invalid_targets_reject_before_seal_and_preserve_answer(project, target):
     response = answer(target)
     response["findings"] = [finding("medium")]

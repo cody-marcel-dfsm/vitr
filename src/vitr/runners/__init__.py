@@ -81,7 +81,7 @@ def _target_safety(config: Config, target: str, *, selectors: bool) -> list[str]
     if not selectors and "::" in target:
         return ["node test targets do not accept pytest :: selectors"]
     path = target.split("::", 1)[0] if selectors else target
-    if not path or path.startswith("-"):
+    if not path.strip() or path.startswith("-"):
         return ["target must be a test path, not an option or empty selector"]
     value = Path(path)
     if value.is_absolute():
