@@ -11,6 +11,7 @@ import subprocess
 import tarfile
 from functools import lru_cache
 from pathlib import Path
+from typing import Callable
 
 from .canonical import sha256
 from .errors import VitrError
@@ -37,18 +38,25 @@ def exists(root: Path, commit: str) -> bool:
                           capture_output=True).returncode == 0
 
 
-def tree(root: Path, commit: str) -> dict[str, str]:
-    """Map every file path in `commit` to its blob id."""
-    listing = git(root, "ls-tree", "-r", "-z", "--full-tree", commit, binary=True)
-    files = {}
+def _entries(listing: bytes) -> list[tuple[str, str, str, str]]:
+    """Parse `git ls-tree -r -z` output into (mode, kind, object id, path) entries."""
+    entries = []
     for entry in listing.split(b"\0"):
         if not entry:
             continue
         meta, path = entry.split(b"\t", 1)
-        _mode, kind, blob = meta.decode().split(" ")
-        if kind == "blob":
-            files[path.decode("utf-8")] = blob
-    return files
+        mode, kind, blob = meta.decode().split(" ")
+        entries.append((mode, kind, blob, path.decode("utf-8")))
+    return entries
+
+
+def _listing(root: Path, commit: str) -> list[tuple[str, str, str, str]]:
+    return _entries(git(root, "ls-tree", "-r", "-z", "--full-tree", commit, binary=True))
+
+
+def tree(root: Path, commit: str) -> dict[str, str]:
+    """Map every file path in `commit` to its blob id."""
+    return {path: blob for _mode, kind, blob, path in _listing(root, commit) if kind == "blob"}
 
 
 def show(root: Path, commit: str, path: str) -> bytes:
@@ -78,22 +86,23 @@ def _blob_id(path: Path) -> str:
 
 
 def materialize(root: Path, commit: str, destination: Path) -> None:
-    """Write exactly the files of `commit` to `destination`.
+    """Write exactly the files of `commit` to `destination`, a plain directory.
 
     A working-tree file whose content hashes to the committed blob is copied
     (a copy-on-write clone where the filesystem supports it); every other file
-    (uncommitted, deleted, a symbolic link) is written from Git. Uncommitted
-    content never enters `destination`.
+    (uncommitted, deleted, a symbolic link) is written from the project's
+    object store. Uncommitted content never enters `destination`.
     """
-    listing = git(root, "ls-tree", "-r", "-z", "--full-tree", commit, binary=True)
+    write_entries(_listing(root, commit), root, destination, lambda blobs: _read_blobs(root, blobs))
+
+
+def write_entries(entries: list[tuple[str, str, str, str]], root: Path, destination: Path,
+                  read: Callable[[list[str]], dict[str, bytes]]) -> None:
+    """Write ls-tree `entries` to `destination`, copying matching working-tree files from `root`
+    and taking every other blob's content from `read(blob ids)`."""
     destination.mkdir(parents=True, exist_ok=True)
-    from_git: list[tuple[Path, str, str]] = []
-    for entry in listing.split(b"\0"):
-        if not entry:
-            continue
-        meta, raw = entry.split(b"\t", 1)
-        mode, kind, blob = meta.decode().split(" ")
-        relative = raw.decode("utf-8")
+    from_store: list[tuple[Path, str, str]] = []
+    for mode, kind, blob, relative in entries:
         target = destination / relative
         if kind == "commit":
             target.mkdir(parents=True, exist_ok=True)  # a submodule entry: an empty, uninitialized directory
@@ -112,26 +121,12 @@ def materialize(root: Path, commit: str, destination: Path) -> None:
             except OSError:
                 pass
             target.unlink(missing_ok=True)
-        from_git.append((target, blob, mode))
-    if from_git:
-        _write_from_git(root, from_git)
-    _git_view(root, commit, destination)
-
-
-def _write_from_git(root: Path, from_git: list[tuple[Path, str, str]]) -> None:
-    request = "".join(f"{blob}\n" for _, blob, _ in from_git).encode()
-    done = subprocess.run(["git", "-C", str(root), "cat-file", "--batch"], input=request, capture_output=True)
-    if done.returncode != 0:
-        raise VitrError(f"git cat-file --batch failed: {done.stderr.decode(errors='replace').strip()}")
-    output, offset = done.stdout, 0
-    for target, blob, mode in from_git:
-        header_end = output.index(b"\n", offset)
-        oid, kind, size = output[offset:header_end].decode().split(" ")
-        if oid != blob or kind != "blob":
-            raise VitrError(f"git cat-file returned {oid} {kind} for {blob}")
-        start = header_end + 1
-        content = output[start:start + int(size)]
-        offset = start + int(size) + 1
+        from_store.append((target, blob, mode))
+    if not from_store:
+        return
+    contents = read(sorted({blob for _, blob, _ in from_store}))
+    for target, blob, mode in from_store:
+        content = contents[blob]
         if mode == "120000":
             os.symlink(content.decode("utf-8"), target)
         else:
@@ -140,60 +135,69 @@ def _write_from_git(root: Path, from_git: list[tuple[Path, str, str]]) -> None:
                 target.chmod(0o755)
 
 
+def _read_blobs(root: Path, blobs: list[str]) -> dict[str, bytes]:
+    request = "".join(f"{blob}\n" for blob in blobs).encode()
+    done = subprocess.run(["git", "-C", str(root), "cat-file", "--batch"], input=request, capture_output=True)
+    if done.returncode != 0:
+        raise VitrError(f"git cat-file --batch failed: {done.stderr.decode(errors='replace').strip()}")
+    output, offset, contents = done.stdout, 0, {}
+    for blob in blobs:
+        header_end = output.index(b"\n", offset)
+        oid, kind, size = output[offset:header_end].decode().split(" ")
+        if oid != blob or kind != "blob":
+            raise VitrError(f"git cat-file returned {oid} {kind} for {blob}")
+        start = header_end + 1
+        contents[blob] = output[start:start + int(size)]
+        offset = start + int(size) + 1
+    return contents
+
+
 GIT_REDIRECTS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
-                 "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE")
+                 "GIT_ALTERNATE_OBJECT_DIRECTORIES")
 
 
-def _plain_environment() -> dict[str, str]:
-    """The environment without the variables that redirect Git to another repository."""
-    return {k: v for k, v in os.environ.items() if k not in GIT_REDIRECTS}
+def candidate_environment(root: Path, commit: str, work_tree: Path, index: Path) -> dict[str, str]:
+    """Write `index`, a Git index file of `commit` refreshed against `work_tree`, and return the
+    Git environment under which Git commands see `work_tree` as the commit in the project's one
+    repository: its Git directory, `work_tree` as the work tree and `index` as the index, plus
+    absolute forms of the caller's `GIT_COMMON_DIR`, `GIT_OBJECT_DIRECTORY` and
+    `GIT_ALTERNATE_OBJECT_DIRECTORIES` when it sets them.
 
-
-def _git_view(root: Path, commit: str, destination: Path) -> None:
-    """Make `destination` a Git repository of `commit` sharing `root`'s objects, refs and remotes.
-
-    Commands that read `root` keep the caller's environment; every command that builds the view
-    runs without the redirecting variables, so nothing is written into `root`'s repository."""
-    common = Path(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir").strip())
-    # The object directories the project's own Git commands read, in the caller's environment.
-    stores = [git(root, "rev-parse", "--path-format=absolute", "--git-path", "objects").strip()]
-    stores += [p for p in os.environ.get("GIT_ALTERNATE_OBJECT_DIRECTORIES", "").split(os.pathsep) if p]
-    refs = git(root, "for-each-ref", "--format=%(objectname) %(refname)")
-    branch = subprocess.run(["git", "-C", str(root), "symbolic-ref", "-q", "HEAD"], capture_output=True, text=True)
-    remotes = subprocess.run(["git", "-C", str(root), "config", "--get-regexp", r"^remote\..*\.(url|fetch)$"],
-                             capture_output=True, text=True).stdout
-
-    def view(*args: str, stdin: str | None = None) -> None:
-        done = subprocess.run(["git", "-C", str(destination), *args], input=stdin, capture_output=True, text=True,
-                              env=_plain_environment())
+    The project's repository is read as the caller's environment names it. Only `index` is
+    written: the project's refs, HEAD, index, configuration and objects stay as they were."""
+    environment = {"GIT_DIR": git(root, "rev-parse", "--absolute-git-dir").strip(),
+                   "GIT_WORK_TREE": str(work_tree), "GIT_INDEX_FILE": str(index)}
+    if os.environ.get("GIT_COMMON_DIR"):
+        environment["GIT_COMMON_DIR"] = git(root, "rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+    if os.environ.get("GIT_OBJECT_DIRECTORY"):
+        environment["GIT_OBJECT_DIRECTORY"] = git(root, "rev-parse", "--path-format=absolute",
+                                                  "--git-path", "objects").strip()
+    if os.environ.get("GIT_ALTERNATE_OBJECT_DIRECTORIES"):
+        # Relative entries name directories from `root`, where Vitr's own Git commands start.
+        environment["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = os.pathsep.join(
+            os.path.normpath(os.path.join(root, p)) for p in os.environ["GIT_ALTERNATE_OBJECT_DIRECTORIES"].split(os.pathsep) if p)
+    run_env = {**os.environ, **environment}
+    for args in (("read-tree", commit), ("update-index", "-q", "--refresh")):
+        done = subprocess.run(["git", "-C", str(work_tree), *args], capture_output=True, text=True, env=run_env)
         if done.returncode != 0:
-            raise VitrError(f"git {' '.join(args)} failed in the candidate copy: {done.stderr.strip()}")
+            raise VitrError(f"git {' '.join(args)} failed for the candidate index: {done.stderr.strip()}")
+    return environment
 
-    view("init", "-q")
-    alternates = destination / ".git" / "objects" / "info" / "alternates"
-    alternates.parent.mkdir(parents=True, exist_ok=True)
-    alternates.write_text("".join(f"{store}\n" for store in stores), encoding="utf-8")
-    if (common / "shallow").is_file():
-        shutil.copyfile(common / "shallow", destination / ".git" / "shallow")
-    updates = "".join(f"update {name} {sha}\n" for sha, name in
-                      (line.split(" ", 1) for line in refs.splitlines() if line))
-    if updates:
-        view("update-ref", "--stdin", stdin=updates)
-    for line in remotes.splitlines():
-        key, _, value = line.partition(" ")
-        view("config", "--add", key, value)
-    name = branch.stdout.strip() if branch.returncode == 0 else ""
-    if name and git(root, "rev-parse", "--verify", "--quiet", name).strip() == commit:
-        view("symbolic-ref", "HEAD", name)
-    else:
-        view("update-ref", "--no-deref", "HEAD", commit)
-    view("read-tree", commit)
-    view("update-index", "-q", "--refresh")
+
+def listed(root: Path) -> list[str]:
+    """The project's tracked paths and its untracked paths that are not ignored."""
+    output = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", binary=True)
+    return [raw.decode("utf-8") for raw in output.split(b"\0") if raw]
 
 
 def uncommitted(root: Path, include: tuple[str, ...], exclude: tuple[str, ...]) -> list[str]:
     """The `[code]` paths that are modified, staged, deleted or untracked in the working tree, sorted."""
     status = git(root, "status", "--porcelain=v1", "-z", "--untracked-files=all", binary=True)
+    return sorted(p for p in _status_paths(status) if matches(p, include) and not matches(p, exclude))
+
+
+def _status_paths(status: bytes) -> set[str]:
+    """Every path `git status --porcelain=v1 -z` names, both sides of a rename or copy included."""
     paths, entries = set(), status.split(b"\0")
     index = 0
     while index < len(entries):
@@ -205,7 +209,7 @@ def uncommitted(root: Path, include: tuple[str, ...], exclude: tuple[str, ...]) 
         if entry[0] in "RC":
             paths.add(entries[index].decode("utf-8"))
             index += 1
-    return sorted(p for p in paths if matches(p, include) and not matches(p, exclude))
+    return paths
 
 
 @lru_cache(maxsize=256)

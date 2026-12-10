@@ -15,6 +15,7 @@ import pytest
 from vitr import corpus, indexes, steps
 from vitr.canonical import read_json
 
+import fakegit
 from helpers import CONFIG, FileRetriever, indexed_project, use_retriever
 
 context = multiprocessing.get_context("spawn")
@@ -65,7 +66,8 @@ class Paced(FileRetriever):
 
 def run_reindex(root, retriever, queue, blocked=None, selection=("code",)):
     from vitr import config as configuration
-    with use_retriever(lambda config, name: retriever):
+    fakegit.adopt(Path(root))
+    with fakegit.install(), use_retriever(lambda config, name: retriever):
         if blocked is not None:
             with signalling_flock(blocked):
                 result = steps.reindex(configuration.load(Path(root)), list(selection))
@@ -172,7 +174,8 @@ def test_an_index_named_lock_has_usable_storage(project):
 
 def run_query(root, retriever, queue):
     from vitr import config as configuration
-    with use_retriever(lambda config, name: retriever):
+    fakegit.adopt(Path(root))
+    with fakegit.install(), use_retriever(lambda config, name: retriever):
         found = corpus.retrieve(configuration.load(Path(root)), "code", "anything")
     queue.put(("result", found))
 

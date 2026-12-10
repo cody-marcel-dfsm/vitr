@@ -451,11 +451,12 @@ def _uncommitted(config: Config) -> list[str]:
 
 
 def _candidate_copy(config: Config, commit: str) -> Path:
-    """Write the commit's files into a fresh directory of their own under `.vitr/runs/`."""
+    """A fresh run directory of its own under `.vitr/runs/`: `files/` holds the commit's files and
+    `index` the commit's Git index for the project's one repository."""
     parent = config.state / "runs"
     parent.mkdir(parents=True, exist_ok=True)
     directory = Path(tempfile.mkdtemp(prefix=f"candidate-{commit[:12]}-", dir=parent))
-    gitio.materialize(config.root, commit, directory)
+    gitio.materialize(config.root, commit, directory / "files")
     return directory
 
 
@@ -464,18 +465,24 @@ def _run_tests(config: Config, document: dict[str, Any], commit: str, candidate:
     """Run a specification's tests in the candidate copy and record the result against its code."""
     code_sha = gitio.code_digest(_candidate_code(config, commit))
     runner = extensions.runner(config.runner)
-    in_candidate = dataclasses.replace(config, root=candidate)
+    files = candidate / "files"
+    in_candidate = dataclasses.replace(config, root=files)
     started = time.monotonic()
     outcomes = []
-    # The tests' own Git commands read the candidate's repository, never one the caller's
-    # environment redirects to.
-    redirected = {name: os.environ.pop(name) for name in gitio.GIT_REDIRECTS if name in os.environ}
+    # The tests' own Git commands see the copy as the commit in the project's one repository.
+    environment = gitio.candidate_environment(config.root, commit, files, candidate / "index")
+    caller = {name: os.environ.get(name) for name in gitio.GIT_REDIRECTS}
+    os.environ.update(environment)
     try:
         for item in document["tests"]:
             outcome = runner(in_candidate, item["target"])
             outcomes.append({"id": item["id"], "target": item["target"], **outcome})
     finally:
-        os.environ.update(redirected)
+        for name, value in caller.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
     passed = all(o["outcome"] == "passed" for o in outcomes)
     result = {"step": "test", "class": "deterministic", "status": "COMPLETE",
               "verdict": "APPROVED" if passed else "REJECTED", "spec": document["seal"],

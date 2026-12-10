@@ -1,15 +1,16 @@
-"""A throwaway Git project with a vitr.toml, and a scripted engine."""
+"""A sample project with a vitr.toml whose commits the in-process Git fake holds, and a scripted engine."""
 
 from __future__ import annotations
 
 import json
-import subprocess
 import tempfile
 from pathlib import Path
 from unittest import mock
 
 from vitr import config as configuration
 from vitr.engines import EngineAnswer
+
+from fakegit import Repository
 
 CONFIG = """\
 [project]
@@ -51,12 +52,11 @@ class Project:
         self.write("src/app.py", "def add(a, b):\n    return a + b\n")
         self.write("tests/test_app.py", "import sys, pathlib\nsys.path.insert(0, str(pathlib.Path(__file__).parents[1] / 'src'))\n"
                    "from app import add\n\ndef test_add():\n    assert add(1, 2) == 3\n")
-        self.git("init", "-q", "-b", "main")
-        self.git("config", "user.email", "test@example.invalid")
-        self.git("config", "user.name", "Test")
+        self.repository = Repository(self.root)
         self.commit("start")
 
     def close(self):
+        self.repository.close()
         self._dir.cleanup()
 
     def write(self, relative: str, text: str) -> None:
@@ -64,14 +64,15 @@ class Project:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
 
-    def git(self, *args: str) -> str:
-        return subprocess.run(["git", "-C", str(self.root), *args], check=True,
-                              capture_output=True, text=True).stdout.strip()
-
     def commit(self, message: str) -> str:
-        self.git("add", "-A")
-        self.git("commit", "-q", "-m", message)
-        return self.git("rev-parse", "HEAD")
+        """Commit the whole working tree, as `git add -A` and `git commit` would."""
+        return self.repository.commit(message)
+
+    def head(self) -> str:
+        return self.repository.head
+
+    def commit_count(self) -> int:
+        return len(self.repository.order)
 
     def config(self):
         return configuration.load(self.root)

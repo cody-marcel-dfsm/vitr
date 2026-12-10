@@ -42,7 +42,7 @@ config  corpus   prompt   records   indexes, spec, gitio   support
 | `indexes.py` | Vitr's private index storage under `.vitr/index/`: the reindex lock, build directories, validated `current.json` records, atomic publication, shared-locked query access and removal of old builds and unconfigured indexes. |
 | `prompt.py` | Building the reviewer prompt: Vitr's reviewer role, the project's reviewer instructions, the step's instructions, then every input as a labelled data item inside a random fence. |
 | `engines/` | Launching one isolated reviewer process and returning its schema-checked answer and model. |
-| `gitio.py` | Reading a commit without touching the working tree: its file tree, blobs, diffs, an exported copy and an exact candidate copy that is a Git view of the commit (its files and index are the candidate; the refs, branch and remote settings it shares are the project's environment, outside the code digest); the uncommitted code paths; code path matching and the code digest. |
+| `gitio.py` | Reading a commit without touching the working tree: its file tree, blobs, diffs, an exported copy, an exact candidate copy of the commit's files in a plain directory, and the candidate's Git environment in the project's one repository (an index file of the commit beside the copy; the refs, branch and remote settings are the project's environment, outside the code digest); the project's listed paths; the uncommitted code paths; code path matching and the code digest. |
 | `spec.py` | The seal, the privacy scan and verification of a specification, and `field_values`, which maps a propose answer's `fields` to the sealed `fields` object and names each declared field without one value. |
 | `records.py` | The `.vitr/` store: runs, review series, repeats, test results and receipts. |
 | `runners/` | Running one test target and reporting its outcome. |
@@ -67,9 +67,10 @@ specification is written to `[project] specs`.
 **verify.** Check a specification's shape, seal, coverage, layers, classifications and base.
 
 **test.** Verify the specification, list the uncommitted code paths, and write `HEAD`'s files into
-a candidate copy under `.vitr/runs/`, which is a Git repository of the commit sharing the project's
-object store. Run each named test there with the project's runner, its environment cleared of the
-Git variables that redirect a repository,
+a candidate copy under `.vitr/runs/`: a run directory whose `files/` holds the commit's files and
+whose `index` is the commit's Git index for the project's one repository. Run each named test in
+`files/` with the project's runner, its Git environment naming the project's Git directory, the
+copy as the work tree and that index,
 record the result against the specification's seal and the code digest of `HEAD`, and remove the
 copy.
 
@@ -134,10 +135,12 @@ answer and engine output under `runs/<run>/cohorts/<name>/`.
   fenced as data.
 - A review reads an exported copy of the named commit, never the working tree. The project root
   is readable for the corpus.
-- `test` and `check` run tests in a candidate copy of the commit. Its files and index are the
-  candidate; the refs, branch, remote settings and object store it shares are the project's
-  environment, outside the code digest. Vitr writes nothing into the project's repository (see the
-  design's "Running the committed candidate").
+- `test` and `check` run tests in a candidate copy of the commit's files, a plain directory, with
+  the project's one repository as their Git repository. The copy's files and the commit's index are
+  the candidate; the refs, branch, remote settings and object store are the project's environment,
+  outside the code digest. Vitr's own commands write nothing into the project's repository; the
+  tests' own Git commands act on it as they do in the project's checkout (see the design's "Running
+  the committed candidate").
 - Engines, runners and retrievers fail plainly when missing. Vitr never substitutes another.
 - Indexed knowledge, including indexed code, is fenced data. A review's candidate always comes from
   the named commit, and index records never enter request identity, receipts or test results.

@@ -3,6 +3,7 @@
 import json
 import subprocess
 import sys
+from pathlib import Path
 from unittest import mock
 
 import pytest
@@ -86,8 +87,10 @@ def test_corrupt_records_and_source_failures_are_errors(project):
 
 def test_status_does_not_import_retrievers(project):
     reindex(project.config())
-    code = ("import sys; from pathlib import Path; from vitr import config, steps; "
-            f"r = steps.status(config.load(Path({str(project.root)!r}))); "
+    code = (f"import sys; from pathlib import Path; sys.path.insert(0, {str(Path(__file__).parent)!r}); "
+            "import fakegit; from vitr import config, steps; "
+            f"root = Path({str(project.root)!r}); fakegit.adopt(root); fakegit.install().start(); "
+            "r = steps.status(config.load(root)); "
             "print(r['status'], 'chromadb' in sys.modules, 'vitr.retrievers.chroma' in sys.modules)")
     output = subprocess.run([sys.executable, "-c", code], check=True, capture_output=True, text=True).stdout
     assert output.split() == ["COMPLETE", "False", "False"]

@@ -144,12 +144,8 @@ def retrieve(config: Config, name: str, text: str) -> list[dict[str, str]]:
 
 def _code(config: Config) -> list[str]:
     """The project's current files that `[code]` classifies as code, outside Vitr's own state."""
-    listed = gitio.git(config.root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", binary=True)
     paths = set()
-    for raw in listed.split(b"\0"):
-        if not raw:
-            continue
-        path = raw.decode("utf-8")
+    for path in gitio.listed(config.root):
         if path == STATE_DIR or path.startswith(STATE_DIR + "/"):
             continue
         if gitio.matches(path, config.code_include) and not gitio.matches(path, config.code_exclude) \

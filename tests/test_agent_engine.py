@@ -331,7 +331,7 @@ class McpSplitReviewTests(ProjectCase):
 
     def change(self, *paths):
         for path in paths:
-            self.project.write(path, f"# {path} {len(self.project.git('log', '--oneline').splitlines())}\n")
+            self.project.write(path, f"# {path} {self.project.commit_count()}\n")
         return self.project.commit("change")
 
     def test_mcp_review_split_across_cohorts(self):

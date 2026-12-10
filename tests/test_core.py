@@ -50,7 +50,7 @@ class ProposeTests(ProjectCase):
         self.assertEqual(document["seal"], specs.seal(document))
         self.assertEqual(specs.verify(document, self.config), [])
         self.assertEqual(document["stamp"]["model"], "test-model")
-        self.assertEqual(document["base"], self.project.git("rev-parse", "HEAD"))
+        self.assertEqual(document["base"], self.project.head())
         prompt = engine.requests[0].prompt
         self.assertIn("Records live in one table.", prompt)
         self.assertIn("docs/decisions/0001.md", prompt)

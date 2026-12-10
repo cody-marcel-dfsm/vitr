@@ -28,7 +28,7 @@ def project():
 
 
 def head(project):
-    return project.git("rev-parse", "HEAD")
+    return project.head()
 
 
 def propose(project, **overrides):

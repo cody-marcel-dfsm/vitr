@@ -1,0 +1,177 @@
+"""An in-process fake of the repository functions in `vitr.gitio`.
+
+A `Repository` holds a project's commits in memory; its working tree is a plain directory. While
+`install()` is active, each `gitio` repository function serves the roots a `Repository` holds and
+passes every other root to the real function. No test creates a Git repository.
+"""
+
+from __future__ import annotations
+
+import difflib
+import fnmatch
+import hashlib
+import os
+import stat
+from pathlib import Path
+from unittest import mock
+
+from vitr import gitio
+from vitr.errors import VitrError
+
+_REAL = {name: getattr(gitio, name) for name in
+         ("resolve", "exists", "tree", "show", "diff", "export", "materialize", "candidate_environment",
+          "uncommitted", "listed")}
+_REPOSITORIES: dict[Path, "Repository"] = {}
+
+Entry = tuple[str, bytes]  # (mode, content); a symbolic link's content is its target
+
+
+def blob_id(content: bytes) -> str:
+    return hashlib.sha1(b"blob %d\0" % len(content) + content).hexdigest()
+
+
+class Repository:
+    def __init__(self, root: Path):
+        self.root = Path(root).resolve()
+        self.commits: dict[str, dict[str, Entry]] = {}
+        self.order: list[str] = []
+        _REPOSITORIES[self.root] = self
+
+    def close(self) -> None:
+        _REPOSITORIES.pop(self.root, None)
+
+    # Working tree -------------------------------------------------------
+
+    def _ignored(self, relative: str) -> bool:
+        parts = relative.split("/")
+        for depth in range(len(parts)):
+            ignore = self.root.joinpath(*parts[:depth], ".gitignore")
+            if not ignore.is_file():
+                continue
+            rest = "/".join(parts[depth:])
+            for pattern in ignore.read_text(encoding="utf-8").splitlines():
+                pattern = pattern.strip().rstrip("/")
+                if pattern and not pattern.startswith("#") and any(
+                        fnmatch.fnmatchcase(candidate, pattern) for candidate in (rest, parts[depth], parts[-1])):
+                    return True
+        return False
+
+    def _pruned(self, directory: str, tracked: set[str]) -> bool:
+        """An ignored directory that holds no tracked path."""
+        return self._ignored(directory) and not any(path.startswith(directory + "/") for path in tracked)
+
+    def working(self) -> dict[str, Entry]:
+        """The working tree's files that are tracked at HEAD or not ignored, as commit entries."""
+        tracked = set(self.commits[self.head]) if self.order else set()
+        files = {}
+        for directory, names, filenames in os.walk(self.root):
+            names.sort()
+            for name in [*filenames, *(n for n in names if os.path.islink(os.path.join(directory, n)))]:
+                path = Path(directory, name)
+                relative = path.relative_to(self.root).as_posix()
+                if relative not in tracked and self._ignored(relative):
+                    continue
+                if path.is_symlink():
+                    files[relative] = ("120000", os.readlink(path).encode())
+                else:
+                    mode = "100755" if path.stat().st_mode & stat.S_IXUSR else "100644"
+                    files[relative] = (mode, path.read_bytes())
+            names[:] = [n for n in names if not os.path.islink(os.path.join(directory, n))
+                        and not self._pruned(Path(directory, n).relative_to(self.root).as_posix(), tracked)]
+        return files
+
+    def commit(self, message: str) -> str:
+        files = self.working()
+        parent = self.order[-1] if self.order else ""
+        listing = "".join(f"{mode} {blob_id(content)} {path}\n" for path, (mode, content) in sorted(files.items()))
+        sha = hashlib.sha1(f"{parent}\n{len(self.order)}\n{message}\n{listing}".encode()).hexdigest()
+        self.commits[sha] = files
+        self.order.append(sha)
+        return sha
+
+    @property
+    def head(self) -> str:
+        return self.order[-1]
+
+    # gitio's repository functions -----------------------------------------
+
+    def resolve(self, revision: str) -> str:
+        if revision == "HEAD" and self.order:
+            return self.head
+        if revision.startswith("HEAD~") and revision[5:].isdigit() and int(revision[5:]) < len(self.order):
+            return self.order[-1 - int(revision[5:])]
+        if revision in self.commits:
+            return revision
+        raise VitrError(f"{revision} is not a commit")
+
+    def files(self, commit: str) -> dict[str, Entry]:
+        if commit not in self.commits:
+            raise VitrError(f"git ls-tree failed: {commit} is not a commit")
+        return self.commits[commit]
+
+    def tree(self, commit: str) -> dict[str, str]:
+        return {path: blob_id(content) for path, (_mode, content) in self.files(commit).items()}
+
+    def show(self, commit: str, path: str) -> bytes:
+        files = self.files(commit)
+        if path not in files:
+            raise VitrError(f"git show {commit}:{path} failed: path does not exist")
+        return files[path][1]
+
+    def diff(self, base: str, commit: str, paths: list[str]) -> str:
+        before, after = self.files(base), self.files(commit)
+        out = []
+        for path in sorted(set(paths)):
+            old, new = before.get(path, ("", b""))[1], after.get(path, ("", b""))[1]
+            if old == new:
+                continue
+            out.append(f"diff --git a/{path} b/{path}\n")
+            out.extend(difflib.unified_diff(old.decode().splitlines(True), new.decode().splitlines(True),
+                                            f"a/{path}" if path in before else "/dev/null",
+                                            f"b/{path}" if path in after else "/dev/null"))
+        return "".join(out)
+
+    def write(self, commit: str, destination: Path) -> None:
+        entries = [(mode, "blob", blob_id(content), path) for path, (mode, content) in self.files(commit).items()]
+        contents = {blob_id(content): content for _mode, content in self.files(commit).values()}
+        gitio.write_entries(entries, self.root, Path(destination), lambda blobs: {b: contents[b] for b in blobs})
+
+    def uncommitted(self, include, exclude) -> list[str]:
+        committed, working = self.files(self.head), self.working()
+        changed = {p for p in committed.keys() | working.keys() if committed.get(p) != working.get(p)}
+        return sorted(p for p in changed if gitio.matches(p, include) and not gitio.matches(p, exclude))
+
+    def listed(self) -> list[str]:
+        return sorted(self.files(self.head).keys() | self.working().keys())
+
+
+def _serve(name: str, method):
+    def function(root, *args, **kwargs):
+        repository = _REPOSITORIES.get(Path(root).resolve())
+        if repository is None:
+            return _REAL[name](root, *args, **kwargs)
+        return method(repository, *args, **kwargs)
+    return function
+
+
+def install():
+    """Patch `vitr.gitio` so the roots a `Repository` holds are served in process."""
+    return mock.patch.multiple(gitio, **{
+        "resolve": _serve("resolve", Repository.resolve),
+        "exists": _serve("exists", lambda r, commit: commit in r.commits),
+        "tree": _serve("tree", Repository.tree),
+        "show": _serve("show", Repository.show),
+        "diff": _serve("diff", Repository.diff),
+        "export": _serve("export", Repository.write),
+        "materialize": _serve("materialize", Repository.write),
+        "candidate_environment": _serve("candidate_environment", lambda r, commit, work_tree, index: {}),
+        "uncommitted": _serve("uncommitted", Repository.uncommitted),
+        "listed": _serve("listed", Repository.listed),
+    })
+
+
+def adopt(root: Path) -> Repository:
+    """A repository whose one commit is `root`'s working tree, for a test's child process."""
+    repository = Repository(root)
+    repository.commit("adopted")
+    return repository
