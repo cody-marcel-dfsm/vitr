@@ -326,7 +326,9 @@ Vitr rejects any other result plainly and never substitutes another retriever or
 
 ## Delta review
 
-A review series keeps, for every code path and validation, the content digest it was reviewed at. A later round re-examines code paths whose content changed, along with the paths that depend on them, and every open finding. Unchanged coverage and passing validations carry forward with their original evidence. The final approval always covers the whole current candidate.
+A review series keeps, for every code path and validation, the content digest it was reviewed at. A later round re-examines code paths whose content changed, along with the paths that depend on them, and every open finding. Unchanged coverage and passing validations carry forward with their original evidence. The final approval covers the specification's changes as they stand in the whole current candidate.
+
+Sessions interleave commits on one line, and a review never fails a specification for another commit's change (owner direction, Cody, 2026-12-10: "NOTHING SHOULD BLOCK OR FAIL A VALIDATION BECAUSE OF IT"). A specification is owned when a commit in `base..commit` changes a `[code]` path other than specification files and carries a `Spec:` line naming it (the range check's rule). An owned specification's changed paths are those its own commits change since the previous round (since `base` in the first round), each against its first parent, and its diff is those commits' own patches; a round with no new own commit has no changed paths and still assesses every open finding. The reviewer reads the whole candidate: the code the owned changes rely on and the downstream consumers they affect are in scope wherever they came from, and an interleaved change is assessed for how the specification's changes depend on it or affect it. A defect that only another commit's change introduces is that commit's specification's to report. A specification no commit in `base..commit` names has no ownership evidence and is reviewed over every code path changed since the previous round, as before.
 
 Large candidates are split into cohorts that review in parallel. `[review] cohort_paths` (default 40) is the number of changed code paths above which a review splits, and `[review] cohorts` maps cohort names to path patterns, in order. Without it, the cohorts are `governance` and `implementation` with no patterns, and `verification` with the project's `[tests] layers` directories. A project's own table replaces the defaults, and `implementation` always exists.
 
@@ -362,8 +364,9 @@ sources = ["authorities", "decisions", "history", "documents.guides"]
 
 [reviewer]
 instructions = "docs/vitr-reviewer.md"
-engines = ["claude", "codex"]
-models = { codex = "model-id" }
+engines = ["codex", "claude"]
+models = { codex = "model-id", claude = "model-id" }
+efforts = { codex = "none", claude = "low" }
 
 [change_classes]
 docs = { tests = "changed" }
@@ -420,7 +423,11 @@ The engine is the agent running Vitr. A model step runs in two phases: assemblin
   - **claude:** the Claude Code CLI in print mode, restricted to read-only tools, with the response schema enforced.
   - **codex:** the Codex CLI in its read-only sandbox, with the response schema enforced.
 
-`[reviewer] models` maps engine names to model ids. An engine with an entry runs that model. The claude engine without one runs the CLI's default model and records the model it reports. The codex engine requires an entry, because its output does not report the model, and records the configured id.
+`[reviewer] models` maps engine names to model ids. Both command-line engines require an entry and refuse to start without one, with an error naming the setting (`[reviewer] models.claude`, `[reviewer] models.codex`); neither ever runs its CLI's default model. Each runs the configured model and records the configured id.
+
+`[reviewer] efforts` is optional and maps engine names to effort levels, each a lowercase word that the engine's CLI accepts. The claude engine passes its level as `--effort <level>`, and the codex engine as `-c model_reasoning_effort="<level>"`. An engine without an entry passes no effort argument. Vitr validates the form of a level, and the CLI validates the level itself.
+
+Owner direction, Cody, 2026-12-10: the reviewer runs in the "cheapest possible mode, optimized for speed". A project names the cheapest, fastest model each engine accepts at its lowest effort, and lists the faster engine first. Vitr's own `vitr.toml` runs codex with `gpt-6-luna` at effort `none`, then claude with `claude-haiku-5-5` at effort `low`, and `vitr init` starts a project with claude, `claude-haiku-5-5` and `low`.
 
 The reviewer runs in a separate session with no session history. The project's reviewer instructions and Vitr's reviewer role are given only to that session. The engine and model used are recorded in every stamp. On the command line, a missing engine fails the step plainly; Vitr does not switch to another engine on its own. A malformed answer fails the completion and leaves the run open, so the reviewer can answer again.
 
