@@ -107,23 +107,24 @@ class Repository:
         raise VitrError(f"{revision} is not a commit")
 
     def log(self, base: str, commit: str) -> str:
-        """`gitio.SPECIFICATION_LOG` output for `base..commit` of this linear history, as Git writes it:
-        `Spec:` trailers are `Key: value` lines of the message's last paragraph."""
+        """`gitio.SPECIFICATION_LOG` output for `base..commit` of this linear history, framed as Git
+        frames it: `C<sha>`, the message, then a raw status token and the path for each change."""
         start, end = self.order.index(self.resolve(base)), self.order.index(self.resolve(commit))
-        records = []
+        tokens = []
         for position in range(end, start, -1):
             sha, parent = self.order[position], self.files(self.order[position - 1])
             files = self.files(sha)
-            changed = sorted(p for p in set(files) | set(parent) if files.get(p) != parent.get(p))
-            paragraph = self.messages[sha].strip().split("\n\n")[-1].splitlines()
-            values = [line.split(":", 1)[1].strip() for line in paragraph
-                      if ":" in line and line.split(":", 1)[0].strip().lower() == "spec"]
-            records.append("\x1e" + sha + "\0" + "\x1f".join(values) + "\0" + "\0\n"
-                           + "".join(path + "\0" for path in changed))
-        return "".join(records)
+            tokens += [("\n" if tokens else "") + "C" + sha, self.messages[sha]]
+            for index, path in enumerate(sorted(p for p in set(files) | set(parent) if files.get(p) != parent.get(p))):
+                old, new = parent.get(path), files.get(path)
+                status = "A" if old is None else "D" if new is None else "M"
+                mode = lambda entry: entry[0] if entry else "000000"
+                blob = lambda entry: blob_id(entry[1]) if entry else "0" * 40
+                tokens += [("\n" if index == 0 else "") + f":{mode(old)} {mode(new)} {blob(old)} {blob(new)} {status}", path]
+        return "".join(token + "\0" for token in tokens)
 
-    def specification_commits(self, base, commit, paths, include, exclude) -> dict[str, str]:
-        return gitio.parse_specification_log(self.log(base, commit), paths, include, exclude)
+    def specification_commits(self, base, commit, paths, include, exclude, ignore=frozenset()) -> dict[str, str]:
+        return gitio.parse_specification_log(self.log(base, commit), paths, include, exclude, ignore)
 
     def files(self, commit: str) -> dict[str, Entry]:
         if commit not in self.commits:

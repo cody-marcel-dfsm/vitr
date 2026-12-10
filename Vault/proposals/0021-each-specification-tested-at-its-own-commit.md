@@ -18,22 +18,31 @@ copy"); a specification's own commit is never located.
 **Recommended change.** Each active specification (a surviving tip of its replacement component) runs
 at its own commit, chosen from commits that change code, never from specification or other non-code
 file edits (Constitution rule 5). Its own commit is the newest commit of `git rev-list --topo-order
-base..commit` that changes a `[code]` path (each merge's change set taken against its first parent)
-and carries a `Spec:` trailer naming it, as `git log --format=%(trailers:key=Spec,valueonly)` reads
-trailers (key case-insensitive, several allowed, each value whitespace-trimmed and compared exactly
-with the specification's repository-relative path). A specification no such commit names runs at
-`commit`, as today. Commits that change only non-code paths, and edits of the specification file
-itself, never select or move a specification's own commit. `check` groups active specifications by
+base..commit` (a merge's changes taken against its first parent, renames as a delete and an add) that
+changes a `[code]` path other than the range's specification files and carries a `Spec:` line naming
+it. A `Spec:` line is any line of the full commit message whose key, before the first colon, is
+`Spec` in any case after trimming, with the trimmed value compared exactly with the specification's
+repository-relative path; Git's own trailer parser is not used, because on production-utilities only
+7 of 53 commits with a `Spec:` line end with it (most end with a `Co-Authored-By:` paragraph). A
+specification no such commit names runs at `commit`, as today. `gitio.specification_commits(root,
+base, commit, paths, include, exclude)` reads one `git log -z --raw --no-abbrev` whose records are
+framed by content Git guarantees: NUL never occurs in a message or path, each commit is a `C<sha>`
+token followed by its message token, and each changed path follows a raw-status token, so no
+character inside a message or path is taken for a separator. `check` groups active specifications by
 own commit, builds one candidate copy per distinct own commit, runs each distinct target once per copy
-in first-appearance order and records each specification's result against its own commit's code;
-range code and specification problems, replacement components and the result's fields are unchanged.
-`gitio.specification_commits(root, base, commit, paths, include, exclude)` computes them from one
-`git log`. This amends the architecture's `check` paragraph and the review-process range-check rules
-("one candidate copy shared by the run", "runs once on `HEAD`'s code") to per-own-commit copies with
-targets shared within each copy; `vitr test <spec>` is unchanged. Tests in `tests/test_check.py`: a
-later commit deleting an earlier specification's target leaves it approved; a later code commit
-breaking an earlier specification's code leaves it approved while the later specification fails on
-its own targets; a later commit changing only the specification file, or code plus that file without
-its trailer, leaves its own commit, outcome and recorded code digest unchanged; specifications sharing
-an own commit share one copy and run each target once; a specification no code commit names runs at
-`commit`.
+in first-appearance order and records each specification's result against its own commit's code; a
+copy is removed on success and failure, including when building it fails, and a group that does not
+complete makes the check `ERROR` naming every specification whose tests did not complete. Range code
+and specification problems, replacement components and the result's fields are unchanged; `vitr test
+<spec>` is unchanged. This amends the architecture's `check` paragraph and the review-process
+range-check rules ("one candidate copy shared by the run", "runs once on `HEAD`'s code") to
+per-own-commit copies with targets shared within each copy. Tests in `tests/test_check.py`: a later
+commit deleting an earlier specification's target leaves it approved; a later code commit breaking an
+earlier specification's code leaves it approved while the later specification fails on its own
+targets; a later commit changing only the specification file, or code plus that file without its
+`Spec:` line, leaves its own commit, outcome and recorded code digest unchanged; a `Spec:` line
+followed by a `Co-Authored-By:` paragraph is read; specifications sharing an own commit share one copy
+and run each target once; a specification no code commit names runs at `commit`; a failed copy or run
+is `ERROR`, names every incomplete specification and leaves no copy. Tests in `tests/test_gitio.py`:
+the parser on crafted output with separator-like characters in messages and paths, and Git's real
+output for `HEAD` alone, so the test needs no history beyond the candidate commit.

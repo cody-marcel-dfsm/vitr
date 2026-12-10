@@ -80,7 +80,7 @@ Read candidate-committed specifications and have `spec.py` resolve and verify re
 touching the changed specifications, including unchanged ancestors and successors. Reject invalid
 components and retain their per-path problems; independent valid components still run. Run each
 valid component's surviving tip at its own commit (`gitio.specification_commits`: the newest code
-commit of the range whose `Spec:` trailer names it, else the range's commit), in one candidate copy
+commit of the range whose message has a `Spec:` line naming it, else the range's commit), in one candidate copy
 per distinct commit, sharing distinct targets within each copy and recording active-tip outcomes only,
 each against its own commit's code. Retired entries retain immediate
 `replaced_by` evidence and no synthetic test result. A test step that does not complete makes the

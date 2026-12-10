@@ -36,38 +36,62 @@ def resolve(root: Path, revision: str) -> str:
     return commit
 
 
-# Each commit of a range as `git log` lists it: a record separator, the commit, its `Spec:` trailer
-# values, then the paths it changes (a merge's against its first parent; renames as delete and add).
-SPECIFICATION_LOG = ("log", "--topo-order", "--diff-merges=first-parent", "--no-renames", "--name-only", "-z",
-                     "--format=%x1e%H%x00%(trailers:key=Spec,valueonly,separator=%x1f)%x00")
+# Each commit of a range as `git log -z` lists it. NUL never occurs in a message or a path, so the
+# output is a sequence of NUL-separated tokens framed by position: `C<sha>`, the whole message, then
+# for each changed path (a merge's against its first parent; renames as a delete and an add) a raw
+# status token followed by the path.
+SPECIFICATION_LOG = ("log", "--topo-order", "--diff-merges=first-parent", "--no-renames", "--raw", "--no-abbrev",
+                     "-z", "--format=C%H%x00%B")
+_COMMIT_TOKEN = re.compile(r"^\n?C([0-9a-f]{40})$")
+_RAW_TOKEN = re.compile(r"^\n?:[0-7]{6} [0-7]{6} [0-9a-f]{40} [0-9a-f]{40} [A-Z][0-9]*$")
 
 
-def parse_specification_log(output: str, paths: list[str], include: tuple[str, ...],
-                            exclude: tuple[str, ...]) -> dict[str, str]:
-    """Each specification's own commit from `SPECIFICATION_LOG` output, newest first: the first
-    commit that changes a code path and carries a `Spec:` trailer whose trimmed value is exactly the
-    specification's path. A specification no such commit names is absent."""
-    wanted, found = set(paths), {}
-    for record in output.split("\x1e")[1:]:
-        commit, _, rest = record.partition("\0")
-        trailers, _, changed = rest.partition("\0")
-        if not HEX40.match(commit):
-            raise VitrError(f"git log listed an unreadable commit: {commit!r}")
-        changed = changed.lstrip("\0")
-        changed = changed[1:] if changed.startswith("\n") else changed
-        if not any(matches(path, include) and not matches(path, exclude) for path in changed.split("\0") if path):
+def spec_lines(message: str) -> list[str]:
+    """The trimmed values of a message's `Spec:` lines: any line whose trimmed key before its first
+    colon is `Spec` in any case. Git's trailer parser reads only the last paragraph, and a `Spec:`
+    line is usually followed by a `Co-Authored-By:` paragraph."""
+    values = []
+    for line in message.splitlines():
+        key, colon, value = line.partition(":")
+        if colon and key.strip().lower() == "spec":
+            values.append(value.strip())
+    return values
+
+
+def parse_specification_log(output: str, paths: list[str], include: tuple[str, ...], exclude: tuple[str, ...],
+                            ignore: frozenset[str] = frozenset()) -> dict[str, str]:
+    """Each specification's own commit from `SPECIFICATION_LOG` output, which lists newest first:
+    the first commit that changes a code path outside `ignore` and the specifications, and has a
+    `Spec:` line whose value is exactly the specification's path. A specification no such commit
+    names is absent."""
+    tokens = output.split("\0")
+    if tokens and tokens[-1] in ("", "\n"):
+        tokens.pop()
+    skipped = set(paths) | set(ignore)
+    wanted, found, position = set(paths), {}, 0
+    while position < len(tokens):
+        header = _COMMIT_TOKEN.match(tokens[position])
+        if header is None or position + 1 >= len(tokens):
+            raise VitrError(f"git log listed an unreadable record at token {position}")
+        commit, message, position = header.group(1), tokens[position + 1], position + 2
+        changed = []
+        while position < len(tokens) and _RAW_TOKEN.match(tokens[position]):
+            if position + 1 >= len(tokens):
+                raise VitrError("git log listed a change without its path")
+            changed.append(tokens[position + 1])
+            position += 2
+        if not any(path not in skipped and matches(path, include) and not matches(path, exclude) for path in changed):
             continue
-        for value in trailers.split("\x1f"):
-            name = value.strip()
+        for name in spec_lines(message):
             if name in wanted and name not in found:
                 found[name] = commit
     return found
 
 
 def specification_commits(root: Path, base: str, commit: str, paths: list[str], include: tuple[str, ...],
-                          exclude: tuple[str, ...]) -> dict[str, str]:
+                          exclude: tuple[str, ...], ignore: frozenset[str] = frozenset()) -> dict[str, str]:
     """Each specification's own commit in `base..commit`, read with one `git log`."""
-    return parse_specification_log(git(root, *SPECIFICATION_LOG, f"{base}..{commit}"), paths, include, exclude)
+    return parse_specification_log(git(root, *SPECIFICATION_LOG, f"{base}..{commit}"), paths, include, exclude, ignore)
 
 
 def exists(root: Path, commit: str) -> bool:

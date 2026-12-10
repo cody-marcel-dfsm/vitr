@@ -1,0 +1,108 @@
+{
+  "acceptance": [
+    {
+      "criterion": "gitio.specification_commits selects each specification's first qualifying commit in git rev-list --topo-order base..commit order using one git log invocation. Qualifying commits change an included, non-excluded code path other than the range's specification files. Merge changes are measured against the first parent, with renames represented as deletion and addition.",
+      "id": "A1"
+    },
+    {
+      "criterion": "A matching Spec line may occur anywhere in the full commit message. For each line, the whitespace-trimmed key before its first colon matches Spec case-insensitively, and its whitespace-trimmed value matches the repository-relative specification path exactly. Multiple matching lines are supported, including lines followed by a separate Co-Authored-By paragraph. Git's trailer parser does not determine matching.",
+      "id": "A2"
+    },
+    {
+      "criterion": "The single git log -z --raw --no-abbrev output uses NUL-delimited commit, message and raw-change tokens. Parsing distinguishes commit tokens, whole message tokens, raw-status tokens and their following paths by their structural positions. Separator-like characters within messages or paths cannot create records, matches or changed paths.",
+      "id": "A3"
+    },
+    {
+      "criterion": "Each valid active specification runs at its selected commit, falling back to the resolved range candidate when no qualifying commit names it. Later target removal, later code breakage, specification-only edits and code commits without its Spec line do not move an established selection. A later specification independently reports its own test failures.",
+      "id": "A4"
+    },
+    {
+      "criterion": "Active specifications sharing a selected commit share one candidate copy and execute distinct targets once in first-appearance order. Different selected commits use separate copies and outcomes. Each specification's test record contains its selected commit, that commit's code digest and outcomes from exactly its own targets.",
+      "id": "A5"
+    },
+    {
+      "criterion": "Every candidate copy preserves the single-repository Git environment and existing confinement. Copies are removed after success, construction failure and execution failure. Incomplete execution returns ERROR without approval or substitution and names every specification whose tests did not complete.",
+      "id": "A6"
+    },
+    {
+      "criterion": "Range comparison, committed specification loading, replacement-component validation, retirement evidence, JSON result shapes, fixed-candidate behavior, uncommitted-work handling and CLI/MCP parity retain their existing contracts. vitr test retains its existing HEAD behavior.",
+      "id": "A7"
+    },
+    {
+      "criterion": "The architecture and review-process design consistently describe full-message Spec-line matching, structural Git-output framing, code-only qualification, selection order, fallback, per-commit copies, within-copy target sharing and per-specification recording. Superseded trailer-parser and final-candidate-only descriptions are replaced.",
+      "id": "A8"
+    }
+  ],
+  "base": "3ce9a7d9aa1b27c7467f4d23c67acde4065e7685",
+  "change_class": "bug_fix",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract",
+      "determinism-contract"
+    ]
+  },
+  "data_types": [
+    "Internal NUL-framed raw Git history representation and specification-path-to-commit mapping; existing public JSON and stored test-record shapes remain unchanged."
+  ],
+  "findings": [],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0003-reviews-bind-to-code.md",
+    "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md",
+    "Vault/docs/decisions/0009-decides-not-gate.md",
+    "Vault/docs/decisions/0010-one-repository-per-project.md"
+  ],
+  "replaces": "15046191ffc8e9b1d81794fe07a865214a01dfceccafd63799f1679dca8caa12",
+  "scope": [
+    "src/vitr/gitio.py",
+    "src/vitr/steps.py",
+    "tests/test_check.py",
+    "tests/test_gitio.py",
+    "tests/fakegit.py",
+    "tests/helpers.py",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/specs/**"
+  ],
+  "seal": "c8294d10770c34ea67645bb2dbd9caae5390b9fafe8d6efe869d93a843816c99",
+  "stamp": {
+    "engine": "codex",
+    "model": "gpt-6.1-sol",
+    "time": "2026-12-10T20:17:11Z",
+    "vitr": "0.0.1.dev0"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3",
+        "A6"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Exercise topological precedence, first-parent changes, code exclusions, specification-file exclusions, full-message matching, multiple and mixed-case keys, exact values, and adversarial message/path characters. Verify one Git invocation and compare parsing with real read-only Git output for HEAD alone, without requiring historical commits or another repository. Retain repository-protection coverage.",
+      "target": "tests/test_gitio.py"
+    },
+    {
+      "covers": [
+        "A2",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Exercise interleaved commits, a Spec line preceding a separate co-author paragraph, removed targets, independent later failures, stable selection after unrelated edits, fallback, shared and separate copies, target order, per-specification outcomes and digests, and cleanup and diagnostic completeness for construction and execution failures. Retain range, replacement, fixed-candidate, transport-parity and vitr-test regressions; reconcile the amended documents with these contracts.",
+      "target": "tests/test_check.py"
+    }
+  ],
+  "title": "Select specification commits from full commit messages with unambiguous Git framing",
+  "verdict": "APPROVED"
+}

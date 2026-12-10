@@ -544,7 +544,7 @@ def present(config, target):
     return {"outcome": "passed" if (files / target).is_file() and not broken else "failed"}
 
 
-def checked(project, base, copies=None):
+def checked(project, base, copies=None, config=None):
     original = steps._candidate_copy
 
     def copy(config, commit):
@@ -556,7 +556,7 @@ def checked(project, base, copies=None):
     with mock.patch("vitr.extensions.runner", return_value=lambda config, target:
                     ran.append(target) or present(config, target)), \
             mock.patch.object(steps, "_candidate_copy", side_effect=copy):
-        result = steps.check(project.config(), base, "build")
+        result = steps.check(config or project.config(), base, "build")
     return result, ran
 
 
@@ -613,13 +613,19 @@ def test_non_code_and_untrailered_edits_never_move_a_specifications_commit(proje
     project.commit(f"docs naming A\n\nSpec: {a}")
     project.write(a, json.dumps(read_json(project.root / a), indent=2))
     project.write("src/app.py", "def add(a, b):\n    return a + b  # broken\n")
-    project.commit("another session's code and A's file, without A's trailer")
+    project.commit("another session's code and A's file, without A's Spec line")
+    project.write(a, json.dumps(read_json(project.root / a), indent=3))
+    project.commit(f"A's file again, named\n\nSpec: {a}")
+    # Even when the code patterns cover specifications, editing one never qualifies its commit.
+    import dataclasses
+    result, _ = checked(project, base, config=dataclasses.replace(project.config(), code_include=("**",)))
+    assert next(e for e in result["specs"] if e["path"] == a)["test"] == "APPROVED", result
     result, _ = checked(project, base)
     entry = next(e for e in result["specs"] if e["path"] == a)
     assert entry["test"] == "APPROVED", result
-    record = record_of(project, a)
-    assert record["commit"] == first
-    assert record["code_sha256"] == gitio.code_digest(steps._candidate_code(project.config(), first))
+    digest = gitio.code_digest(steps._candidate_code(project.config(), first))
+    record = read_json(project.root / ".vitr" / "tests" / f"{read_json(project.root / a)['seal']}-{digest}.json")
+    assert (record["commit"], record["code_sha256"]) == (first, digest)
 
 
 def test_specifications_sharing_a_commit_share_one_copy_and_unnamed_ones_run_at_the_range_commit(project):
@@ -639,12 +645,35 @@ def test_specifications_sharing_a_commit_share_one_copy_and_unnamed_ones_run_at_
         shared, shared, last)
 
 
-def test_a_copy_that_cannot_complete_is_error_and_removed(project):
+def test_spec_line_before_a_co_author_paragraph_is_read(project):
+    base = head(project)
+    a = owned(project, "Session A", "tests/test_a.py")
+    project.write("tests/test_a.py", "def test_a():\n    assert True\n")
+    project.write("src/app.py", "def add(a, b):\n    return b + a\n")
+    first = project.commit(f"session A\n\nSpec: {a}\n\nCo-Authored-By: Someone <x@example.com>\n")
+    (project.root / "tests/test_a.py").unlink()
+    project.write("src/app.py", "def add(a, b):\n    return a + b\n")
+    project.commit("another session retires A's test file")
+    result, _ = checked(project, base)
+    assert next(e for e in result["specs"] if e["path"] == a)["test"] == "APPROVED", result
+    assert record_of(project, a)["commit"] == first
+
+
+@pytest.mark.parametrize("where", ["copy", "run"])
+def test_a_group_that_cannot_complete_is_error_naming_every_incomplete_specification(project, where):
     base = head(project)
     a = owned(project, "Session A", "tests/test_app.py")
     project.write("src/app.py", "def add(a, b):\n    return b + a\n")
     project.commit(f"session A\n\nSpec: {a}")
-    with mock.patch.object(steps, "_run_targets", side_effect=OSError("runner vanished")):
+    b = owned(project, "Session B", "tests/test_app.py")
+    project.write("src/app.py", "def add(a, b):\n    return a + b\n")
+    project.commit(f"session B\n\nSpec: {b}")
+    if where == "copy":
+        failing = mock.patch.object(gitio, "materialize", side_effect=OSError("disk full"))
+    else:
+        failing = mock.patch.object(steps, "_run_targets", side_effect=OSError("runner vanished"))
+    with failing:
         result = steps.check(project.config(), base, "build")
     assert result["status"] == "ERROR" and steps.exit_code(result) != 0
-    assert not list((project.root / ".vitr" / "runs").glob("candidate-*"))
+    assert a in json.dumps(result) and b in json.dumps(result), result
+    assert not list((project.root / ".vitr" / "runs").glob("candidate-*")), "no copy survives a failure"

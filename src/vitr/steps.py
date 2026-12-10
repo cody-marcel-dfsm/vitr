@@ -456,7 +456,11 @@ def _candidate_copy(config: Config, commit: str) -> Path:
     parent = config.state / "runs"
     parent.mkdir(parents=True, exist_ok=True)
     directory = Path(tempfile.mkdtemp(prefix=f"candidate-{commit[:12]}-", dir=parent))
-    gitio.materialize(config.root, commit, directory / "files")
+    try:
+        gitio.materialize(config.root, commit, directory / "files")
+    except BaseException:
+        shutil.rmtree(directory, ignore_errors=True)
+        raise
     return directory
 
 
@@ -579,21 +583,25 @@ def check(config: Config, base: str, context: str = "implementation", commit: st
             # sharing a commit share one candidate copy, where each distinct target runs once; each
             # result is recorded from the outcomes of its own targets.
             own = gitio.specification_commits(config.root, base, commit, [entry["path"] for entry, _ in tested],
-                                              config.code_include, config.code_exclude)
+                                              config.code_include, config.code_exclude, frozenset(spec_paths))
             groups: dict[str, list[tuple[dict[str, Any], dict[str, Any]]]] = {}
             for entry, document in tested:
                 groups.setdefault(own.get(entry["path"], commit), []).append((entry, document))
-            for at, members in groups.items():
-                candidate = _candidate_copy(config, at)
+            order = list(groups)
+            for index, at in enumerate(order):
+                members = groups[at]
                 started = time.monotonic()
                 try:
+                    candidate = _candidate_copy(config, at)
                     outcomes = _run_targets(config, at, candidate,
                                             [item["target"] for _, document in members for item in document["tests"]])
                 except (VitrError, OSError) as error:
-                    names = ", ".join(entry["path"] for entry, _ in members)
+                    # This group and every group not yet run did not complete.
+                    names = ", ".join(entry["path"] for later in order[index:] for entry, _ in groups[later])
                     raise VitrError(f"The tests of {names} did not complete: {error}") from error
                 finally:
-                    shutil.rmtree(candidate, ignore_errors=True)
+                    if candidate is not None:
+                        shutil.rmtree(candidate, ignore_errors=True)
                     candidate = None
                 seconds = time.monotonic() - started
                 for entry, document in members:
