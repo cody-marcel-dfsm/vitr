@@ -177,8 +177,10 @@ def candidate_environment(root: Path, commit: str, work_tree: Path, index: Path)
         environment["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = os.pathsep.join(
             os.path.normpath(os.path.join(root, p)) for p in os.environ["GIT_ALTERNATE_OBJECT_DIRECTORIES"].split(os.pathsep) if p)
     run_env = {**os.environ, **environment}
+    # These index settings would place files in the project's Git directory; the candidate index needs neither.
+    settings = ("-c", "core.splitIndex=false", "-c", "core.fsmonitor=false")
     for args in (("read-tree", commit), ("update-index", "-q", "--refresh")):
-        done = subprocess.run(["git", "-C", str(work_tree), *args], capture_output=True, text=True, env=run_env)
+        done = subprocess.run(["git", "-C", str(work_tree), *settings, *args], capture_output=True, text=True, env=run_env)
         if done.returncode != 0:
             raise VitrError(f"git {' '.join(args)} failed for the candidate index: {done.stderr.strip()}")
     return environment

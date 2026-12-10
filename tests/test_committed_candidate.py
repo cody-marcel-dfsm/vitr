@@ -210,7 +210,8 @@ def test_documents_and_skill_describe_the_committed_candidate():
     assert "Running the committed candidate" in design
     assert "project's environment" in design
     flat_design, flat_architecture = " ".join(design.split()), " ".join(architecture.split())
-    for statement in ("project's one repository", "GIT_WORK_TREE", "GIT_INDEX_FILE",
+    for statement in ("project's one repository", "GIT_WORK_TREE", "GIT_INDEX_FILE", "whatever repository it was meant for",
+                      "cleared environment",
                       "Vitr's own commands write nothing into the project's repository", "not part of the code digest",
                       "act on the project's one repository"):
         assert statement in flat_design, statement
@@ -234,7 +235,8 @@ def test_committed_pytest_section_is_honored_in_the_copy(project):
 def test_runner_sees_the_candidate_environment_and_the_caller_environment_is_restored(project):
     spec = _propose(project)
     project.commit("spec")
-    caller = {"GIT_DIR": "/caller/git", "GIT_WORK_TREE": "/caller/tree", "GIT_INDEX_FILE": "/caller/index"}
+    caller = {"GIT_DIR": "/caller/git", "GIT_WORK_TREE": "/caller/tree", "GIT_INDEX_FILE": "/caller/index",
+              "GIT_NAMESPACE": "caller-namespace"}
     seen = []
 
     def candidate_environment(root, commit, work_tree, index):
@@ -244,13 +246,14 @@ def test_runner_sees_the_candidate_environment_and_the_caller_environment_is_res
     def recording(outcome):
         def run(config, target):
             seen.append((config.root, {name: os.environ.get(name) for name in gitio.GIT_REDIRECTS}))
+            assert os.environ["GIT_NAMESPACE"] == "caller-namespace", "GIT_NAMESPACE keeps the caller's value"
             if isinstance(outcome, Exception):
                 raise outcome
             return {"outcome": outcome}
         return run
 
     with mock.patch.dict(os.environ, caller), mock.patch.object(gitio, "candidate_environment", candidate_environment):
-        for name in set(gitio.GIT_REDIRECTS) - set(caller):
+        for name in set(gitio.GIT_REDIRECTS) - set(caller):  # absent in the caller, and absent again afterwards
             os.environ.pop(name, None)
         expected = {name: os.environ.get(name) for name in gitio.GIT_REDIRECTS}
         results = []

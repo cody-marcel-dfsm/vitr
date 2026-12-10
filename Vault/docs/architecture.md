@@ -138,9 +138,11 @@ answer and engine output under `runs/<run>/cohorts/<name>/`.
 - `test` and `check` run tests in a candidate copy of the commit's files, a plain directory, with
   the project's one repository as their Git repository. The copy's files and the commit's index are
   the candidate; the refs, branch, remote settings and object store are the project's environment,
-  outside the code digest. Vitr's own commands write nothing into the project's repository; the
-  tests' own Git commands act on it as they do in the project's checkout (see the design's "Running
-  the committed candidate").
+  outside the code digest. Vitr's own commands write nothing into the project's repository. Every
+  Git command a test starts with the inherited environment, in any directory and whatever
+  repository it was meant for, acts on the project's repository with the copy as its work tree; a
+  command started with a cleared environment reads the project's working tree and index (see the
+  design's "Running the committed candidate").
 - Engines, runners and retrievers fail plainly when missing. Vitr never substitutes another.
 - Indexed knowledge, including indexed code, is fenced data. A review's candidate always comes from
   the named commit, and index records never enter request identity, receipts or test results.

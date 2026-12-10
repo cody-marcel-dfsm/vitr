@@ -31,12 +31,13 @@ def _written(destination):
 
 
 def _project_repository_state():
-    """The project's refs, HEAD, configuration and index, as bytes."""
+    """The project's refs, HEAD, configuration, index and Git directory listings."""
     git_dir = Path(gitio.git(ROOT, "rev-parse", "--absolute-git-dir").strip())
     common = Path(gitio.git(ROOT, "rev-parse", "--path-format=absolute", "--git-common-dir").strip())
     index = Path(gitio.git(ROOT, "rev-parse", "--path-format=absolute", "--git-path", "index").strip())
     return (gitio.git(ROOT, "for-each-ref"), (git_dir / "HEAD").read_bytes(), (common / "config").read_bytes(),
-            index.read_bytes() if index.is_file() else None, gitio.git(ROOT, "count-objects"))
+            index.read_bytes() if index.is_file() else None, gitio.git(ROOT, "count-objects"),
+            sorted(os.listdir(git_dir)), sorted(os.listdir(common)))
 
 
 def test_repository_functions_read_head(tmp_path):
@@ -146,9 +147,23 @@ def test_status_and_listing_parsers():
 def test_fake_conforms_to_git(tmp_path):
     head = gitio.resolve(ROOT, "HEAD")
     gitio.materialize(ROOT, head, tmp_path / "head")
+    files = gitio.tree(ROOT, head)
     repository = fakegit.Repository(tmp_path / "head")
     try:
-        assert repository.tree(repository.commit("head")) == gitio.tree(ROOT, head)
+        fake = repository.commit("head")
+        assert repository.tree(fake) == files
+        assert all(repository.show(fake, path) == gitio.show(ROOT, head, path) for path in files)
+        assert repository.diff(fake, fake, sorted(files)) == "" == gitio.diff(ROOT, head, head, sorted(files))
+        assert repository.listed() == sorted(files), "a clean copy lists exactly the commit's paths"
+        assert repository.uncommitted(("**",), ()) == []
+        gitio.export(ROOT, head, tmp_path / "real-export")
+        for name in ("fake-export", "fake-copy"):
+            repository.write(fake, tmp_path / name)
+            assert _written(tmp_path / name) == _written(tmp_path / "real-export") == sorted(files)
+            assert all((tmp_path / name / path).read_bytes() == (tmp_path / "head" / path).read_bytes()
+                       for path in files)
+            assert all(os.stat(tmp_path / name / path).st_mode & 0o100 == os.stat(tmp_path / "head" / path).st_mode & 0o100
+                       for path in files)
     finally:
         repository.close()
     repository = fakegit.Repository(tmp_path / "ignoring")

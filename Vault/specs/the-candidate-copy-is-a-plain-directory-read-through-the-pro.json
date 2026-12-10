@@ -1,0 +1,320 @@
+{
+  "acceptance": [
+    {
+      "criterion": "With a committed candidate whose specification tests pass and an uncommitted edit to a code path that would make them fail, `check` returns COMPLETE/APPROVED and lists the edited path in `uncommitted_code_paths`.",
+      "id": "A1"
+    },
+    {
+      "criterion": "With a committed candidate whose specification tests fail and an uncommitted edit that would make them pass, `check` returns COMPLETE/REJECTED and lists the edited path in `uncommitted_code_paths`.",
+      "id": "A2"
+    },
+    {
+      "criterion": "`test` never refuses because of uncommitted or untracked code paths: it runs the tests on HEAD's files, lists each such path in `uncommitted_code_paths`, the untracked file is absent from the candidate copy, and the result is recorded against the specification's seal and HEAD's code digest.",
+      "id": "A3"
+    },
+    {
+      "criterion": "`check` reads every changed specification from HEAD's tree: a working-tree copy edited or deleted after the commit neither fails the check nor changes the seal, problems or tests that are checked.",
+      "id": "A4"
+    },
+    {
+      "criterion": "`gitio.materialize(root, commit, destination)` writes exactly the commit's files with the committed bytes and modes and nothing else, with no `.git` entry: executable files, symbolic links and submodule entries (an empty directory) appear as committed, and a working-tree file is copied only when it is a regular file whose raw bytes hash to the committed blob; every other file is written from the object store.",
+      "id": "A5"
+    },
+    {
+      "criterion": "Every COMPLETE `test` and `check` result carries `uncommitted_code_paths`: the sorted `[code]` paths that are modified, staged, deleted or untracked, and an empty list when the tree is clean. It changes no status, verdict or exit code, and the command line and MCP tools return the same JSON. Results, records, verdicts and the code digest are otherwise unchanged by this change.",
+      "id": "A6"
+    },
+    {
+      "criterion": "Each run creates its own directory `.vitr/runs/candidate-<commit>-<random>/` holding `files/` (the copy, where the runner starts) and `index`; one such directory serves every changed specification of a `check`, and it is removed however the step ends. A test step that cannot start still returns `ERROR` and makes `check` `ERROR` naming the specification; no other runner, interpreter or directory is substituted.",
+      "id": "A7"
+    },
+    {
+      "criterion": "The pytest runner takes its root directory, configuration and conftest files from the copy only: a pytest configuration or `conftest.py` present in the working-tree project root but not in the commit is not loaded. `[tests] python` still resolves against the project root.",
+      "id": "A8"
+    },
+    {
+      "criterion": "`gitio.candidate_environment(root, commit, work_tree, index)` writes `index` and returns `GIT_DIR` (the project's absolute Git directory), `GIT_WORK_TREE` (`work_tree`) and `GIT_INDEX_FILE` (`index`), plus absolute forms of `GIT_COMMON_DIR`, `GIT_OBJECT_DIRECTORY` and `GIT_ALTERNATE_OBJECT_DIRECTORIES` only when the caller's environment sets them. Under that environment, in the copy, `git ls-files` lists exactly the commit's paths, `git rev-parse HEAD` is the candidate, `git status --porcelain --untracked-files=no` is empty and a file added to the copy is not listed.",
+      "id": "A9"
+    },
+    {
+      "criterion": "Vitr's own commands that build the candidate index write only `index`: the project's refs, `HEAD`, index bytes and configuration are unchanged afterwards, and no file is added to the project's Git directory. This holds when the caller's environment sets `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE` naming the project and a relative `GIT_OBJECT_DIRECTORY`.",
+      "id": "A10"
+    },
+    {
+      "criterion": "`gitio.GIT_REDIRECTS` is the one list of path-valued Git variables (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR`, `GIT_OBJECT_DIRECTORY`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`). The runner starts in `files/` with the values `candidate_environment` returned; the caller's values of exactly these variables, set or absent, are restored after a passing, a failing and an unstartable run, and `GIT_NAMESPACE` keeps the caller's value.",
+      "id": "A11"
+    },
+    {
+      "criterion": "`gitio.listed(root)` returns the project's tracked paths and its untracked paths that are not ignored, `corpus` reads its code listing through it, and ls-tree parsing, status parsing (modified, staged, deleted, untracked, renamed) and entry writing are pure functions reachable without Git.",
+      "id": "A12"
+    },
+    {
+      "criterion": "No file under `src/` or `tests/` creates a repository (`git init`, `git clone`, `git worktree add`). Vitr's tests build projects as plain temporary directories whose commits an in-process fake of `gitio`'s repository functions holds; roots the fake does not hold reach the real functions; the fake's answers agree with real Git at `HEAD` for the functions that can be compared read-only; and `tests/test_gitio.py` passes both in a plain checkout and inside a candidate copy under the runner's environment.",
+      "id": "A13"
+    },
+    {
+      "criterion": "The design (`Running the committed candidate`, command table) and the architecture (`gitio.py` row, `test` and `check` flows, trust boundaries) state this contract in positive wording and no longer describe a Git-view repository: the copy is a plain directory of the commit's files; the runner's Git variables bind Git to the project's one repository with the copy as work tree and a candidate index beside it; only Vitr's own commands write nothing into the project's repository; every Git command a test starts with the inherited environment, in any directory and whatever repository it was meant for, acts on the project's repository; a command started with a cleared environment reads the project's working tree and index; `HEAD`, refs, branch and remote settings are the project's environment, outside the code digest. A new decision record 0010 records one repository per project, with the Git-view repository and throwaway test repositories as rejected options. The `vitr-build-to-spec` skill keeps stating that the committed copy is tested. The text uses generic vocabulary and names no adopting project or person.",
+      "id": "A14"
+    }
+  ],
+  "base": "51cb3f786a609b0990a4d6be76a08c25e643b6ae",
+  "change_class": "feature",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "determinism-contract"
+    ]
+  },
+  "data_types": [
+    "vitr.gitio.materialize (plain directory, no repository)",
+    "vitr.gitio.candidate_environment",
+    "vitr.gitio.listed",
+    "vitr.gitio.GIT_REDIRECTS (GIT_NAMESPACE removed)",
+    "candidate run directory layout (files/, index)"
+  ],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "The design and architecture state that the runner's Git variables bind every inherited Git command, in any directory, to the project's repository (A14, T17)."
+      ],
+      "affected_paths": [
+        "Vault/docs/design/review-process.md",
+        "Vault/docs/architecture.md",
+        "Vault/docs/decisions/0010-one-repository-per-project.md"
+      ],
+      "id": "F001",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "Read the proposal's Contract, the bullet on the tests' Git commands, against Git's handling of `GIT_DIR`: with it set, `git -C <any directory> config user.name x` writes the project's Git configuration and `git -C <any directory> commit --allow-empty` adds a commit to the project's branch, while `git -C <temporary directory> add <file>` fails. Under the specification being revised (A12) the runner started without these variables and such tests were unaffected.",
+      "required_behavior": "Vault/docs/design/review-process.md ('Running the committed candidate') and Vault/docs/architecture.md (trust boundaries) state the reach exactly: every Git command a test starts with the inherited environment, in any directory, acts on the project's repository with the copy as its work tree, including commands meant for another repository; a test that works on another repository names it explicitly or clears these variables for that command. Decision record 0010 records this as a consequence of the decision.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "The contract says the tests' Git commands act on the project's repository 'as they do when the project runs its tests in its own checkout'. That is not accurate: with `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE` exported to the runner, every Git command a test starts is bound to the project's repository, whatever directory it runs in or targets. A test that works on a repository of its own in a temporary directory behaves differently than in a checkout: its configuration, commit, tag and branch commands write into the project's repository, and its path commands fail as outside the work tree, so a deterministic verdict can differ from the checkout's."
+    },
+    {
+      "acceptance_checks": [
+        "After building the candidate index, the project's Git directory holds no new file (A10, T11)."
+      ],
+      "affected_paths": [
+        "src/vitr/gitio.py",
+        "tests/test_gitio.py"
+      ],
+      "id": "F002",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "In src/vitr/gitio.py `candidate_environment`, the two index commands run with `GIT_DIR` naming the project and no configuration overrides. With `core.splitIndex=true` in the project's configuration, writing a new index creates `sharedindex.<id>` under the Git directory.",
+      "required_behavior": "The commands that build the candidate index pass per-command overrides (`-c`) for index settings that place files in the Git directory, and the test asserts the Git directory's top-level listing is unchanged; or the design states the exception.",
+      "risk": "low",
+      "state": "open",
+      "summary": "The statement that Vitr's own commands write only `index` does not hold under every project configuration: `git read-tree` and `git update-index` honor the project's index settings, and with `core.splitIndex` enabled they write a shared index file into the project's Git directory. The proposed test compares refs, HEAD, configuration and index bytes only, so it would not see a file added there."
+    },
+    {
+      "acceptance_checks": [
+        "`test_fake_conforms_to_git` compares each read-only comparable function of the fake with the real one at HEAD (A13, T15)."
+      ],
+      "affected_paths": [
+        "tests/test_gitio.py",
+        "tests/fakegit.py"
+      ],
+      "id": "F003",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "Compare the proposal's `tests/fakegit.py` function list with `test_fake_conforms_to_git`, which checks `tree` paths and blob ids and a tracked path named by `.gitignore`.",
+      "required_behavior": "The conformance test compares, at HEAD and read-only, every function of the fake that has a real answer there: `tree`, `show`, `export` and `materialize` contents, `diff` of HEAD with itself, and `listed` and `uncommitted` on the fake's clean copy.",
+      "risk": "low",
+      "state": "open",
+      "summary": "The fake replaces ten `gitio` functions for nearly every step test, but its conformance test compares only `tree` and one ignore rule with real Git. `show`, `export`, `materialize`, `diff`, `listed` and `uncommitted` on the fake could drift from Git without any test failing, and the step tests would then prove behavior of the fake only."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0003-reviews-bind-to-code.md",
+    "Vault/docs/decisions/0006-knowledge-in-the-vault.md",
+    "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md",
+    "Vault/proposals/0015-test-and-check-run-the-committed-candidate.md",
+    "Vault/proposals/0016-candidate-copy-is-a-git-view.md",
+    "Vault/specs/vitr-test-and-vitr-check-run-the-committed-candidate-in-a-gi.json"
+  ],
+  "replaces": "a36e96b4b99dd0a0ae3ae57c644a885ac469441b9b305140c5e784ac633187cf",
+  "scope": [
+    "src/vitr/gitio.py",
+    "src/vitr/steps.py",
+    "src/vitr/corpus.py",
+    "tests/",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/decisions/0010-one-repository-per-project.md",
+    "Vault/proposals/0017-candidate-copy-uses-the-project-repository.md",
+    "Vault/specs/"
+  ],
+  "seal": "70c8ee57cd80f11c9898820189b0aa3a9b4e1b82f1430391922108b680fcf0b5",
+  "stamp": {
+    "engine": "claude",
+    "model": "claude-fable-5-2",
+    "time": "2026-12-10T16:02:33Z",
+    "vitr": "0.0.1.dev0"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "An uncommitted breaking edit does not change a passing candidate's approval and is listed.",
+      "target": "tests/test_committed_candidate.py::test_check_with_dirty_tree_returns_candidate_verdict"
+    },
+    {
+      "covers": [
+        "A2"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "An uncommitted fixing edit cannot make a failing candidate pass and is listed.",
+      "target": "tests/test_committed_candidate.py::test_check_dirty_tree_cannot_rescue_failing_candidate"
+    },
+    {
+      "covers": [
+        "A3"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "An untracked code file does not stop the test step, is listed, is absent from the copy, and the result is recorded against HEAD's code digest.",
+      "target": "tests/test_committed_candidate.py::test_test_step_reports_untracked_code_without_refusing"
+    },
+    {
+      "covers": [
+        "A4"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "A specification edited or removed after the commit is checked as committed.",
+      "target": "tests/test_committed_candidate.py::test_check_reads_specification_from_commit"
+    },
+    {
+      "covers": [
+        "A5"
+      ],
+      "id": "T5",
+      "layer": "unit",
+      "purpose": "Modified, deleted and untracked working-tree paths are materialized as committed with nothing extra and no `.git`.",
+      "target": "tests/test_committed_candidate.py::test_materialize_writes_exactly_the_commit"
+    },
+    {
+      "covers": [
+        "A5"
+      ],
+      "id": "T6",
+      "layer": "unit",
+      "purpose": "The real `materialize` at HEAD writes exactly the tree's paths, each hashing to its blob id, both by copying and when every file is read from the object store.",
+      "target": "tests/test_gitio.py::test_materialize_writes_the_head_commit_byte_exact"
+    },
+    {
+      "covers": [
+        "A5",
+        "A12"
+      ],
+      "id": "T7",
+      "layer": "unit",
+      "purpose": "Without Git: executable, symbolic-link and submodule entries, a matching working-tree file (copied) and a differing one (written from the blob reader).",
+      "target": "tests/test_gitio.py::test_entries_are_written_with_their_modes"
+    },
+    {
+      "covers": [
+        "A6"
+      ],
+      "id": "T8",
+      "layer": "unit",
+      "purpose": "The field is sorted, limited to code paths, empty when clean, changes no exit code and is identical over MCP.",
+      "target": "tests/test_committed_candidate.py::test_uncommitted_code_paths_is_sorted_empty_when_clean_and_same_over_mcp"
+    },
+    {
+      "covers": [
+        "A7"
+      ],
+      "id": "T9",
+      "layer": "unit",
+      "purpose": "One run directory with `files/` and `index` serves a check, none remains after approved, rejected and error outcomes, and start failures stay ERROR.",
+      "target": "tests/test_committed_candidate.py::test_candidate_copy_is_shared_removed_and_start_failures_stay_errors"
+    },
+    {
+      "covers": [
+        "A8"
+      ],
+      "id": "T10",
+      "layer": "unit",
+      "purpose": "Uncommitted root configuration or conftest in the project root is not loaded in the copy.",
+      "target": "tests/test_committed_candidate.py::test_pytest_runner_ignores_working_tree_root_configuration"
+    },
+    {
+      "covers": [
+        "A9",
+        "A10"
+      ],
+      "id": "T11",
+      "layer": "unit",
+      "purpose": "Under the returned environment Git sees the copy as the commit with a clean status; the project's refs, HEAD, configuration, index bytes and Git directory listing are unchanged, also under a caller environment naming the project with a relative object directory, where the returned values are absolute.",
+      "target": "tests/test_gitio.py::test_candidate_environment_lists_the_commit_and_leaves_the_project_repository_unchanged"
+    },
+    {
+      "covers": [
+        "A11"
+      ],
+      "id": "T12",
+      "layer": "unit",
+      "purpose": "A recording runner starts in `files/` with the returned environment, and the caller's set and absent values return after passing, failing and unstartable runs, with GIT_NAMESPACE untouched.",
+      "target": "tests/test_committed_candidate.py::test_runner_sees_the_candidate_environment_and_the_caller_environment_is_restored"
+    },
+    {
+      "covers": [
+        "A12",
+        "A13"
+      ],
+      "id": "T13",
+      "layer": "unit",
+      "purpose": "The real repository functions, `listed` included, read HEAD consistently and read-only, in a checkout and in a candidate copy.",
+      "target": "tests/test_gitio.py::test_repository_functions_read_head"
+    },
+    {
+      "covers": [
+        "A12"
+      ],
+      "id": "T14",
+      "layer": "unit",
+      "purpose": "Without Git: every status entry kind including both sides of a rename, and every ls-tree entry kind.",
+      "target": "tests/test_gitio.py::test_status_and_listing_parsers"
+    },
+    {
+      "covers": [
+        "A13"
+      ],
+      "id": "T15",
+      "layer": "unit",
+      "purpose": "The fake holding HEAD's files agrees with real Git at HEAD for the functions comparable read-only, and a tracked path a `.gitignore` names stays tracked.",
+      "target": "tests/test_gitio.py::test_fake_conforms_to_git"
+    },
+    {
+      "covers": [
+        "A13"
+      ],
+      "id": "T16",
+      "layer": "unit",
+      "purpose": "No source or test file runs a command that creates a repository or worktree.",
+      "target": "tests/test_gitio.py::test_no_test_or_tool_creates_a_repository"
+    },
+    {
+      "covers": [
+        "A14"
+      ],
+      "id": "T17",
+      "layer": "unit",
+      "purpose": "The design, architecture, decision record and skill state the contract, including the reach of the runner's Git variables, and carry no Git-view or refusal wording.",
+      "target": "tests/test_committed_candidate.py::test_documents_and_skill_describe_the_committed_candidate"
+    }
+  ],
+  "title": "The candidate copy is a plain directory read through the project's one repository, and Vitr's tests use an in-process Git fake",
+  "verdict": "APPROVED"
+}
