@@ -299,3 +299,29 @@ def test_confine_refuses_when_the_confinement_cannot_be_set_up(tmp_path):
             pytest.raises(VitrError, match="cannot run read-only.*Operation not permitted"):
         gitio.confine(ROOT, tmp_path, lambda: ran.append("unconfined"))
     assert ran == [], "the call never runs unconfined"
+
+
+class Unreadable(Exception):
+    """Pickles in the child, but cannot be rebuilt from its one stored argument in the parent."""
+
+    def __init__(self, a, b):
+        super().__init__(a)
+
+
+def test_confine_reports_an_unreadable_result_as_an_error(tmp_path):
+    if not _confinement_available(tmp_path):
+        pytest.skip("this host cannot establish the confinement; the refusal is tested by simulation")
+
+    with pytest.raises(VitrError, match="could not be read"):
+        gitio.confine(ROOT, tmp_path, lambda: (_ for _ in ()).throw(Unreadable("one", "two")))
+
+
+def test_repository_paths_follow_nested_alternates(tmp_path):
+    first, second = tmp_path / "first", tmp_path / "second"
+    (first / "info").mkdir(parents=True)
+    second.mkdir()
+    (first / "info" / "alternates").write_text(str(second) + "\n")
+    objects = Path(gitio.git(ROOT, "rev-parse", "--path-format=absolute", "--git-path", "objects").strip())
+    with mock.patch.dict(os.environ, {"GIT_ALTERNATE_OBJECT_DIRECTORIES": str(first)}):
+        paths = gitio.repository_paths(ROOT)
+    assert {first.resolve(), second.resolve(), objects.resolve()} <= set(paths)

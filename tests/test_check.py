@@ -247,7 +247,7 @@ def test_each_distinct_target_runs_once_and_every_specification_is_recorded(proj
 
     with mock.patch("vitr.extensions.runner", return_value=counting):
         result = steps.check(project.config(), base)
-    assert sorted(ran) == ["tests/test_app.py", "tests/test_other.py"], "each distinct target ran exactly once"
+    assert ran == ["tests/test_app.py", "tests/test_other.py"], "each distinct target ran once, in first-appearance order"
     entries = {entry["path"]: entry["test"] for entry in result["specs"]}
     assert entries == {first: "APPROVED", revised: "REJECTED"}
     assert result["verdict"] == "REJECTED"

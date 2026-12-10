@@ -199,11 +199,21 @@ def repository_paths(root: Path) -> list[Path]:
     for entry in os.environ.get("GIT_ALTERNATE_OBJECT_DIRECTORIES", "").split(os.pathsep):
         if entry:
             paths.append(Path(os.path.join(root, entry)).resolve())
-    alternates = Path(git(root, "rev-parse", "--path-format=absolute", "--git-path", "objects/info/alternates").strip())
-    if alternates.is_file():
-        for line in alternates.read_text(encoding="utf-8").splitlines():
-            if line.strip() and not line.startswith("#"):
-                paths.append(Path(os.path.join(alternates.parent.parent, line.strip())).resolve())
+    # Every object directory Git reaches through alternates, nested ones included.
+    pending = [path for path in paths[3:]]
+    seen: set[Path] = set()
+    while pending:
+        objects = pending.pop()
+        if objects in seen:
+            continue
+        seen.add(objects)
+        alternates = objects / "info" / "alternates"
+        if alternates.is_file():
+            for line in alternates.read_text(encoding="utf-8").splitlines():
+                if line.strip() and not line.startswith("#"):
+                    found = Path(os.path.join(objects, line.strip())).resolve()
+                    paths.append(found)
+                    pending.append(found)
     return sorted({path for path in paths if path.exists()})
 
 
@@ -257,7 +267,10 @@ def confine(root: Path, writable: Path, call: Callable[[], Any]) -> Any:
     _, wait_status = os.waitpid(pid, 0)
     if not payload:
         raise VitrError(f"The confined candidate run ended without a result (wait status {wait_status})")
-    kind, value = pickle.loads(payload)
+    try:
+        kind, value = pickle.loads(payload)
+    except Exception as error:  # noqa: BLE001 - a result the caller cannot read is an incomplete run
+        raise VitrError(f"The confined candidate run's result could not be read: {type(error).__name__}: {error}") from error
     if kind == "confinement":
         raise VitrError(f"Candidate tests cannot run read-only against the project's repository: {value}")
     if kind == "raised":
