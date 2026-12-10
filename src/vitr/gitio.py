@@ -51,7 +51,8 @@ def spec_lines(message: str) -> list[str]:
     colon is `Spec` in any case. Git's trailer parser reads only the last paragraph, and a `Spec:`
     line is usually followed by a `Co-Authored-By:` paragraph."""
     values = []
-    for line in message.splitlines():
+    # Git separates message lines with LF alone; other control and Unicode separators stay inside a line.
+    for line in message.split("\n"):
         key, colon, value = line.partition(":")
         if colon and key.strip().lower() == "spec":
             values.append(value.strip())

@@ -659,7 +659,7 @@ def test_spec_line_before_a_co_author_paragraph_is_read(project):
     assert record_of(project, a)["commit"] == first
 
 
-@pytest.mark.parametrize("where", ["copy", "run"])
+@pytest.mark.parametrize("where", ["copy", "run", "unexpected"])
 def test_a_group_that_cannot_complete_is_error_naming_every_incomplete_specification(project, where):
     base = head(project)
     a = owned(project, "Session A", "tests/test_app.py")
@@ -670,10 +670,13 @@ def test_a_group_that_cannot_complete_is_error_naming_every_incomplete_specifica
     project.commit(f"session B\n\nSpec: {b}")
     if where == "copy":
         failing = mock.patch.object(gitio, "materialize", side_effect=OSError("disk full"))
-    else:
+    elif where == "run":
         failing = mock.patch.object(steps, "_run_targets", side_effect=OSError("runner vanished"))
+    else:
+        failing = mock.patch.object(gitio, "materialize", side_effect=ValueError("runner raised: unreadable tree"))
     with failing:
         result = steps.check(project.config(), base, "build")
     assert result["status"] == "ERROR" and steps.exit_code(result) != 0
     assert a in json.dumps(result) and b in json.dumps(result), result
+    assert ("disk full" if where == "copy" else "runner") in json.dumps(result), "the original failure is kept"
     assert not list((project.root / ".vitr" / "runs").glob("candidate-*")), "no copy survives a failure"

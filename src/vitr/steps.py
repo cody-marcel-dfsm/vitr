@@ -595,8 +595,9 @@ def check(config: Config, base: str, context: str = "implementation", commit: st
                     candidate = _candidate_copy(config, at)
                     outcomes = _run_targets(config, at, candidate,
                                             [item["target"] for _, document in members for item in document["tests"]])
-                except (VitrError, OSError) as error:
-                    # This group and every group not yet run did not complete.
+                except (VitrError, OSError, ValueError) as error:
+                    # This group and every group not yet run did not complete. A programming error
+                    # still propagates, as in `test`, after the copy is removed.
                     names = ", ".join(entry["path"] for later in order[index:] for entry, _ in groups[later])
                     raise VitrError(f"The tests of {names} did not complete: {error}") from error
                 finally:

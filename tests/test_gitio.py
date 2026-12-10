@@ -384,3 +384,6 @@ def test_spec_lines_read_the_whole_message():
     message = "Title\n\nBody\nSpec: specs/a.json\n\nCo-Authored-By: Someone <x@example.com>\n"
     assert gitio.spec_lines(message) == ["specs/a.json"]
     assert gitio.spec_lines(" sPeC :  specs/b.json \nSpecs: no\nSpec\nSpec:") == ["specs/b.json", ""]
+    for separator in ("\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029", "\x0b", "\x0c", "\r"):
+        assert gitio.spec_lines(f"Body{separator}Spec: specs/x.json") == [], f"only LF ends a line: {separator!r}"
+    assert gitio.spec_lines("Spec: specs/a.json\r\n") == ["specs/a.json"]
