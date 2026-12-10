@@ -90,9 +90,15 @@ A finding is a stable record that persists across rounds of a series.
 | `id` | Stable identifier, for example `F001`. |
 | `kind` | `design_conflict` (conflicts with a governing design passage, which it identifies by document and section), `requirement_gap` (a requirement the change depends on is missing or ambiguous) or `defect` (every other finding). A `design_conflict` or `requirement_gap` is always `high`. Vitr itself raises a `requirement_gap` for each required specification field the propose answer leaves without one value. Findings recorded without a kind keep their stored risk. |
 | `risk` | `high`, `medium` or `low`. Only `high` blocks. |
-| `origin` | `initial`, `repair` (introduced by a repair) or `missed` (found in previously covered, unchanged material). |
+| `origin` | `initial` (recorded in round 1), `missed` (in a later round, present in the previous round's reviewed commit), `repair` (introduced by the diff since that commit) or `unclassified` (presence undecided, and every later-round project-check finding). A later round's origin comes only from `in_previous_candidate`; path overlap never decides it. |
+| `in_previous_candidate` | The reviewer's answer for each review finding: `yes`, `no` or `unknown`. Round 1 answers `unknown`, which Vitr ignores. In a later round the prompt's `candidate` names `previous_round_commit`, the commit the round's diff runs from; `yes` means the failing behavior exists there (the diff does not introduce the code that produces it), `no` means the diff introduces it, and `unknown` means the diff and files cannot decide, with the reason in `reproduction`. Findings from project checks carry no value. |
+| `revisions` | Starts as `[]`; a finding recorded before revisions existed reads as `[]`. When a later round re-reports an open id with a changed `reproduction` or `required_behavior`, Vitr appends the replaced content, then applies the new content; `origin` and `found_in` stay as first recorded. Each entry is exactly `{"replaced_in": <run id of the replacing round>, "summary", "reproduction", "required_behavior", "affected_paths", "acceptance_checks"}`. |
 | `state` | `open` or `resolved`, with the evidence that resolved it. |
 | `summary`, `reproduction`, `required_behavior`, `affected_paths`, `acceptance_checks` | What is wrong, how to see it, what must be true, where, and how to confirm the fix. |
+
+Each finding names the property that fails and every place in the candidate where it fails: before answering, the reviewer sweeps each entry point, phase and failure path that property governs and lists each failing instance in `reproduction` and `acceptance_checks`. An open finding's id is reused only for the same failing instance; a newly found instance of the same property is a new finding. When several cohorts of one round re-report an open id, the first in cohort order supplies its content and the round appends at most one revision for it; any re-report keeps it open.
+
+`vitr status` counts, for each series, `missed` (findings with origin `missed` plus every revision entry) and `unclassified` (findings with origin `unclassified`), resolved findings included; `quality.missed_findings` and `quality.unclassified_findings` sum them. These are the measure of first-pass completeness.
 
 After two rejected repair rounds, the next round first produces a combined repair plan covering every open finding and how the repairs interact.
 
@@ -417,7 +423,7 @@ Vitr discovers extensions through Python entry points:
 - `vitr.engines`: reviewer process adapters.
 - `vitr.retrievers`: index kinds, such as vector indexes (`chroma` ships with Vitr). See Indexes.
 - `vitr.runners`: test runners that run a specification's tests and record per-test results (`pytest` and `node --test` ship with Vitr; `pytest` starts `[tests] python` when it is set).
-- `vitr.checks`: deterministic checks a project adds to proposal and review steps.
+- `vitr.checks`: deterministic checks a project adds to proposal and review steps. Their findings carry no `in_previous_candidate`: origin `initial` in round 1 and `unclassified` after.
 
 ## Commands
 

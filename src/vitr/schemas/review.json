@@ -63,6 +63,14 @@
             "items": {
               "type": "string"
             }
+          },
+          "in_previous_candidate": {
+            "type": "string",
+            "enum": [
+              "yes",
+              "no",
+              "unknown"
+            ]
           }
         },
         "required": [
@@ -73,7 +81,8 @@
           "reproduction",
           "required_behavior",
           "affected_paths",
-          "acceptance_checks"
+          "acceptance_checks",
+          "in_previous_candidate"
         ]
       }
     },

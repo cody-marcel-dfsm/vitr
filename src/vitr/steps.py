@@ -646,9 +646,27 @@ def combine(answers: list[dict[str, Any]]) -> dict[str, Any]:
             "repair_plan": "\n\n".join(plans) or None, "summary": "\n\n".join(summaries) or None}
 
 
+# A later round's finding takes its origin from the reviewer's presence answer alone.
+PRESENCE_ORIGIN = {"yes": "missed", "no": "repair", "unknown": "unclassified"}
+# The content a revision keeps when a later round replaces an open finding's.
+REVISED_FIELDS = ("summary", "reproduction", "required_behavior", "affected_paths", "acceptance_checks")
+
+
+def _origin(item: dict[str, Any], first_round: bool) -> str:
+    """`initial` in round 1; later, from `in_previous_candidate`. A project-check finding has none."""
+    if first_round:
+        return "initial"
+    return PRESENCE_ORIGIN.get(item.get("in_previous_candidate"), "unclassified")
+
+
 def _merge(config: Config, series: dict[str, Any], answer: dict[str, Any], changed: list[str],
            first_round: bool, run_id: str) -> None:
-    """Fold the combined answer into the series' findings under stable ids."""
+    """Fold the combined answer into the series' findings under stable ids.
+
+    The answer's findings are in cohort order, so the first re-report of an open id supplies its
+    content; a re-report that changes its reproduction or required behavior keeps the replaced
+    content as one revision for the round. Origin and `found_in` stay as first recorded.
+    """
     reported = [_settled(f) for f in [*answer["findings"], *_project_checks(config, "review", answer)]]
     reopened = {f.get("id") for f in reported
                 if f.get("id") in series["findings"] and series["findings"][f["id"]]["state"] == "open"}
@@ -656,19 +674,21 @@ def _merge(config: Config, series: dict[str, Any], answer: dict[str, Any], chang
         finding = series["findings"].get(item["id"])
         if finding and finding["state"] == "open" and item["id"] not in reopened:
             finding.update(state="resolved", evidence=item["evidence"], resolved_in=run_id)
+    applied = set()
     for item in reported:
         if item.get("id") in reopened:
-            series["findings"][item["id"]].update({k: v for k, v in item.items() if k != "id"})
+            if item["id"] in applied:
+                continue
+            applied.add(item["id"])
+            finding = series["findings"][item["id"]]
+            revisions = finding.setdefault("revisions", [])
+            if any(item.get(k) != finding.get(k) for k in ("reproduction", "required_behavior")):
+                revisions.append({"replaced_in": run_id, **{k: finding.get(k) for k in REVISED_FIELDS}})
+            finding.update({k: v for k, v in item.items() if k not in ("id", "origin", "found_in", "revisions")})
             continue
-        if first_round:
-            origin = "initial"
-        elif set(item["affected_paths"]) & set(changed):
-            origin = "repair"
-        else:
-            origin = "missed"
         finding_id = _number(series)
-        series["findings"][finding_id] = {**item, "id": finding_id, "origin": origin,
-                                          "state": "open", "found_in": run_id}
+        series["findings"][finding_id] = {**item, "id": finding_id, "origin": _origin(item, first_round),
+                                          "state": "open", "found_in": run_id, "revisions": []}
 
 
 def assemble_review(config: Config, path: Path, commit: str = "HEAD", request: str = "",
@@ -728,6 +748,9 @@ def assemble_review(config: Config, path: Path, commit: str = "HEAD", request: s
             prompt.data("specification", document)
             candidate = {"commit": commit, "round": len(rounds) + 1, "changed_code_paths": paths,
                          "unchanged_code_paths_carried_forward": len(code) - len([p for p in changed if p in code])}
+            if rounds:
+                # The diff below runs from this commit: the code a later finding is present in or not.
+                candidate["previous_round_commit"] = since
             if cohort is not None:
                 prompt.data("cohort", {"name": cohort, "instruction": "Review this cohort's changed paths and every "
                                        "open finding. Other cohorts review the remaining changed paths."})
@@ -947,13 +970,16 @@ def status(config: Config) -> dict[str, Any]:
             "last_verdict": rounds[-1]["verdict"] if rounds else None,
             "last_commit": rounds[-1]["commit"] if rounds else None,
             "open_findings": [{k: f[k] for k in ("id", "risk", "summary", "origin")} for f in findings if f["state"] == "open"],
-            "missed": sum(1 for f in findings if f["origin"] == "missed")})
+            "missed": sum(1 for f in findings if f["origin"] == "missed")
+                      + sum(len(f.get("revisions", [])) for f in findings),
+            "unclassified": sum(1 for f in findings if f["origin"] == "unclassified")})
     runs = store.runs()
     return {"step": "status", "class": "deterministic", "status": "COMPLETE", "verdict": None,
             "series": series_out, "repeats": store.repeats(),
             "quality": {"series": len(all_series), "first_pass_approved": first_pass,
                         "repeats": len(store.repeats()),
                         "missed_findings": sum(s["missed"] for s in series_out),
+                        "unclassified_findings": sum(s["unclassified"] for s in series_out),
                         "runs": {step: sum(1 for r in runs if r.get("step") == step) for step in MODEL_STEPS},
                         "incomplete_or_error": sum(1 for r in runs if r.get("status") in ("INCOMPLETE", "ERROR"))},
             "indexes": index_status}

@@ -1,0 +1,143 @@
+{
+  "acceptance": [
+    {
+      "criterion": "Reviewer instructions require sweeping each failing property's entry points, phases and failure paths, recording every established instance in reproduction and acceptance_checks. An open finding's id is reused only for the same failing instance; a newly discovered instance receives a new finding.",
+      "id": "A1"
+    },
+    {
+      "criterion": "Every reviewer-supplied review finding requires in_previous_candidate with exactly yes, no or unknown. Instructions require unknown in round one and an explanation in reproduction when presence cannot be determined in later rounds. Later-round candidate data names the previous reviewed commit as previous_round_commit, matching the commit used as the delta diff's base.",
+      "id": "A2"
+    },
+    {
+      "criterion": "New findings receive origin initial in round one. In later rounds reviewer findings receive missed for yes, repair for no and unclassified for unknown, independently of affected-path overlap. Project-check findings require no presence field and receive initial in round one or unclassified thereafter.",
+      "id": "A3"
+    },
+    {
+      "criterion": "Every newly stored finding starts with revisions: []. Re-reporting an open id preserves its origin and found_in. If reproduction or required_behavior changes, exactly one prior-content record is appended before replacement, containing precisely replaced_in, summary, reproduction, required_behavior, affected_paths and acceptance_checks. replaced_in identifies the replacing round's run. Older findings without revisions are treated as having an empty list.",
+      "id": "A4"
+    },
+    {
+      "criterion": "When multiple cohorts re-report the same open id, the first report in configured cohort order supplies the applied content, regardless of answer arrival order. At most one revision is appended for that id per round; any re-report continues to prevent its resolution.",
+      "id": "A5"
+    },
+    {
+      "criterion": "Status reports series[].missed as the number of findings with origin missed plus all revision entries, and series[].unclassified as the number with origin unclassified. quality.missed_findings and quality.unclassified_findings sum those series counts, including resolved findings and older records lacking revisions.",
+      "id": "A6"
+    },
+    {
+      "criterion": "The governing design's Findings and Extension points sections document the sweep, presence field, four origins, exact revision record, cohort selection and status counts. Behavior remains owned by steps.py, CLI and MCP expose the same results, and existing risk, identity, freshness and reviewer-isolation contracts continue to hold.",
+      "id": "A7"
+    }
+  ],
+  "base": "23bf9136cfa5d766350b0818aea5db2e08ff0d9b",
+  "change_class": "feature",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract"
+    ]
+  },
+  "data_types": [
+    "Review answer finding: required in_previous_candidate enum yes|no|unknown",
+    "Review candidate prompt data: previous_round_commit",
+    "Stored finding: origin initial|repair|missed|unclassified and revisions array",
+    "Finding revision: replaced_in, summary, reproduction, required_behavior, affected_paths, acceptance_checks",
+    "Status series entry: revised missed count and added unclassified count",
+    "Status quality object: added unclassified_findings count"
+  ],
+  "findings": [],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0002-fresh-assessment-and-repeats.md",
+    "Vault/docs/decisions/0003-reviews-bind-to-code.md",
+    "Vault/docs/decisions/0007-calling-agent-is-the-engine.md",
+    "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md"
+  ],
+  "scope": [
+    "Vault/docs/design/review-process.md",
+    "src/vitr/reviewer/role.md",
+    "src/vitr/reviewer/review.md",
+    "src/vitr/schemas/review.json",
+    "src/vitr/steps.py",
+    "tests/**"
+  ],
+  "seal": "0e8b9c9fccccaadb38cf6832246379b5c34a50367c337a133177d72defa7b1b5",
+  "stamp": {
+    "engine": "codex",
+    "model": "gpt-6.1-sol",
+    "time": "2026-12-10T19:32:13Z",
+    "vitr": "0.0.1.dev0"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A7"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Check packaged instructions and governing documentation describe the complete sweep, instance identity and presence semantics.",
+      "target": "tests/test_steps.py::test_property_sweep_instructions"
+    },
+    {
+      "covers": [
+        "A2"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Validate all three presence values, reject absent or invalid values through review completion, and check later-round prompts identify the actual previous reviewed commit and corresponding diff.",
+      "target": "tests/test_steps.py::test_review_presence_contract"
+    },
+    {
+      "covers": [
+        "A3"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "Exercise first-round values, later-round presence mappings with and without changed-path overlap, and deterministic project-check findings.",
+      "target": "tests/test_steps.py::test_finding_origins"
+    },
+    {
+      "covers": [
+        "A4"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "Verify exact prior-content snapshots, replacement run ids, unchanged origin and found_in, both revision triggers, no revision without either trigger, and older records without revisions.",
+      "target": "tests/test_steps.py::test_finding_revisions"
+    },
+    {
+      "covers": [
+        "A5"
+      ],
+      "id": "T5",
+      "layer": "unit",
+      "purpose": "Supply conflicting cohort re-reports in reversed arrival order and confirm first-cohort content wins, one snapshot is retained, and a simultaneous resolution does not close the finding.",
+      "target": "tests/test_steps.py::test_cohort_finding_revisions"
+    },
+    {
+      "covers": [
+        "A6"
+      ],
+      "id": "T6",
+      "layer": "unit",
+      "purpose": "Check per-series and aggregate counts across mixed origins, revisions, resolved findings and legacy records.",
+      "target": "tests/test_steps.py::test_quality_counts"
+    },
+    {
+      "covers": [
+        "A7"
+      ],
+      "id": "T7",
+      "layer": "unit",
+      "purpose": "Run the suite with updated review-answer fixtures to verify transport parity and preserve existing contracts after the required reviewer-schema addition.",
+      "target": "tests/"
+    }
+  ],
+  "title": "Report failing properties comprehensively and retain review finding history",
+  "verdict": "APPROVED"
+}

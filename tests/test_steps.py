@@ -1,0 +1,219 @@
+"""First-pass completeness: the property sweep, presence-based origin, revisions and their counts."""
+
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from vitr import steps
+from vitr.canonical import read_json
+from vitr.prompt import schema
+
+from helpers import CohortEngine, Project, ScriptedEngine, finding, proposal_answer, review_answer
+from test_cohorts import CohortReviewCase
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def text(relative):
+    return (ROOT / relative).read_text(encoding="utf-8")
+
+
+class SeriesCase(unittest.TestCase):
+    def setUp(self):
+        self.project = Project()
+        self.config = self.project.config()
+        engine = ScriptedEngine(proposal_answer())
+        with engine.patch():
+            self.spec = Path(steps.propose(self.config, "Add subtraction to the app.", "claude")["spec"])
+        self.project.commit("spec")
+
+    def tearDown(self):
+        self.project.close()
+
+    def review(self, *answers):
+        engine = ScriptedEngine(*answers)
+        with engine.patch():
+            return steps.review(self.config, self.spec, "HEAD", "", "claude"), engine
+
+    def repair(self, body="return int(a) + int(b)"):
+        self.project.write("src/app.py", f"def add(a, b):\n    {body}  # {self.project.commit_count()}\n")
+        return self.project.commit("repair")
+
+    def series(self):
+        return read_json(next((self.config.state / "series").glob("*.json")))
+
+
+def test_property_sweep_instructions():
+    role, review = text("src/vitr/reviewer/role.md"), text("src/vitr/reviewer/review.md")
+    design = text("Vault/docs/design/review-process.md")
+    for phrase in ("property that fails and every place in the candidate where it fails",
+                   "entry point, phase and failure path", "`reproduction` and `acceptance_checks`"):
+        assert phrase in role, phrase
+    assert "only for the same failing instance" in review
+    assert "a newly found instance of the same property is a new finding" in review
+    for phrase in ("`in_previous_candidate`", "In round 1 it is `unknown`", "`previous_round_commit`",
+                   "say why in `reproduction`"):
+        assert phrase in review, phrase
+    findings = design[design.index("## Findings"):design.index("## Classifications")]
+    for phrase in ("`unclassified`", "`in_previous_candidate`", "`previous_round_commit`", '"replaced_in"',
+                   "first in cohort order", "`quality.unclassified_findings`", "sweeps each entry point"):
+        assert phrase in findings, phrase
+    extension = design[design.index("## Extension points"):design.index("## Commands")]
+    assert "carry no `in_previous_candidate`" in extension
+
+
+class PresenceTests(SeriesCase):
+    def test_review_presence_contract(self):
+        item = schema("review")["properties"]["findings"]["items"]
+        self.assertIn("in_previous_candidate", item["required"])
+        self.assertEqual(item["properties"]["in_previous_candidate"]["enum"], ["yes", "no", "unknown"])
+
+        first, engine = self.review(review_answer([finding("high")]))
+        self.assertEqual(first["verdict"], "REJECTED")
+        self.assertNotIn('"previous_round_commit"', engine.requests[0].prompt, "round 1 has no previous commit")
+        previous = self.project.head()
+        self.repair()
+        missing = review_answer([finding("low")])
+        del missing["findings"][0]["in_previous_candidate"]
+        for bad in (missing, review_answer([finding("low")], presence="maybe")):
+            with self.subTest(bad=bad["findings"][0].get("in_previous_candidate")):
+                result, engine = self.review(bad)
+                self.assertNotEqual(result["status"], "COMPLETE")
+                self.assertIsNone(result.get("verdict"))
+                self.assertEqual(len(self.series()["rounds"]), 1, "a malformed answer leaves the series unchanged")
+                self.assertIn(f'"previous_round_commit": "{previous}"', engine.requests[0].prompt)
+        for value in ("yes", "no", "unknown"):
+            with self.subTest(value=value):
+                result, _ = self.review(review_answer([finding("low")], presence=value,
+                                                      resolved=[{"id": "F001", "evidence": "fixed"}]))
+                self.assertEqual(result["status"], "COMPLETE")
+
+    def test_later_round_prompt_diff_runs_from_the_previous_commit(self):
+        self.review(review_answer([finding("high")]))
+        previous = self.project.head()
+        self.repair()
+        with mock.patch.object(steps.gitio, "diff", wraps=steps.gitio.diff) as diff:
+            _, engine = self.review(review_answer(resolved=[{"id": "F001", "evidence": "fixed"}]))
+        self.assertEqual(diff.call_args.args[1], previous)
+        self.assertIn(f'"previous_round_commit": "{previous}"', engine.requests[0].prompt)
+
+
+class OriginTests(SeriesCase):
+    def test_finding_origins(self):
+        first, _ = self.review(review_answer([finding("high", paths=("src/app.py",)), finding("low")], presence="yes"))
+        self.assertEqual([f["origin"] for f in first["findings"]], ["initial", "initial"], "round 1 ignores presence")
+        self.repair()
+        changed, unchanged = ("src/app.py",), ("tests/test_app.py",)
+        cases = [("yes", changed, "missed"), ("yes", unchanged, "missed"), ("no", changed, "repair"),
+                 ("no", unchanged, "repair"), ("unknown", changed, "unclassified"),
+                 ("unknown", unchanged, "unclassified")]
+        answer = review_answer(resolved=[{"id": "F001", "evidence": "fixed"}, {"id": "F002", "evidence": "fixed"}])
+        answer["findings"] = [{**finding("low", paths=paths), "in_previous_candidate": value} for value, paths, _ in cases]
+        second, _ = self.review(answer)
+        origins = {f["id"]: f["origin"] for f in self.series()["findings"].values()}
+        self.assertEqual([origins[f"F{n:03d}"] for n in range(3, 9)], [origin for _, _, origin in cases])
+        self.assertEqual(second["verdict"], "APPROVED")
+
+    def test_project_check_findings(self):
+        def check(config, step, data):
+            return ["blocked"] if step == "review" else []
+
+        with mock.patch("vitr.extensions.checks", lambda: [check]):
+            first, _ = self.review(review_answer())
+            stored = self.series()["findings"]["F001"]
+            self.assertEqual((stored["origin"], "in_previous_candidate" in stored), ("initial", False))
+            self.repair()
+            self.review(review_answer(resolved=[{"id": "F001", "evidence": "fixed"}]))
+        self.assertEqual(self.series()["findings"]["F002"]["origin"], "unclassified")
+
+
+class RevisionTests(SeriesCase):
+    def test_finding_revisions(self):
+        original = {**finding("high"), "reproduction": "trickle the body", "required_behavior": "bound the body"}
+        first, _ = self.review(review_answer([original]))
+        stored = self.series()["findings"]["F001"]
+        self.assertEqual(stored["revisions"], [])
+        found_in = stored["found_in"]
+
+        self.repair()
+        same = {**original, "id": "F001", "summary": "reworded only", "in_previous_candidate": "yes"}
+        self.review(review_answer([same]))
+        stored = self.series()["findings"]["F001"]
+        self.assertEqual(stored["revisions"], [], "no revision without a changed reproduction or required behavior")
+        self.assertEqual(stored["summary"], "reworded only")
+
+        for field, value in (("reproduction", "stall the TLS handshake"), ("required_behavior", "bound every phase")):
+            with self.subTest(field=field):
+                before = {k: stored[k] for k in steps.REVISED_FIELDS}
+                self.repair()
+                result, _ = self.review(review_answer([{**original, "id": "F001", field: value,
+                                                        "in_previous_candidate": "no"}]))
+                stored = self.series()["findings"]["F001"]
+                self.assertEqual(stored["revisions"][-1], {"replaced_in": result["run"], **before})
+                self.assertEqual(set(stored["revisions"][-1]), {"replaced_in", *steps.REVISED_FIELDS})
+                self.assertEqual(stored[field], value)
+                self.assertEqual((stored["origin"], stored["found_in"]), ("initial", found_in))
+        self.assertEqual(len(stored["revisions"]), 2)
+
+    def test_older_findings_without_revisions_read_as_empty(self):
+        self.review(review_answer([finding("high")]))
+        path = next((self.config.state / "series").glob("*.json"))
+        series = read_json(path)
+        del series["findings"]["F001"]["revisions"]
+        steps.records.Store(self.config).save_series(series)
+        self.repair()
+        result, _ = self.review(review_answer([{**finding("high", id="F001"), "reproduction": "new instance"}]))
+        self.assertEqual(len(self.series()["findings"]["F001"]["revisions"]), 1)
+        self.assertEqual(self.status_counts(), (1, 0))
+
+    def status_counts(self):
+        quality = steps.status(self.config)["quality"]
+        return quality["missed_findings"], quality["unclassified_findings"]
+
+
+class CohortRevisionTests(CohortReviewCase):
+    def test_cohort_finding_revisions(self):
+        self.large()
+        first = self.review(CohortEngine({"governance": review_answer(), "implementation": review_answer([finding("high")]),
+                                          "verification": review_answer()}))
+        self.assertEqual(first["verdict"], "REJECTED")
+        self.large()
+        governance = {**finding("high", id="F001"), "reproduction": "governance instance"}
+        verification = {**finding("high", id="F001"), "reproduction": "verification instance"}
+        arrivals = []
+        engine = CohortEngine({"governance": review_answer([governance]),
+                               "implementation": review_answer(resolved=[{"id": "F001", "evidence": "fixed"}]),
+                               "verification": review_answer([verification])},
+                              before={"verification": lambda: arrivals.append("verification"),
+                                      "governance": lambda: arrivals.append("governance")})
+        second = self.review(engine)
+        stored = read_json(next((self.project.config().state / "series").glob("*.json")))["findings"]["F001"]
+        self.assertEqual(stored["state"], "open", "a re-report keeps it open despite another cohort's resolution")
+        self.assertEqual(stored["reproduction"], "governance instance", "the first cohort in configured order wins")
+        self.assertEqual(len(stored["revisions"]), 1)
+        self.assertEqual(stored["revisions"][0]["reproduction"], "run it")
+        self.assertEqual(stored["revisions"][0]["replaced_in"], second["run"])
+
+
+class QualityCountTests(SeriesCase):
+    def test_quality_counts(self):
+        self.review(review_answer([finding("high"), finding("low")]))
+        self.repair()
+        answer = review_answer([{**finding("high", id="F001"), "reproduction": "another instance"}],
+                               resolved=[{"id": "F002", "evidence": "fixed"}])
+        answer["findings"] += [{**finding("low"), "in_previous_candidate": v} for v in ("yes", "yes", "no", "unknown")]
+        self.review(answer)
+        series = read_json(next((self.config.state / "series").glob("*.json")))
+        series["findings"]["F009"] = {**series["findings"]["F003"], "id": "F009", "state": "resolved"}
+        series["findings"]["F010"] = {k: v for k, v in series["findings"]["F006"].items() if k != "revisions"}
+        series["findings"]["F010"]["id"] = "F010"
+        steps.records.Store(self.config).save_series(series)
+        result = steps.status(self.config)
+        entry = result["series"][0]
+        # missed: F003, F004 and resolved F009 (origin missed) + F001's one revision; unclassified: F006, F010.
+        self.assertEqual((entry["missed"], entry["unclassified"]), (4, 2))
+        self.assertEqual((result["quality"]["missed_findings"], result["quality"]["unclassified_findings"]), (4, 2))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -150,7 +150,8 @@ class ReviewTests(ProjectCase):
         self.project.write("src/app.py", "def add(a, b):\n    return int(a) + int(b)\n")
         self.project.commit("repair")
         second, engine = self.review(path, review_answer(
-            [finding("low", paths=("tests/test_app.py",))], resolved=[{"id": "F001", "evidence": "fixed"}]))
+            [finding("low", paths=("tests/test_app.py",))], resolved=[{"id": "F001", "evidence": "fixed"}],
+            presence="yes"))
         self.assertIn("F001", engine.requests[0].prompt)
         self.assertEqual(second["verdict"], "APPROVED")
         self.assertEqual([(f["id"], f["origin"]) for f in second["findings"]], [("F002", "missed")])

@@ -16,7 +16,14 @@ specification's base is included.
   and section in `reproduction`, and name the conflict in `summary`.
 - Every other finding is a `defect`. `design_conflict` and `requirement_gap` findings are always
   high risk.
-- Report new problems in `findings`. To update an open finding, reuse its id.
+- Report new problems in `findings`. Reuse an open finding's id only for the same failing instance
+  it records; a newly found instance of the same property is a new finding.
+- Answer `in_previous_candidate` for every finding. In round 1 it is `unknown`. In a later round it
+  is `yes` when the failing behavior exists in the previous round's reviewed commit
+  (`previous_round_commit` in `candidate`): the code that produces it is not introduced by the diff,
+  which runs from that commit. It is `no` when the diff introduces it, and `unknown` when the diff
+  and the files cannot decide; then say why in `reproduction`. A `yes` is a problem the earlier
+  round should have reported.
 - When a `cohort` item is present, the candidate was split for review. Review that cohort's
   changed paths and every open finding; other reviewers cover the remaining changed paths. You can
   still read any file in the candidate to trace dependencies.

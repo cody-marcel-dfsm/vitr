@@ -117,8 +117,10 @@ def finding(risk="high", paths=("src/app.py",), id=None, kind="defect") -> dict:
             "required_behavior": "works", "affected_paths": list(paths), "acceptance_checks": ["test passes"]}
 
 
-def review_answer(findings=(), resolved=()) -> dict:
-    return {"status": "COMPLETE", "missing": None, "findings": list(findings), "resolved": list(resolved),
+def review_answer(findings=(), resolved=(), presence="unknown") -> dict:
+    """A review answer; each finding without `in_previous_candidate` gets `presence`."""
+    findings = [{"in_previous_candidate": presence, **f} for f in findings]
+    return {"status": "COMPLETE", "missing": None, "findings": findings, "resolved": list(resolved),
             "classifications": CLASSIFICATIONS, "references": ["docs/architecture.md"],
             "repair_plan": None, "summary": "reviewed"}
 
