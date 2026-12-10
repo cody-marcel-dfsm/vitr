@@ -1,0 +1,88 @@
+{
+  "acceptance": [
+    {
+      "criterion": "The claude engine raises EngineError naming [reviewer] models.claude before launching when no model is supplied. Configured models are passed explicitly. Codex retains its existing explicit-model requirement. Neither adapter substitutes a model or engine.",
+      "id": "A1"
+    },
+    {
+      "criterion": "[reviewer] efforts is optional and defaults to an empty mapping. When present it maps engine names to nonempty lowercase words; malformed mappings and invalid values raise ConfigError naming the setting. Validation does not hard-code engine-specific effort enumerations.",
+      "id": "A2"
+    },
+    {
+      "criterion": "EngineRequest carries optional effort, defaulting to None. steps._run_engine supplies the selected engine's configured effort for ask, propose and review, including cohort reviews, without borrowing another engine's setting.",
+      "id": "A3"
+    },
+    {
+      "criterion": "Claude passes configured effort as separate --effort and level arguments. Codex passes a -c override whose value is model_reasoning_effort=\"<level>\". Missing effort entries produce no effort override. Existing read-only isolation, schema enforcement and model provenance remain intact.",
+      "id": "A4"
+    },
+    {
+      "criterion": "The starter configuration selects claude with model claude-haiku-5-5 and effort low. Vitr's configuration selects engines in order codex, claude, with models gpt-6-luna and claude-haiku-5-5 and efforts none and low respectively. Both configurations parse successfully.",
+      "id": "A5"
+    },
+    {
+      "criterion": "The governing design's Engines section and configuration example document explicit models for both built-in CLI engines, optional per-engine efforts, their CLI arguments, and the direction to optimize reviewer cost and speed. MCP continues to use the calling agent without launching or configuring a reviewer subprocess.",
+      "id": "A6"
+    }
+  ],
+  "base": "5f173d7a90bd11b94a7958f7c0c37edcfe59237c",
+  "change_class": "feature",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "reviewer-isolation"
+    ]
+  },
+  "data_types": [
+    "Config.efforts: dict[str, str]",
+    "EngineRequest.effort: str | None",
+    "[reviewer] efforts configuration mapping"
+  ],
+  "findings": [],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0001-model-steps-governed-by-policy.md",
+    "Vault/docs/decisions/0004-clean-open-source-design.md",
+    "Vault/docs/decisions/0007-calling-agent-is-the-engine.md",
+    "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md"
+  ],
+  "scope": [
+    "src/vitr/config.py",
+    "src/vitr/engines/__init__.py",
+    "src/vitr/engines/claude.py",
+    "src/vitr/engines/codex.py",
+    "src/vitr/steps.py",
+    "src/vitr/init.py",
+    "vitr.toml",
+    "Vault/docs/design/review-process.md",
+    "tests/test_engines.py"
+  ],
+  "seal": "a77e0d09e637b6c66d991820e9bd62ba504155b39a83e7dfc1492213c5d0f195",
+  "stamp": {
+    "engine": "codex",
+    "model": "gpt-6.1-sol",
+    "time": "2026-12-10T20:42:15Z",
+    "vitr": "0.0.1.dev0"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Use mocked launches and engine calls to verify missing-model failures, explicit model and effort arguments, omitted-effort behavior, configuration validation, per-engine propagation across model steps and cohorts, retained isolation flags and provenance, starter and repository selections, and consistency of the documented contract. Assert MCP assembly and completion never launch an engine.",
+      "target": "tests/test_engines.py"
+    }
+  ],
+  "title": "Require explicit CLI reviewer models and support configured effort",
+  "verdict": "APPROVED"
+}

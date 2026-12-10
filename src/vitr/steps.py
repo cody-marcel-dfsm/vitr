@@ -165,7 +165,7 @@ def _run_engine(config: Config, step: str, engine: str, prompt: str, run_dir: Pa
     run = extensions.engine(engine)
     answer = run(EngineRequest(
         prompt=prompt, schema=schema(step), cwd=cwd or config.root, run_dir=run_dir,
-        timeout=config.budget(step), model=config.models.get(engine),
+        timeout=config.budget(step), model=config.models.get(engine), effort=config.efforts.get(engine),
         read_dirs=(config.root,) if cwd else ()))
     write_json(run_dir / "answer.json", answer.answer)
     return answer.answer, answer.model

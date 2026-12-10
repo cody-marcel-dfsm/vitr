@@ -65,6 +65,7 @@ class Config:
     instructions: str | None
     engines: tuple[str, ...]
     models: dict[str, str]
+    efforts: dict[str, str]
     change_classes: dict[str, ChangeClass]
     code_include: tuple[str, ...]
     code_exclude: tuple[str, ...]
@@ -197,6 +198,10 @@ def parse(root: Path, data: dict[str, Any]) -> Config:
     models = reviewer.get("models", {})
     if not isinstance(models, dict) or not all(isinstance(v, str) for v in models.values()):
         raise ConfigError("[reviewer] models must map engine names to model ids")
+    efforts = reviewer.get("efforts", {})
+    if not isinstance(efforts, dict) or not all(
+            isinstance(v, str) and re.fullmatch(r"[a-z]+", v) for v in efforts.values()):
+        raise ConfigError("[reviewer] efforts must map engine names to lowercase effort levels")
 
     cohort_paths, cohorts = _review(_table(data, "review"), layers)
 
@@ -218,6 +223,7 @@ def parse(root: Path, data: dict[str, Any]) -> Config:
         instructions=_string(reviewer, "instructions"),
         engines=engines,
         models=dict(models),
+        efforts=dict(efforts),
         change_classes=classes,
         code_include=include,
         code_exclude=_strings(code, "exclude", "code"),

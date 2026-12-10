@@ -9,8 +9,9 @@ topics = "Vault/docs/vitr-topics.toml"
 
 [reviewer]
 instructions = "Vault/docs/vitr-reviewer.md"
-engines = ["claude", "codex"]
-models = { codex = "gpt-6.1-sol" }
+engines = ["codex", "claude"]
+models = { codex = "gpt-6-luna", claude = "claude-haiku-5-5" }
+efforts = { codex = "none", claude = "low" }
 
 [change_classes]
 docs = { tests = "changed" }

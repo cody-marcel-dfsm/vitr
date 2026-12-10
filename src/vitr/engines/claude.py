@@ -11,14 +11,17 @@ READ_TOOLS = "Read,Grep,Glob"
 
 
 def run(request: EngineRequest) -> EngineAnswer:
+    if not request.model:
+        raise EngineError("The claude engine needs [reviewer] models.claude in vitr.toml")
     command = ["claude", "-p", "--output-format", "json",
                "--json-schema", json.dumps(request.schema, separators=(",", ":")),
                "--restricted", "--strict-mcp-config", "--tools", READ_TOOLS,
                "--allowedTools", READ_TOOLS, "--no-session-persistence"]
     for directory in request.read_dirs:
         command += ["--add-dir", str(directory)]
-    if request.model:
-        command += ["--model", request.model]
+    command += ["--model", request.model]
+    if request.effort:
+        command += ["--effort", request.effort]
     done = launch(command, request, "claude")
     try:
         envelope = json.loads(done.stdout)
@@ -39,8 +42,4 @@ def run(request: EngineRequest) -> EngineAnswer:
             answer = json.loads(envelope.get("result") or "")
         except ValueError:
             raise EngineError("claude returned no structured answer") from None
-    usage = envelope.get("modelUsage")
-    model = request.model or (next(iter(usage)) if isinstance(usage, dict) and usage else None)
-    if not model:
-        raise EngineError("claude reported no model identity")
-    return EngineAnswer(answer, model)
+    return EngineAnswer(answer, request.model)

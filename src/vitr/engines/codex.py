@@ -17,6 +17,8 @@ def run(request: EngineRequest) -> EngineAnswer:
     command = ["codex", "exec", "--json", "--sandbox", "read-only", "--ephemeral", "--skip-git-repo-check",
                "-C", str(request.cwd), "--output-schema", str(schema_file), "-o", str(output_file),
                "-m", request.model]
+    if request.effort:
+        command += ["-c", f'model_reasoning_effort="{request.effort}"']
     for directory in request.read_dirs:
         command += ["--add-dir", str(directory)]
     command.append("-")
