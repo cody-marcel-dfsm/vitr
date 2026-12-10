@@ -371,3 +371,32 @@ def test_staged_metadata_tampering_cannot_bypass_parent_validation(project):
     assert evidence["state"] == "UNKNOWN" and "INVALID_METADATA" in evidence["problems"]
     assert secret not in json.dumps(result)
     assert not list((project.root / ".vitr/diagnostics").glob("slot-*"))
+
+
+def test_zero_exit_pipe_observation_failure_remains_operational_error(project):
+    path = specification(project)
+    class BrokenRead:
+        def read(self, size):
+            raise OSError("observation failed")
+        def close(self):
+            pass
+    class ZeroExit:
+        def __init__(self):
+            self.stdout = BrokenRead(); self.stderr = io.BytesIO(b"")
+        def wait(self):
+            return 0
+    with mock.patch.object(diagnostics.subprocess, "Popen", return_value=ZeroExit()):
+        result = execute(project, "unused controlled actor", path=path)
+    assert result["status"] == "ERROR" and result["verdict"] is None
+    assert "observation is incomplete" in result["message"]
+    no_candidate(project)
+
+
+def test_duplicate_log_path_aliases_preserve_one_verified_artifact(project):
+    script = "from pathlib import Path;Path('worker.log').write_text('unique reason');raise SystemExit(1)"
+    result = execute(project, script, lambda *args: ["worker.log", "./worker.log"], lambda *args: True)
+    evidence = result["tests"][0]["diagnostics"]
+    assert evidence["state"] == "COMPLETE"
+    path, manifest = bundle(project, evidence)
+    logs = [a for a in manifest["artifacts"] if a["kind"] == "log"]
+    assert len(logs) == 1 and (path.parent / logs[0]["name"]).read_text() == "unique reason"

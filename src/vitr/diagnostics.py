@@ -249,6 +249,8 @@ def run(root, command):
     code = process.wait()
     for worker in workers:
         worker.join()
+    if code == 0 and any("PIPE_READ_FAILED" in item["problems"] for item in streams):
+        raise VitrError("Successful target output observation is incomplete")
     result = {"outcome": "passed" if code == 0 else "failed", "exit": code,
               "output": (streams[0]["tail"] + streams[1]["tail"])[-TAIL:]}
     if context is not None and code != 0:
@@ -273,8 +275,10 @@ def _log(context, root, relative, tracked):
     decoder = codecs.getincrementaldecoder("utf-8")("strict")
     problems = []
     destination = context.directory / name
+    created = False
     try:
         with reader, open(destination, "xb") as writer:
+            created = True
             os.chmod(destination, 0o600)
             while data := reader.read(65536):
                 if b"\0" in data:
@@ -291,7 +295,8 @@ def _log(context, root, relative, tracked):
                 problems.append("SOURCE_CHANGED")
             writer.flush(); os.fsync(writer.fileno())
     except (OSError, UnicodeError):
-        destination.unlink(missing_ok=True)
+        if created:
+            destination.unlink(missing_ok=True)
         raise
     return {"kind": "log", "source": normalized, "name": name, "observed_bytes": before.st_size,
             "bytes": total, "sha256": digest.hexdigest(), "problems": problems}
@@ -335,9 +340,14 @@ def finish(context, config, runner, outcome, tracked):
     try:
         _private(context.directory)
         if not withheld:
+            seen_logs = set()
             for relative in dict.fromkeys(declarations):
                 try:
-                    artifact = _log(context, config.root, relative, tracked)
+                    normalized = _safe_path(config.root, relative).relative_to(config.root).as_posix()
+                    if normalized in seen_logs:
+                        continue
+                    seen_logs.add(normalized)
+                    artifact = _log(context, config.root, normalized, tracked)
                     artifacts.append(artifact)
                     problems.extend(artifact["problems"])
                 except (OSError, ValueError, UnicodeError):
