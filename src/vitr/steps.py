@@ -460,37 +460,49 @@ def _candidate_copy(config: Config, commit: str) -> Path:
     return directory
 
 
-def _run_tests(config: Config, document: dict[str, Any], commit: str, candidate: Path,
-               context: str, uncommitted: list[str]) -> dict[str, Any]:
-    """Run a specification's tests in the candidate copy and record the result against its code."""
-    code_sha = gitio.code_digest(_candidate_code(config, commit))
+def _run_targets(config: Config, commit: str, candidate: Path, targets: list[str]) -> dict[str, dict[str, Any]]:
+    """Run each distinct test target once in the candidate copy, confined so the project's
+    repository can only be read; returns each target's outcome."""
     runner = extensions.runner(config.runner)
     files = candidate / "files"
     in_candidate = dataclasses.replace(config, root=files)
-    started = time.monotonic()
-    outcomes = []
+    distinct = list(dict.fromkeys(targets))
     # The tests' own Git commands see the copy as the commit in the project's one repository.
     environment = gitio.candidate_environment(config.root, commit, files, candidate / "index")
     caller = {name: os.environ.get(name) for name in gitio.GIT_REDIRECTS}
     os.environ.update(environment)
     try:
-        for item in document["tests"]:
-            outcome = runner(in_candidate, item["target"])
-            outcomes.append({"id": item["id"], "target": item["target"], **outcome})
+        return gitio.confine(config.root, candidate,
+                             lambda: {target: runner(in_candidate, target) for target in distinct})
     finally:
         for name, value in caller.items():
             if value is None:
                 os.environ.pop(name, None)
             else:
                 os.environ[name] = value
-    passed = all(o["outcome"] == "passed" for o in outcomes)
+
+
+def _record_tests(config: Config, document: dict[str, Any], commit: str, outcomes: dict[str, dict[str, Any]],
+                  seconds: float, context: str, uncommitted: list[str]) -> dict[str, Any]:
+    """A specification's test result from its targets' outcomes, recorded against the candidate's code."""
+    code_sha = gitio.code_digest(_candidate_code(config, commit))
+    tests = [{"id": item["id"], "target": item["target"], **outcomes[item["target"]]} for item in document["tests"]]
+    passed = all(o["outcome"] == "passed" for o in tests)
     result = {"step": "test", "class": "deterministic", "status": "COMPLETE",
               "verdict": "APPROVED" if passed else "REJECTED", "spec": document["seal"],
-              "commit": commit, "code_sha256": code_sha, "tests": outcomes,
+              "commit": commit, "code_sha256": code_sha, "tests": tests,
               "uncommitted_code_paths": uncommitted,
-              "seconds": round(time.monotonic() - started, 3), "time": utc_now(), "context": context}
+              "seconds": round(seconds, 3), "time": utc_now(), "context": context}
     records.Store(config).save_test(result)
     return result
+
+
+def _run_tests(config: Config, document: dict[str, Any], commit: str, candidate: Path,
+               context: str, uncommitted: list[str]) -> dict[str, Any]:
+    """Run a specification's tests in the candidate copy and record the result against its code."""
+    started = time.monotonic()
+    outcomes = _run_targets(config, commit, candidate, [item["target"] for item in document["tests"]])
+    return _record_tests(config, document, commit, outcomes, time.monotonic() - started, context, uncommitted)
 
 
 def test(config: Config, path: Path, context: str = "implementation") -> dict[str, Any]:
@@ -547,6 +559,7 @@ def check(config: Config, base: str, context: str = "implementation") -> dict[st
                   "uncommitted_code_paths": uncommitted}
         if code_paths and not spec_paths:
             result["problems"].append("code changed without a specification: " + ", ".join(code_paths))
+        tested = []  # (entry, document) of every valid specification, whose tests run below
         for relative in spec_paths:
             try:
                 document = json.loads(gitio.show(config.root, commit, relative))
@@ -560,14 +573,23 @@ def check(config: Config, base: str, context: str = "implementation") -> dict[st
             if not problems:
                 if not config.runner:
                     raise VitrError(f"The tests of {relative} did not complete: [tests] runner is not set in vitr.toml")
-                if candidate is None:
-                    candidate = _candidate_copy(config, commit)
-                try:
-                    outcome = _run_tests(config, document, commit, candidate, context, uncommitted)
-                except (VitrError, OSError) as error:
-                    raise VitrError(f"The tests of {relative} did not complete: {error}") from error
-                entry["test"] = outcome["verdict"]
+                tested.append((entry, document))
             result["specs"].append(entry)
+        if tested:
+            # Every distinct target of the valid specifications runs once on the candidate; each
+            # specification's result is recorded from the outcomes of its own targets.
+            candidate = _candidate_copy(config, commit)
+            started = time.monotonic()
+            try:
+                outcomes = _run_targets(config, commit, candidate,
+                                        [item["target"] for _, document in tested for item in document["tests"]])
+            except (VitrError, OSError) as error:
+                names = ", ".join(entry["path"] for entry, _ in tested)
+                raise VitrError(f"The tests of {names} did not complete: {error}") from error
+            seconds = time.monotonic() - started
+            for entry, document in tested:
+                entry["test"] = _record_tests(config, document, commit, outcomes, seconds, context,
+                                              uncommitted)["verdict"]
         passed = not result["problems"] and all(not s["problems"] and s["test"] == "APPROVED" for s in result["specs"])
         result["verdict"] = "APPROVED" if passed else "REJECTED"
         return result

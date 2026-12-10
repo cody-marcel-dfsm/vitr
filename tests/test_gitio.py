@@ -4,9 +4,12 @@ These tests pass in a plain checkout and in a candidate copy, which reaches the 
 repository through the runner's Git environment. They read that repository and create none.
 """
 
+import errno
 import os
 import re
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 from unittest import mock
 
@@ -191,3 +194,108 @@ def test_no_test_or_tool_creates_a_repository():
              for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
              if any(call.search(line) for call in calls)]
     assert found == []
+
+
+def _probe_repository(root, writable):
+    """In the confined child: try to write the project's index, refs and working tree, and the run directory."""
+    attempts = {}
+    git_dir = gitio.git(root, "rev-parse", "--absolute-git-dir").strip()
+    lock = os.path.join(git_dir, "index.lock")
+    try:  # every Git index write goes through this lock
+        os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+        os.unlink(lock)
+        attempts["index"] = "written"
+    except OSError as error:
+        attempts["index"] = error.errno
+    ref = "refs/vitr-confinement-probe/" + os.urandom(6).hex()
+    done = subprocess.run(["git", "-C", str(root), "update-ref", ref, "HEAD"], capture_output=True, text=True)
+    if done.returncode == 0:
+        subprocess.run(["git", "-C", str(root), "update-ref", "-d", ref], capture_output=True)
+    attempts["ref"] = done.returncode
+    # A command started with the Git variables cleared reaches the project's own index.
+    cleared = {k: v for k, v in os.environ.items() if k not in gitio.GIT_REDIRECTS}
+    entry = ".vitr-confinement-probe-" + os.urandom(6).hex()
+    done = subprocess.run(["git", "-C", str(root), "update-index", "--add", "--info-only", "--cacheinfo",
+                           "100644,e69de29bb2d1d6434b8b29ae775ad8c2e48c5391," + entry], capture_output=True, env=cleared)
+    if done.returncode == 0:
+        subprocess.run(["git", "-C", str(root), "update-index", "--force-remove", "--", entry], capture_output=True,
+                       env=cleared)
+    attempts["cleared_environment_index"] = done.returncode
+    probe = Path(root) / (".vitr-confinement-probe-" + os.urandom(6).hex())
+    try:
+        probe.write_text("probe\n")
+        probe.unlink()
+        attempts["working_tree"] = "written"
+    except OSError as error:
+        attempts["working_tree"] = error.errno
+    (Path(writable) / "written").write_text("run directory\n")
+    attempts["run_directory"] = (Path(writable) / "written").read_text()
+    return attempts
+
+
+def _confinement_available(tmp_path) -> bool:
+    try:
+        return gitio.confine(ROOT, tmp_path, lambda: True)
+    except VitrError:
+        return False
+
+
+def test_a_candidate_run_cannot_change_the_projects_index_refs_or_working_tree(tmp_path):
+    from vitr import config as configuration, steps
+    if not _confinement_available(tmp_path):
+        pytest.skip("this host cannot establish the confinement; the refusal is tested by simulation")
+    head = gitio.resolve(ROOT, "HEAD")
+    status = _git(ROOT, "status", "--porcelain=v1", "--untracked-files=all")
+    before = _project_repository_state()
+    loaded = configuration.load(ROOT)
+    candidate = steps._candidate_copy(loaded, head)
+    try:
+        attempts = {}
+
+        def probing(config, target):
+            # The runner the candidate's tests run under: the real Git environment of the copy.
+            attempts.update(_probe_repository(ROOT, candidate))
+            return {"outcome": "passed", "attempts": _probe_repository(ROOT, candidate)}
+
+        with mock.patch("vitr.extensions.runner", return_value=probing):
+            outcomes = steps._run_targets(loaded, head, candidate, ["tests/test_gitio.py", "tests/test_gitio.py"])
+        assert list(outcomes) == ["tests/test_gitio.py"], "the target ran once"
+        seen = outcomes["tests/test_gitio.py"]["attempts"]
+        assert attempts == {}, "the runner ran in the confined child, not in this process"
+        assert seen["index"] in (errno.EROFS, errno.EPERM, errno.EACCES), seen
+        assert seen["working_tree"] in (errno.EROFS, errno.EPERM, errno.EACCES), seen
+        assert seen["ref"] != 0 and seen["cleared_environment_index"] != 0, seen
+        assert seen["run_directory"] == "run directory\n"
+    finally:
+        shutil.rmtree(candidate, ignore_errors=True)
+    assert _project_repository_state() == before, "the project's refs, HEAD, index and Git directory are unchanged"
+    assert _git(ROOT, "status", "--porcelain=v1", "--untracked-files=all") == status, "the working tree is unchanged"
+
+
+def test_confine_returns_the_value_or_the_exception_of_the_call(tmp_path):
+    if not _confinement_available(tmp_path):
+        pytest.skip("this host cannot establish the confinement; the refusal is tested by simulation")
+    assert gitio.confine(ROOT, tmp_path, lambda: {"value": 1}) == {"value": 1}
+    with pytest.raises(OSError, match="cannot start"):
+        gitio.confine(ROOT, tmp_path, lambda: (_ for _ in ()).throw(OSError("cannot start")))
+    assert ROOT.resolve() in gitio.repository_paths(ROOT)
+    assert Path(gitio.git(ROOT, "rev-parse", "--absolute-git-dir").strip()).resolve() in gitio.repository_paths(ROOT)
+
+
+def test_confine_refuses_an_unsupported_platform(tmp_path):
+    with mock.patch.object(gitio.sys, "platform", "plan9"), pytest.raises(VitrError, match="confinement"):
+        gitio.confine(ROOT, tmp_path, lambda: AssertionError("the call never runs"))
+
+
+def test_confine_refuses_when_the_confinement_cannot_be_set_up(tmp_path):
+    ran = []
+
+    def refused(read_only, writable):
+        raise OSError(1, "unshare: Operation not permitted")
+
+    name = "_darwin_confinement" if sys.platform == "darwin" else "_linux_confinement"
+    with mock.patch.object(gitio.sys, "platform", "darwin" if sys.platform == "darwin" else "linux"), \
+            mock.patch.object(gitio, name, refused), \
+            pytest.raises(VitrError, match="cannot run read-only.*Operation not permitted"):
+        gitio.confine(ROOT, tmp_path, lambda: ran.append("unconfined"))
+    assert ran == [], "the call never runs unconfined"

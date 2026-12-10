@@ -20,7 +20,7 @@ from vitr.errors import VitrError
 
 _REAL = {name: getattr(gitio, name) for name in
          ("resolve", "exists", "tree", "show", "diff", "export", "materialize", "candidate_environment",
-          "uncommitted", "listed")}
+          "confine", "uncommitted", "listed")}
 _REPOSITORIES: dict[Path, "Repository"] = {}
 
 Entry = tuple[str, bytes]  # (mode, content); a symbolic link's content is its target
@@ -165,6 +165,8 @@ def install():
         "export": _serve("export", Repository.write),
         "materialize": _serve("materialize", Repository.write),
         "candidate_environment": _serve("candidate_environment", lambda r, commit, work_tree, index: {}),
+        # A sample project has no Git directory to protect; its candidate runs in process.
+        "confine": _serve("confine", lambda r, writable, call: call()),
         "uncommitted": _serve("uncommitted", Repository.uncommitted),
         "listed": _serve("listed", Repository.listed),
     })

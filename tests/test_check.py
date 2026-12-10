@@ -230,3 +230,49 @@ def test_specs_directory_is_normalized(project, directory):
     result = steps.check(project.config(), base)
     assert (result["status"], result["verdict"]) == ("COMPLETE", "APPROVED"), result
     assert spec in [entry["path"] for entry in result["specs"]]
+
+
+def test_each_distinct_target_runs_once_and_every_specification_is_recorded(project):
+    base = head(project)
+    second = {"id": "T2", "layer": "unit", "target": "tests/test_other.py", "covers": ["A1"], "purpose": "proves more"}
+    first = propose(project, title="First change")
+    revised = propose(project, title="Revised change", tests=[*proposal_answer()["tests"], second])
+    project.write("tests/test_other.py", "def test_other():\n    assert True\n")
+    project.commit("two specifications naming the same test")
+    ran = []
+
+    def counting(config, target):
+        ran.append(target)
+        return {"outcome": "failed" if target == "tests/test_other.py" else "passed"}
+
+    with mock.patch("vitr.extensions.runner", return_value=counting):
+        result = steps.check(project.config(), base)
+    assert sorted(ran) == ["tests/test_app.py", "tests/test_other.py"], "each distinct target ran exactly once"
+    entries = {entry["path"]: entry["test"] for entry in result["specs"]}
+    assert entries == {first: "APPROVED", revised: "REJECTED"}
+    assert result["verdict"] == "REJECTED"
+    recorded = {read_json(path)["spec"]: read_json(path) for path in (project.root / ".vitr" / "tests").glob("*.json")}
+    assert {seal: [t["target"] for t in record["tests"]] for seal, record in recorded.items()} == {
+        read_json(project.root / first)["seal"]: ["tests/test_app.py"],
+        read_json(project.root / revised)["seal"]: ["tests/test_app.py", "tests/test_other.py"]}
+
+
+def test_unavailable_confinement_is_error_for_test_and_check(project):
+    from vitr import gitio
+    from vitr.errors import VitrError
+    base = head(project)
+    first = propose(project, title="First change")
+    second = propose(project, title="Second change")
+    project.commit("two specifications")
+    refusal = VitrError("Candidate tests cannot run read-only against the project's repository: unshare: Operation not permitted")
+    ran = []
+    with mock.patch.object(gitio, "confine", side_effect=refusal), \
+            mock.patch("vitr.extensions.runner", return_value=lambda config, target: ran.append(target)):
+        tested = steps.test(project.config(), project.root / first)
+        checked = steps.check(project.config(), base)
+    assert ran == [], "no target runs"
+    assert (tested["status"], tested.get("verdict")) == ("ERROR", None), tested
+    assert "cannot run read-only" in tested["message"]
+    assert (checked["status"], checked.get("verdict")) == ("ERROR", None), checked
+    assert first in checked["message"] and second in checked["message"] and "cannot run read-only" in checked["message"]
+    assert not list((project.root / ".vitr" / "tests").glob("*.json")), "no result is recorded"

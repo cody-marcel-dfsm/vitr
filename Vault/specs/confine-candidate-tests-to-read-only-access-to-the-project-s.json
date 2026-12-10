@@ -1,0 +1,286 @@
+{
+  "acceptance": [
+    {
+      "criterion": "`vitr test` and `vitr check` run the runner for a candidate in a forked child process that the operating system confines before any test starts: in the child the project root, the project's Git directory, its common directory and every object directory (including alternates, as the caller's environment and the repository name them) are read-only, and the candidate's run directory under `.vitr/runs/` stays writable. Paths outside those directories keep the access they had.",
+      "id": "A1"
+    },
+    {
+      "criterion": "Inside the confined child, with the runner's inherited Git environment and with the path-valued Git variables cleared, attempts to write the project's index, to create a ref and to create a file in the project's working tree all fail, a write inside the run directory succeeds, and afterwards the project's refs, HEAD, index, configuration and working-tree status are byte-for-byte what they were before the run.",
+      "id": "A2"
+    },
+    {
+      "criterion": "When confinement cannot be established (an unsupported platform, or a host that refuses the namespace or sandbox setup), no test target runs, unconfined or otherwise: `vitr test` returns `ERROR` with a message that names the missing confinement, and `vitr check` returns `ERROR` naming the specifications whose tests did not complete. Neither is ever `APPROVED` or `REJECTED`, and no other mechanism is substituted.",
+      "id": "A3"
+    },
+    {
+      "criterion": "The confined run returns each target's outcome to the calling process, an exception raised by the runner (for example an interpreter that cannot start) reaches the caller as the same failure as before, the caller's values of the path-valued Git variables are restored however the run ends, and test results are recorded by the calling process with unchanged record and result shapes.",
+      "id": "A4"
+    },
+    {
+      "criterion": "`vitr check` runs each distinct test target named by its valid specifications exactly once on the candidate, in first-appearance order, in one candidate copy; a specification that does not verify contributes no target.",
+      "id": "A5"
+    },
+    {
+      "criterion": "Every valid specification of a check gets its own recorded test result built from the shared outcomes of exactly its own targets: its entry's `test` verdict is `APPROVED` only when all of its targets passed, so one specification can approve while another that names a failing target rejects, and the check's JSON result shape is unchanged and identical over the command line and MCP.",
+      "id": "A6"
+    },
+    {
+      "criterion": "The confinement uses only the Python standard library and operating-system facilities on Python 3.11 and later, creates no repository, and lives in `gitio.py` as the one owner, with `steps.py` consuming it.",
+      "id": "A7"
+    },
+    {
+      "criterion": "Decision 0010, the architecture (the `gitio.py` row, the `test` and `check` flows, the trust boundaries) and the design's range check and \"Running the committed candidate\" passages state, in generic vocabulary with no adopting project's name, build or budget: the read-only boundary and what stays writable, that a test writing to the project's repository through Git now fails, the plain refusal when confinement is unavailable, and that a check runs each distinct target once and records every specification from those outcomes. The passages saying a test's Git write reaches the project's repository are removed.",
+      "id": "A8"
+    }
+  ],
+  "base": "0e67deeb7b2b982f0a55f63e58c65f8da024ad53",
+  "change_class": "feature",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "determinism-contract"
+    ]
+  },
+  "data_types": [
+    "gitio.confine",
+    "gitio.repository_paths"
+  ],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "A case-insensitive search of the repository for the adopting project's name, its build identifier and its budget class returns nothing.",
+        "A8 holds."
+      ],
+      "affected_paths": [
+        "Vault/proposals/",
+        "Vault/docs/decisions/0010-one-repository-per-project.md",
+        "Vault/docs/design/review-process.md",
+        "Vault/docs/architecture.md"
+      ],
+      "id": "F001",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "Read the proposal's Problem paragraph against constitution rule 1 and the architecture's Scope section (\"Vitr's code, package data and documents use generic examples only\"); proposal 0012 removed the same kind of adopter vocabulary.",
+      "required_behavior": "The committed proposal, the amended decision 0010, the architecture, the design, the code and the tests describe the problem generically (a test's Git command can write the project's repository; a range whose specifications share targets runs them repeatedly) with no adopting project's name, build identifier, budget or change-class vocabulary.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "The proposal text names an adopting project, one of its builds, its change-class budget and an incident in its repository. Vitr's documents use generic examples only, and the proposal says the decision, architecture and design will state this change."
+    },
+    {
+      "acceptance_checks": [
+        "A3 holds through T2, T3 and T4.",
+        "The full suite passes with `python -m pytest` on a host where the confinement setup is refused, with the proof test reporting why it did not exercise the boundary."
+      ],
+      "affected_paths": [
+        "src/vitr/gitio.py",
+        "src/vitr/steps.py",
+        "tests/test_gitio.py",
+        "tests/test_check.py",
+        "Vault/docs/design/review-process.md"
+      ],
+      "id": "F002",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "Read the proposal's \"refusing to run when no confinement is available\" against the design's range check (\"A test step that does not complete ... makes the check `ERROR`\") and constitution rule 7; `.github/workflows/tests.yml` runs the whole suite with `python -m pytest` on `ubuntu-latest`.",
+      "required_behavior": "The design states that unavailable confinement is a plain `ERROR` naming the cause, never a verdict and never an unconfined run. Vitr's tests pass on a host without confinement: the read-only proof asserts the boundary where confinement is established and the refusal is tested on its own by simulation, so the suite does not depend on the host granting namespaces.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "Refusing to run without confinement makes every `vitr test` and `vitr check` fail on hosts that deny unprivileged user and mount namespaces (many containers, hardened distributions and hosted CI images), and the proposal does not say what result that is or how Vitr's own suite behaves there. Vitr's own workflow runs `pytest` on a hosted Linux image."
+    },
+    {
+      "acceptance_checks": [
+        "A1 and A8 hold.",
+        "Inside a confined run a write to a temporary directory outside the project succeeds."
+      ],
+      "affected_paths": [
+        "Vault/docs/design/review-process.md",
+        "Vault/docs/architecture.md",
+        "src/vitr/gitio.py"
+      ],
+      "id": "F003",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "Read the recommended change: the read-only list is the project root and its Git directories, yet \"only\" the run directory is writable. Read literally, temporary directories outside the project would be read-only and the pytest runner's temporary paths would fail. The design's \"Running the committed candidate\" says tools find the project's installed dependencies in parent directories.",
+      "required_behavior": "The design's \"Running the committed candidate\" and the architecture's trust boundaries state the boundary exactly: the project root, its Git directory, common directory and object directories are read-only; the run directory is the one writable place inside them; paths outside keep their access; a test that writes elsewhere under the project root fails as a consequence of the environment.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "The proposal's \"only the candidate's run directory stays writable\" is ambiguous about paths outside the project, and it does not state the consequence for tests that write under the project root outside the run directory (for example caches inside installed dependency directories the copy reaches through parent lookup, or an in-project virtual environment)."
+    },
+    {
+      "acceptance_checks": [
+        "T1 asserts the repository state and status are unchanged after the probe.",
+        "T2 and T3 show the call never runs without confinement.",
+        "T10 passes."
+      ],
+      "affected_paths": [
+        "tests/test_gitio.py",
+        "Vault/docs/decisions/0010-one-repository-per-project.md"
+      ],
+      "id": "F004",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "Read decision 0010's paragraph on Vitr's tests (\"tested read-only against the repository Vitr's tests run from\") against the proposal's \"add tests proving a candidate run cannot change the canonical index, refs or working tree\".",
+      "required_behavior": "Decision 0010 states that the write attempts happen only inside an established confinement: the call never runs when confinement is not set up, each attempt is one that leaves nothing behind, and the test compares the repository's refs, HEAD, index, configuration and status before and after. No repository is created for the proof.",
+      "risk": "low",
+      "state": "open",
+      "summary": "The proof that a candidate run cannot write the canonical repository has to attempt writes against the repository Vitr's tests run from, while decision 0010 says `gitio`'s plumbing is tested read-only against that repository; the proposal does not say how the proof stays safe."
+    },
+    {
+      "acceptance_checks": [
+        "T7 reads each specification's record and finds the existing fields.",
+        "T4 finds the specifications named in the ERROR message."
+      ],
+      "affected_paths": [
+        "Vault/docs/design/review-process.md",
+        "src/vitr/steps.py",
+        "tests/test_check.py"
+      ],
+      "id": "F005",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "Read the design's range check (\"recorded as that step records them\"; \"makes the check `ERROR` with a message naming the specification\") against the proposal's single run per distinct target.",
+      "required_behavior": "The design's range check states that each specification's record carries the duration of the shared run, and that an incomplete shared run names every specification whose tests did not complete. Record and result shapes stay as they are.",
+      "risk": "low",
+      "state": "open",
+      "summary": "With targets shared across a check's specifications, the proposal leaves two details of the unchanged contracts unstated: what each specification's recorded `seconds` means, and which specifications the check's `ERROR` message names when the shared run does not complete (the design says \"naming the specification\")."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0010-one-repository-per-project.md",
+    "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md",
+    "Vault/proposals/0017-candidate-copy-uses-the-project-repository.md",
+    "Vault/proposals/0012-scope-and-generic-vocabulary.md"
+  ],
+  "scope": [
+    "src/vitr/gitio.py",
+    "src/vitr/steps.py",
+    "tests/fakegit.py",
+    "tests/helpers.py",
+    "tests/conftest.py",
+    "tests/test_gitio.py",
+    "tests/test_check.py",
+    "tests/test_committed_candidate.py",
+    "Vault/docs/decisions/0010-one-repository-per-project.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/proposals/",
+    "Vault/specs/"
+  ],
+  "seal": "2d79d262de4924c3483482fade2eb0ef3fec602066f3625a9c3d7fd0f10ff0d9",
+  "stamp": {
+    "engine": "claude",
+    "model": "claude-fable-5-2",
+    "time": "2026-12-10T17:35:18Z",
+    "vitr": "0.0.1.dev0"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "On a host where confinement is established, a runner started through the steps' candidate run executes in the child, fails to write the project's index (inherited and cleared environment), a ref and the working tree, can write the run directory, and leaves the repository's state and status unchanged.",
+      "target": "tests/test_gitio.py::test_a_candidate_run_cannot_change_the_projects_index_refs_or_working_tree"
+    },
+    {
+      "covers": [
+        "A3"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "On a platform with no supported confinement the call never runs and a plain error names the missing confinement.",
+      "target": "tests/test_gitio.py::test_confine_refuses_an_unsupported_platform"
+    },
+    {
+      "covers": [
+        "A3"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "When the platform's confinement setup fails, the call never runs unconfined and the error names the cause.",
+      "target": "tests/test_gitio.py::test_confine_refuses_when_the_confinement_cannot_be_set_up"
+    },
+    {
+      "covers": [
+        "A3"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "With confinement refusing, `steps.test` and `steps.check` return ERROR with no verdict, name the confinement and the specifications, and run no target.",
+      "target": "tests/test_check.py::test_unavailable_confinement_is_error_for_test_and_check"
+    },
+    {
+      "covers": [
+        "A4",
+        "A7"
+      ],
+      "id": "T5",
+      "layer": "unit",
+      "purpose": "The child's return value and a raised exception both come back to the caller, and the read-only list covers the project root and its Git directory.",
+      "target": "tests/test_gitio.py::test_confine_returns_the_value_or_the_exception_of_the_call"
+    },
+    {
+      "covers": [
+        "A4"
+      ],
+      "id": "T6",
+      "layer": "unit",
+      "purpose": "The runner still sees the candidate's Git environment, and the caller's values return after a passing, a failing and an unstartable run.",
+      "target": "tests/test_committed_candidate.py::test_runner_sees_the_candidate_environment_and_the_caller_environment_is_restored"
+    },
+    {
+      "covers": [
+        "A5",
+        "A6"
+      ],
+      "id": "T7",
+      "layer": "unit",
+      "purpose": "Two specifications sharing a target run it once; each gets its own record of its own targets, and one approves while the other rejects.",
+      "target": "tests/test_check.py::test_each_distinct_target_runs_once_and_every_specification_is_recorded"
+    },
+    {
+      "covers": [
+        "A6"
+      ],
+      "id": "T8",
+      "layer": "unit",
+      "purpose": "The check result keeps its shape and is the same JSON over MCP and the command line.",
+      "target": "tests/test_check.py::test_mcp_tool_matches_command_line"
+    },
+    {
+      "covers": [
+        "A5"
+      ],
+      "id": "T9",
+      "layer": "unit",
+      "purpose": "A specification that does not verify contributes no target while the valid ones still run.",
+      "target": "tests/test_check.py::test_invalid_specification_rejects_and_others_still_run"
+    },
+    {
+      "covers": [
+        "A7"
+      ],
+      "id": "T10",
+      "layer": "unit",
+      "purpose": "The confinement and its tests create no repository.",
+      "target": "tests/test_gitio.py::test_no_test_or_tool_creates_a_repository"
+    },
+    {
+      "covers": [
+        "A8"
+      ],
+      "id": "T11",
+      "layer": "unit",
+      "purpose": "The decision, architecture and design carry the read-only boundary, the refusal and the single run per target, and no longer say a test's Git write reaches the project's repository.",
+      "target": "tests/test_committed_candidate.py::test_documents_and_skill_describe_the_committed_candidate"
+    }
+  ],
+  "title": "Confine candidate tests to read-only access to the project's repository and run each check target once",
+  "verdict": "APPROVED"
+}

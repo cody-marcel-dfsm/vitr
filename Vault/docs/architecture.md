@@ -42,7 +42,7 @@ config  corpus   prompt   records   indexes, spec, gitio   support
 | `indexes.py` | Vitr's private index storage under `.vitr/index/`: the reindex lock, build directories, validated `current.json` records, atomic publication, shared-locked query access and removal of old builds and unconfigured indexes. |
 | `prompt.py` | Building the reviewer prompt: Vitr's reviewer role, the project's reviewer instructions, the step's instructions, then every input as a labelled data item inside a random fence. |
 | `engines/` | Launching one isolated reviewer process and returning its schema-checked answer and model. |
-| `gitio.py` | Reading a commit without touching the working tree: its file tree, blobs, diffs, an exported copy, an exact candidate copy of the commit's files in a plain directory, and the candidate's Git environment in the project's one repository (an index file of the commit beside the copy; the refs, branch and remote settings are the project's environment, outside the code digest); the project's listed paths; the uncommitted code paths; code path matching and the code digest. |
+| `gitio.py` | Reading a commit without touching the working tree: its file tree, blobs, diffs, an exported copy, an exact candidate copy of the commit's files in a plain directory, the candidate's Git environment in the project's one repository (an index file of the commit beside the copy; the refs, branch and remote settings are the project's environment, outside the code digest), and `confine`, which runs a candidate's tests in a forked child where the project root and the repository's directories (`repository_paths`) are read-only and only the run directory is writable; the project's listed paths; the uncommitted code paths; code path matching and the code digest. |
 | `spec.py` | The seal, the privacy scan and verification of a specification, and `field_values`, which maps a propose answer's `fields` to the sealed `fields` object and names each declared field without one value. |
 | `records.py` | The `.vitr/` store: runs, review series, repeats, test results and receipts. |
 | `runners/` | Running one test target and reporting its outcome. |
@@ -138,11 +138,14 @@ answer and engine output under `runs/<run>/cohorts/<name>/`.
 - `test` and `check` run tests in a candidate copy of the commit's files, a plain directory, with
   the project's one repository as their Git repository. The copy's files and the commit's index are
   the candidate; the refs, branch, remote settings and object store are the project's environment,
-  outside the code digest. Vitr's own commands write nothing into the project's repository. Every
-  Git command a test starts with the inherited environment, in any directory and whatever
-  repository it was meant for, acts on the project's repository with the copy as its work tree; a
-  command started with a cleared environment reads the project's working tree and index (see the
-  design's "Running the committed candidate").
+  outside the code digest. Vitr's own commands write nothing into the project's repository, and the
+  tests cannot: they run in a child that the operating system confines, where the project root, its
+  Git directory, common directory and object directories are read-only and the candidate's run
+  directory is the one writable place inside them; paths outside keep their access. A test that
+  writes through Git or elsewhere under the project root fails. When the confinement cannot be
+  established no test runs and the step is `ERROR` (see the design's "Running the committed
+  candidate"). A check runs each distinct test target of its specifications once and records every
+  specification from those outcomes.
 - Engines, runners and retrievers fail plainly when missing. Vitr never substitutes another.
 - Indexed knowledge, including indexed code, is fenced data. A review's candidate always comes from
   the named commit, and index records never enter request identity, receipts or test results.

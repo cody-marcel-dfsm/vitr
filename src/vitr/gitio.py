@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import io
 import os
+import pickle
 import re
 import shutil
 import subprocess
+import sys
 import tarfile
 from functools import lru_cache
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 from .canonical import sha256
 from .errors import VitrError
@@ -184,6 +187,160 @@ def candidate_environment(root: Path, commit: str, work_tree: Path, index: Path)
         if done.returncode != 0:
             raise VitrError(f"git {' '.join(args)} failed for the candidate index: {done.stderr.strip()}")
     return environment
+
+
+def repository_paths(root: Path) -> list[Path]:
+    """The project's root and every directory its Git repository keeps state in: the Git
+    directory, the common directory and the object directories, as the caller's environment names them."""
+    paths = [Path(root).resolve()]
+    for args in (("--absolute-git-dir",), ("--path-format=absolute", "--git-common-dir"),
+                 ("--path-format=absolute", "--git-path", "objects")):
+        paths.append(Path(git(root, "rev-parse", *args).strip()).resolve())
+    for entry in os.environ.get("GIT_ALTERNATE_OBJECT_DIRECTORIES", "").split(os.pathsep):
+        if entry:
+            paths.append(Path(os.path.join(root, entry)).resolve())
+    alternates = Path(git(root, "rev-parse", "--path-format=absolute", "--git-path", "objects/info/alternates").strip())
+    if alternates.is_file():
+        for line in alternates.read_text(encoding="utf-8").splitlines():
+            if line.strip() and not line.startswith("#"):
+                paths.append(Path(os.path.join(alternates.parent.parent, line.strip())).resolve())
+    return sorted({path for path in paths if path.exists()})
+
+
+def confine(root: Path, writable: Path, call: Callable[[], Any]) -> Any:
+    """Run `call` in a forked child where the project's repository can only be read.
+
+    The project's root, Git directory, common directory and object directories are read-only in
+    the child; `writable` (the candidate's run directory) stays writable, as does everything outside
+    the project. Linux confines the child with unprivileged user and mount namespaces, macOS with a
+    sandbox profile that denies writes; elsewhere, or when the confinement cannot be set up, the
+    call does not run and a VitrError says why. The call's return value, or the exception it
+    raised, comes back to the caller."""
+    read_only = repository_paths(root)
+    writable = Path(writable).resolve()
+    if sys.platform.startswith("linux"):
+        apply = _linux_confinement
+    elif sys.platform == "darwin":
+        apply = _darwin_confinement
+    else:
+        raise VitrError(f"Candidate tests need a confinement Vitr supports (Linux or macOS), not {sys.platform}")
+    reader, writer = os.pipe()
+    sys.stdout.flush()
+    sys.stderr.flush()
+    pid = os.fork()
+    if pid == 0:  # the child
+        status = 0
+        try:
+            os.close(reader)
+            try:
+                apply(read_only, writable)
+            except Exception as error:  # noqa: BLE001 - reported to the parent as a confinement failure
+                outcome = ("confinement", f"{type(error).__name__}: {error}")
+            else:
+                try:
+                    outcome = ("value", call())
+                except BaseException as error:  # noqa: BLE001 - the parent re-raises it
+                    outcome = ("raised", error)
+            try:
+                payload = pickle.dumps(outcome)
+            except Exception as error:  # noqa: BLE001
+                payload = pickle.dumps(("raised", VitrError(f"Candidate result could not be returned: {error!r}")))
+            with os.fdopen(writer, "wb") as stream:
+                stream.write(payload)
+        except BaseException:  # noqa: BLE001
+            status = 70
+        finally:
+            os._exit(status)
+    os.close(writer)
+    with os.fdopen(reader, "rb") as stream:
+        payload = stream.read()
+    _, wait_status = os.waitpid(pid, 0)
+    if not payload:
+        raise VitrError(f"The confined candidate run ended without a result (wait status {wait_status})")
+    kind, value = pickle.loads(payload)
+    if kind == "confinement":
+        raise VitrError(f"Candidate tests cannot run read-only against the project's repository: {value}")
+    if kind == "raised":
+        raise value
+    return value
+
+
+_CLONE_NEWNS, _CLONE_NEWUSER = 0x00020000, 0x10000000
+_MS_RDONLY, _MS_REMOUNT, _MS_BIND, _MS_REC, _MS_PRIVATE = 1, 32, 4096, 16384, 1 << 18
+# Flags a remount inside a user namespace must keep as the mount already has them.
+_MS_KEPT = {"nosuid": 2, "nodev": 4, "noexec": 8, "noatime": 1024, "nodiratime": 2048,
+            "relatime": 1 << 21, "strictatime": 1 << 24}
+
+
+def _mounts() -> list[tuple[str, set[str]]]:
+    """(mount point, per-mount options) of the calling process's mounts, in mount order."""
+    rows = []
+    with open("/proc/self/mountinfo", encoding="utf-8") as stream:
+        for line in stream:
+            fields = line.split()
+            point = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), fields[4])
+            rows.append((point, set(fields[5].split(","))))
+    return rows
+
+
+def _under(point: str, top: Path) -> bool:
+    return point == str(top) or point.startswith(str(top).rstrip("/") + "/")
+
+
+def _linux_confinement(read_only: list[Path], writable: Path) -> None:
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.mount.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_ulong, ctypes.c_void_p)
+
+    def mount(source: str | None, target: str, flags: int) -> None:
+        if libc.mount(source.encode() if source else None, target.encode(), None, flags, None) != 0:
+            number = ctypes.get_errno()
+            raise OSError(number, f"mount {target}: {os.strerror(number)}")
+
+    def read_only_below(top: Path) -> None:
+        for point, options in _mounts():
+            if _under(point, top):
+                flags = sum(flag for name, flag in _MS_KEPT.items() if name in options)
+                mount(None, point, _MS_REMOUNT | _MS_BIND | flags | _MS_RDONLY)
+
+    uid, gid = os.geteuid(), os.getegid()
+    if libc.unshare(_CLONE_NEWUSER | _CLONE_NEWNS) != 0:
+        number = ctypes.get_errno()
+        raise OSError(number, f"unshare: {os.strerror(number)}")
+    for name, text in (("setgroups", "deny"), ("uid_map", f"{uid} {uid} 1"), ("gid_map", f"{gid} {gid} 1")):
+        with open(f"/proc/self/{name}", "w", encoding="ascii") as stream:
+            stream.write(text)
+    mount(None, "/", _MS_REC | _MS_PRIVATE)
+    original = {point: "rw" in options for point, options in _mounts()}
+
+    def was_writable(point: str) -> bool:
+        """Whether the mount that covered `point` before confinement was writable."""
+        owner = max((p for p in original if _under(point, Path(p))), key=len, default="/")
+        return original.get(owner, False)
+
+    for path in read_only:
+        mount(str(path), str(path), _MS_BIND | _MS_REC)
+        read_only_below(path)
+    # The writable directory's own mounts become writable again, unless they were read-only already.
+    mount(str(writable), str(writable), _MS_BIND | _MS_REC)
+    for point, options in _mounts():
+        if _under(point, writable) and was_writable(point):
+            flags = sum(flag for name, flag in _MS_KEPT.items() if name in options)
+            mount(None, point, _MS_REMOUNT | _MS_BIND | flags)
+
+
+def _sandbox_path(path: Path) -> str:
+    return '"' + os.path.realpath(path).replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _darwin_confinement(read_only: list[Path], writable: Path) -> None:
+    profile = ("(version 1)\n(allow default)\n(deny file-write* "
+               + " ".join(f"(subpath {_sandbox_path(path)})" for path in read_only)
+               + f")\n(allow file-write* (subpath {_sandbox_path(writable)}))\n")
+    library = ctypes.CDLL("/usr/lib/libSystem.B.dylib", use_errno=True)
+    library.sandbox_init.argtypes = (ctypes.c_char_p, ctypes.c_uint64, ctypes.POINTER(ctypes.c_char_p))
+    error = ctypes.c_char_p()
+    if library.sandbox_init(profile.encode(), 0, ctypes.byref(error)) != 0:
+        raise OSError(f"sandbox_init: {(error.value or b'').decode(errors='replace')}")
 
 
 def listed(root: Path) -> list[str]:
