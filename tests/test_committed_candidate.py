@@ -155,8 +155,10 @@ def test_candidate_copy_is_shared_removed_and_start_failures_stay_errors(project
 
     with mock.patch.object(steps, "_candidate_copy", counting):
         failing = mock.patch("vitr.extensions.runner", return_value=lambda config, target: 1 / 0)
-        with failing, pytest.raises(ZeroDivisionError):
-            steps.check(project.config(), base)
+        with failing:
+            result = steps.check(project.config(), base)
+        assert (result["status"], result["verdict"]) == ("ERROR", None), result
+        assert "ZeroDivisionError" in result["message"], "the original failure is kept"
     assert not copies[-1].exists(), "the copy is removed however the step ends"
 
     project.write("vitr.toml", CONFIG.replace('runner = "pytest"\n', 'runner = "pytest"\npython = "env/missing-python"\n'))

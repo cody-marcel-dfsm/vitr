@@ -201,6 +201,34 @@ def _field_gaps(problems: list[str]) -> list[dict[str, Any]]:
             for problem in problems]
 
 
+def _target_gaps(config: Config, answer: dict[str, Any]) -> list[dict[str, Any]]:
+    """Ask the configured runner for its own optional pre-seal target contract."""
+    if not config.runner or not answer["tests"]:
+        return []
+    runner = extensions.runner(config.runner)
+    validator = getattr(runner, "validate_target", None)
+    if validator is None:
+        return []
+    if not callable(validator):
+        raise VitrError(f"Runner {config.runner!r} validate_target is not callable")
+    found = []
+    for test in answer["tests"]:
+        try:
+            problems = validator(config, test["target"], answer["scope"])
+            if not isinstance(problems, list) or not all(isinstance(item, str) for item in problems):
+                raise ValueError("validate_target must return a list of strings")
+        except Exception as error:
+            raise VitrError(f"Runner {config.runner!r} target validation failed for test {test['id']}: {error}") from error
+        for problem in problems:
+            found.append({"id": None, "kind": "requirement_gap", "risk": "high",
+                          "summary": f"Test {test['id']} target {test['target']!r}: {problem}",
+                          "reproduction": f"Configured runner {config.runner!r} validate_target",
+                          "required_behavior": "Name one runnable target accepted by the configured runner",
+                          "affected_paths": [],
+                          "acceptance_checks": [f"Runner {config.runner!r} accepts test {test['id']} target"]})
+    return found
+
+
 def _cli_failure(store, step: str, run_id: str, engine: str, error: VitrError) -> dict[str, Any]:
     """Record a command-line reviewer failure on its run.
 
@@ -372,7 +400,7 @@ def complete_propose(config: Config, run: str, answer: dict[str, Any],
         counter = {"next_finding": 1}
         values, field_problems = specs.field_values(answer["fields"], config)
         findings = [{**_settled(f), "id": _number(counter), "origin": "initial", "state": "open"}
-                    for f in [*answer["findings"], *_field_gaps(field_problems),
+                    for f in [*answer["findings"], *_field_gaps(field_problems), *_target_gaps(config, answer),
                               *_project_checks(config, "propose", answer)]]
         blocked = any(f["risk"] == "high" for f in findings)
         result.update(verdict="REJECTED" if blocked else "APPROVED", findings=findings,
@@ -595,11 +623,11 @@ def check(config: Config, base: str, context: str = "implementation", commit: st
                     candidate = _candidate_copy(config, at)
                     outcomes = _run_targets(config, at, candidate,
                                             [item["target"] for _, document in members for item in document["tests"]])
-                except (VitrError, OSError, ValueError) as error:
-                    # This group and every group not yet run did not complete. A programming error
-                    # still propagates, as in `test`, after the copy is removed.
+                except Exception as error:
+                    # This group and every group not yet run did not complete, whatever stopped it.
                     names = ", ".join(entry["path"] for later in order[index:] for entry, _ in groups[later])
-                    raise VitrError(f"The tests of {names} did not complete: {error}") from error
+                    raise VitrError(f"The tests of {names} did not complete: "
+                                    f"{type(error).__name__}: {error}") from error
                 finally:
                     if candidate is not None:
                         shutil.rmtree(candidate, ignore_errors=True)

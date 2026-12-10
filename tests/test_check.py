@@ -295,7 +295,8 @@ def test_each_distinct_target_runs_once_and_every_specification_is_recorded(proj
     base = head(project)
     second = {"id": "T2", "layer": "unit", "target": "tests/test_other.py", "covers": ["A1"], "purpose": "proves more"}
     first = propose(project, title="First change")
-    revised = propose(project, title="Revised change", tests=[*proposal_answer()["tests"], second])
+    revised = propose(project, title="Revised change", scope=["tests/test_other.py"],
+                      tests=[*proposal_answer()["tests"], second])
     project.write("tests/test_other.py", "def test_other():\n    assert True\n")
     project.commit("two specifications naming the same test")
     ran = []
@@ -339,7 +340,7 @@ def test_unavailable_confinement_is_error_for_test_and_check(project):
 
 def replacement(project, title, parent=None, target="tests/test_app.py"):
     """Use the production proposal revision path; never hand-edit a generated seal."""
-    answer = proposal_answer(title=title, tests=[{"id": "T1", "layer": "unit", "target": target,
+    answer = proposal_answer(title=title, scope=[target.split("::", 1)[0]], tests=[{"id": "T1", "layer": "unit", "target": target,
                                                "covers": ["A1"], "purpose": "current obligation"}])
     with ScriptedEngine(answer).patch():
         result = steps.propose(project.config(), "Revise the current obligations.", "claude",
@@ -673,10 +674,10 @@ def test_a_group_that_cannot_complete_is_error_naming_every_incomplete_specifica
     elif where == "run":
         failing = mock.patch.object(steps, "_run_targets", side_effect=OSError("runner vanished"))
     else:
-        failing = mock.patch.object(gitio, "materialize", side_effect=ValueError("runner raised: unreadable tree"))
+        failing = mock.patch.object(steps, "_run_targets", side_effect=RuntimeError("runner raised"))
     with failing:
         result = steps.check(project.config(), base, "build")
-    assert result["status"] == "ERROR" and steps.exit_code(result) != 0
+    assert (result["status"], result.get("verdict")) == ("ERROR", None) and steps.exit_code(result) != 0
     assert a in json.dumps(result) and b in json.dumps(result), result
     assert ("disk full" if where == "copy" else "runner") in json.dumps(result), "the original failure is kept"
     assert not list((project.root / ".vitr" / "runs").glob("candidate-*")), "no copy survives a failure"

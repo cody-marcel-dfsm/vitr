@@ -32,7 +32,10 @@ character inside a message or path is taken for a separator. `check` groups acti
 own commit, builds one candidate copy per distinct own commit, runs each distinct target once per copy
 in first-appearance order and records each specification's result against its own commit's code; a
 copy is removed on success and failure, including when building it fails, and a group that does not
-complete makes the check `ERROR` naming every specification whose tests did not complete. Range code
+complete for any reason, a runner's own exception included, makes the check `ERROR` with no verdict,
+keeping the original failure's type and message and naming every specification whose tests did not
+complete; `tests/test_committed_candidate.py`, which expected a runner's `ZeroDivisionError` to
+propagate from `check`, asserts that `ERROR` instead. Range code
 and specification problems, replacement components and the result's fields are unchanged; `vitr test
 <spec>` is unchanged. This amends the architecture's `check` paragraph and the review-process
 range-check rules ("one candidate copy shared by the run", "runs once on `HEAD`'s code") to
