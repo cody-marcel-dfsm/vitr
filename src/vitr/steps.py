@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import json
 import os
@@ -15,7 +16,7 @@ from typing import Any
 
 from . import __version__, corpus, extensions, gitio, indexes, records, spec as specs
 from .answer import validate as validate_answer
-from .canonical import read_json, sha256, utc_now, write_json
+from .canonical import canonical, read_json, sha256, utc_now, write_json
 from .config import Config, Policy
 from .engines import EngineRequest
 from .errors import (EXIT_APPROVED, EXIT_ERROR, EXIT_INCOMPLETE, EXIT_POLICY, EXIT_REJECTED,
@@ -331,9 +332,41 @@ def _number(series: dict[str, Any]) -> str:
     return finding_id
 
 
+def _base_only_binding(config: Config, revise: Path, proposal_commit: str, base: str):
+    """Authenticate a committed original and capture the exact fixed content candidate."""
+    path = _rooted(config, revise)
+    try:
+        relative = path.resolve().relative_to(config.root.resolve()).as_posix()
+    except ValueError:
+        raise VitrError("A base-only original must be inside the project") from None
+    try:
+        original = read_json(path)
+        problems = specs.verify(original, config)
+        if problems:
+            raise VitrError("Invalid base-only original: " + "; ".join(problems))
+        committed = json.loads(gitio.show(config.root, proposal_commit, relative))
+        if canonical(committed) != canonical(original):
+            raise VitrError("The base-only original differs from the captured committed specification")
+    except (OSError, ValueError, TypeError, AttributeError) as error:
+        raise VitrError(f"Cannot read or verify base-only original: {error}") from error
+    candidate = copy.deepcopy({key: value for key, value in committed.items()
+                               if key not in ("seal", "stamp", "findings")})
+    candidate.update(base=base, replaces=committed["seal"])
+    return committed, candidate
+
+
+def _bound_propose_answer(answer, candidate):
+    """Current reviewer decisions plus defensive copies of the fixed content payload."""
+    effective = copy.deepcopy(answer)
+    for key in ("title", "change_class", "scope", "acceptance", "tests", "data_types", "classifications", "references"):
+        effective[key] = copy.deepcopy(candidate[key])
+    effective["fields"] = [{"name": name, "value": value} for name, value in candidate.get("fields", {}).items()]
+    return effective
+
+
 def assemble_propose(config: Config, proposal: str, revise: Path | None = None,
                      out: Path | None = None, context: str = "implementation",
-                     engine: str = "caller", base: str | None = None) -> dict[str, Any]:
+                     engine: str = "caller", base: str | None = None, base_only: bool = False) -> dict[str, Any]:
     """Assemble a propose: build the reviewer prompt and open the run.
 
     Returns the reviewer's call: the run id, the prompt, and the answer
@@ -349,6 +382,11 @@ def assemble_propose(config: Config, proposal: str, revise: Path | None = None,
         require(config, context, "model")
         if not proposal.strip():
             raise VitrError("The proposal is empty")
+        if not isinstance(base_only, bool):
+            raise VitrError("base_only must be a boolean")
+        if base_only and (revise is None or base is None):
+            raise VitrError("Base-only revision requires explicit --revise and --base")
+        record["base_only"] = base_only
         if base is not None and (not isinstance(base, str) or not base.strip()):
             raise VitrError("The proposal base must be a nonblank commit revision")
         requested_base = base
@@ -359,7 +397,13 @@ def assemble_propose(config: Config, proposal: str, revise: Path | None = None,
         record["base"] = base
         if base != proposal_commit and base not in gitio.ancestor_commits(config.root, proposal_commit):
             raise VitrError(f"Proposal base {base} is not an ancestor of captured proposal commit {proposal_commit}")
-        replaced = read_json(_rooted(config, revise)) if revise else None
+        bound_candidate = None
+        if base_only:
+            replaced, bound_candidate = _base_only_binding(config, revise, proposal_commit, base)
+            write_json(store.run_dir(run_id) / "base-only-candidate.json", bound_candidate)
+            record["preserved_from"] = replaced["seal"]
+        else:
+            replaced = read_json(_rooted(config, revise)) if revise else None
         knowledge = corpus.gather(config, proposal)
         prompt = Prompt(config, "propose")
         prompt.corpus(config, knowledge)
@@ -370,12 +414,16 @@ def assemble_propose(config: Config, proposal: str, revise: Path | None = None,
             "required_spec_fields": dict(config.required_fields), "base": base, "proposal_commit": proposal_commit})
         if replaced:
             prompt.data("specification being revised", replaced)
+        if base_only:
+            prompt.data("native revision mode", {"revision_mode": "base-only", "preserved_from": replaced["seal"]})
+            prompt.data("fixed base-only candidate", bound_candidate)
         prompt.data("proposal", proposal)
         _save_pending(store, run_id, {"record": record, "inputs": {
             "proposal": proposal,
             "revise": str(_rooted(config, revise)) if revise else None,
             "out": str(_rooted(config, out)) if out else None,
             "base": base, "proposal_commit": proposal_commit, "requested_base": requested_base, "replaced": replaced,
+            "base_only": base_only, "bound_candidate": bound_candidate,
             "private_texts": knowledge.private_texts()}}, [(None, prompt)])
     except VitrError as error:
         result = failure("propose", "model", error)
@@ -402,25 +450,39 @@ def complete_propose(config: Config, run: str, answer: dict[str, Any],
     if problems:
         raise InvalidAnswer("The answer is not a valid propose answer: " + "; ".join(problems))
     write_json(store.run_dir(run) / "answer.json", answer)
+    if inputs.get("base_only"):
+        answer = _bound_propose_answer(answer, inputs["bound_candidate"])
     policy = config.policy(record["context"])
     name = record.get("engine", "caller")
     stamp = {"vitr": __version__, "engine": name, "model": model, "time": utc_now()}
     result = {"step": "propose", "class": "model", "engine": name, "model": model,
               "status": answer["status"], "verdict": None, "missing": answer.get("missing"),
               "decides": decides(policy, "model", answer.get("change_class")), "run": run}
+    if inputs.get("base_only"):
+        result.update(revision_mode="base-only", preserved_from=inputs["replaced"]["seal"])
     if answer["status"] == "COMPLETE":
         counter = {"next_finding": 1}
         values, field_problems = specs.field_values(answer["fields"], config)
         try:
-            target_gaps = _target_gaps(config, answer)
+            target_gaps = _target_gaps(config, copy.deepcopy(answer) if inputs.get("base_only") else answer)
         except VitrError as error:
             result.update(status="ERROR", verdict=None, message=str(error))
             store.save_run({**record, **result})
             _drop_pending(store, run)
             return result
+        try:
+            project_findings = _project_checks(config, "propose",
+                                               copy.deepcopy(answer) if inputs.get("base_only") else answer)
+        except Exception as error:
+            if not inputs.get("base_only"):
+                raise
+            result.update(status="ERROR", verdict=None, message=f"Base-only project check failed: {error}")
+            store.save_run({**record, **result})
+            _drop_pending(store, run)
+            return result
         findings = [{**_settled(f), "id": _number(counter), "origin": "initial", "state": "open"}
                     for f in [*answer["findings"], *_field_gaps(field_problems), *target_gaps,
-                              *_project_checks(config, "propose", answer)]]
+                              *project_findings]]
         blocked = any(f["risk"] == "high" for f in findings)
         result.update(verdict="REJECTED" if blocked else "APPROVED", findings=findings,
                       references=answer["references"])
@@ -431,10 +493,14 @@ def complete_propose(config: Config, run: str, answer: dict[str, Any],
                         "tests": answer["tests"], "data_types": answer["data_types"], "findings": findings,
                         "classifications": classifications, "references": answer["references"],
                         "verdict": "APPROVED", "stamp": stamp}
-            if config.required_fields:
-                document["fields"] = values
-            if inputs["replaced"]:
-                document["replaces"] = inputs["replaced"].get("seal")
+            if inputs.get("base_only"):
+                document = copy.deepcopy(inputs["bound_candidate"])
+                document.update(findings=findings, verdict="APPROVED", stamp=stamp)
+            else:
+                if config.required_fields:
+                    document["fields"] = values
+                if inputs["replaced"]:
+                    document["replaces"] = inputs["replaced"].get("seal")
             document = specs.sealed(document)
             # Scan against the corpus the reviewer was given at assembly, so a
             # corpus edit before completion cannot let its private text through.
@@ -453,7 +519,8 @@ def complete_propose(config: Config, run: str, answer: dict[str, Any],
 
 
 def propose(config: Config, proposal: str, engine: str | None = None, revise: Path | None = None,
-            out: Path | None = None, context: str = "implementation", base: str | None = None) -> dict[str, Any]:
+            out: Path | None = None, context: str = "implementation", base: str | None = None,
+            base_only: bool = False) -> dict[str, Any]:
     """Propose from the command line: assemble, then a fresh agent-CLI session answers."""
     store = records.Store(config)
     try:
@@ -461,7 +528,7 @@ def propose(config: Config, proposal: str, engine: str | None = None, revise: Pa
         name = _engine_name(config, engine)
     except VitrError as error:
         return _open_failure(store, "propose", context, error)
-    assembled = assemble_propose(config, proposal, revise, out, context, engine=name, base=base)
+    assembled = assemble_propose(config, proposal, revise, out, context, engine=name, base=base, base_only=base_only)
     if assembled["status"] != "AWAITING_REVIEWER":
         return assembled
     run_id = assembled["run"]

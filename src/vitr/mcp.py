@@ -35,6 +35,7 @@ TOOLS = [
                      "properties": {"proposal": {"type": "string", "description": "the proposal text"},
                                     "revise": {"type": "string", "description": "specification this replaces"},
                                     "base": {"type": "string", "description": "assembly-only comparison commit; ancestor of captured HEAD, default HEAD"},
+                                    "base_only": {"type": "boolean", "description": "assembly-only exact committed-content revision; requires revise and base"},
                                     "out": {"type": "string"}, "answer": _ANSWER, "run": _RUN,
                                     "model": _MODEL, "context": _CONTEXT}}},
     {"name": "verify", "description": "Check a specification's shape, seal, coverage and base. Deterministic.",
@@ -98,11 +99,11 @@ def call(root: Path, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         return steps.assemble_ask(config, needs("question"), context)
     if name == "propose":
         if "answer" in arguments:
-            if "base" in arguments:
-                raise VitrError("Proposal completion uses its captured base; base is an assembly-only input")
+            if "base" in arguments or "base_only" in arguments:
+                raise VitrError("Proposal completion uses its captured base and mode; base/base_only are assembly-only inputs")
             return steps.complete_propose(config, run(), arguments["answer"], arguments.get("model"))
         return steps.assemble_propose(config, needs("proposal"), path("revise"), path("out"), context,
-                                      base=arguments.get("base"))
+                                      base=arguments.get("base"), base_only=arguments.get("base_only", False))
     if name == "verify":
         return steps.verify(config, path("spec"), context)
     if name == "test":

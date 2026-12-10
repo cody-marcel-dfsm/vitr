@@ -1,0 +1,131 @@
+{
+  "acceptance": [
+    {
+      "criterion": "propose with base_only (CLI flag or MCP assembly boolean) requires both an explicit base and a revise original; any other combination fails before reviewer launch with a recorded ERROR, null verdict and message, and creates no pending approval or specification.",
+      "id": "A1"
+    },
+    {
+      "criterion": "The original is trusted only when its canonical JSON is committed at the same root-relative path in proposal_commit and it passes shape, seal, known-base and current-config verification; an uncommitted or changed original is rejected before reviewer launch.",
+      "id": "A2"
+    },
+    {
+      "criterion": "The successor preserves every original top-level field except base, replaces, stamp, findings and seal with identical canonical JSON bytes per value, sets base to the captured selected ancestor, replaces to the original seal, stamp to the new reviewer run, and keeps verdict APPROVED and kind vitr-spec/1.",
+      "id": "A3"
+    },
+    {
+      "criterion": "The successor findings equal exactly the current settled model findings, then current required-field gaps, runner-target gaps and project-check findings, all with origin initial and state open; no original finding is copied, merged, transformed or marked resolved.",
+      "id": "A4"
+    },
+    {
+      "criterion": "Each failure row (invalid assembly, schema-invalid answer, schema-valid INCOMPLETE, COMPLETE with high-risk or gap findings, runner or project-check exception, constructed-candidate verification or privacy failure) yields the status, verdict and output behavior stated in the design, retains the raw answer and unsealed evidence where specified, and never approves.",
+      "id": "A5"
+    },
+    {
+      "criterion": "An MCP completion supplying base or base_only is an argument error that leaves the pending run unchanged and retryable; completion has no mode or payload override.",
+      "id": "A6"
+    },
+    {
+      "criterion": "Ordinary proposal and --revise behavior, including reviewer-written content, is unchanged when base_only is not requested.",
+      "id": "A7"
+    },
+    {
+      "criterion": "CLI and MCP base-only results are identical JSON, and a completed base-only result carries revision_mode set to base-only and preserved_from set to the original seal.",
+      "id": "A8"
+    }
+  ],
+  "base": "ae5f453417e3f401c4cba7899fc859653878acaf",
+  "change_class": "feature",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract",
+      "determinism-contract"
+    ]
+  },
+  "data_types": [
+    "base-only revision request (flag and original seal)",
+    "base-only completion result (revision_mode, preserved_from)"
+  ],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "The sealed specification records one change_class that matches the project's feature rules: unit layer present."
+      ],
+      "affected_paths": [
+        "proposal: Implementation and acceptance",
+        "proposal: Final scoped clarification"
+      ],
+      "id": "F001",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "Proposal 'Implementation and acceptance' says 'Class bug_fix'; the 'Final scoped clarification' accepts the reviewer's classification 'feature'. The clarification is the later instruction, so this specification uses feature with the unit layer that project rules require.",
+      "required_behavior": "The proposal should state one change class. Vault/docs/design/review-process.md 'The sealed specification' requires change_class to come from the project's list.",
+      "risk": "low",
+      "state": "open",
+      "summary": "The proposal names the change class as bug_fix in its Implementation section and as feature in its final clarification; the class is stated inconsistently."
+    },
+    {
+      "acceptance_checks": [
+        "Every path the change writes, including the generated specification, appears as an exact literal scope entry or is excluded explicitly."
+      ],
+      "affected_paths": [
+        "proposal: Implementation and acceptance scope"
+      ],
+      "id": "F002",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "Proposal scope reads 'tests/test_base_only_revision.py and generated spec'. The design requires exact literal scope entries for prospective paths and rejects broad or prose entries.",
+      "required_behavior": "The proposal should declare the specification output path as an exact literal scope entry, or the scope should state that the specification path is outside scope.",
+      "risk": "low",
+      "state": "open",
+      "summary": "The scope entry 'generated spec' is not a literal path, so the specification's own output path is not declared."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0002-fresh-assessment-and-repeats.md",
+    "Vault/docs/decisions/0003-reviews-bind-to-code.md",
+    "Vault/docs/decisions/0007-calling-agent-is-the-engine.md",
+    "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md"
+  ],
+  "scope": [
+    "src/vitr/steps.py",
+    "src/vitr/cli.py",
+    "src/vitr/mcp.py",
+    "src/vitr/reviewer/propose.md",
+    "src/vitr/skills/vitr-propose/SKILL.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "tests/test_base_only_revision.py"
+  ],
+  "seal": "7c9ee4b71fa38a28c4374dd58c271679caa8b3e4a016ab760cfa098210c3f03a",
+  "stamp": {
+    "engine": "claude",
+    "model": "claude-haiku-5-5",
+    "time": "2026-12-10T21:34:50Z",
+    "vitr": "0.0.1.dev0"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "In-process Git fixtures exercise assembly validation, committed-original authentication, exact field preservation, the sole findings rule, each failure row, MCP argument rejection, ordinary freeform compatibility and CLI/MCP parity.",
+      "target": "tests/test_base_only_revision.py"
+    }
+  ],
+  "title": "Explicit exact base-only revision mode",
+  "verdict": "APPROVED"
+}

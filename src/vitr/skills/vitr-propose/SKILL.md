@@ -39,3 +39,12 @@ scope, acceptance criteria and tests you build to.
      propose again. These never approve and never mean the proposal is wrong.
 5. If the direction changes while you build, propose again with `--revise <spec>` (the `revise`
    argument). Never edit a sealed specification by hand; its seal will no longer match.
+
+
+For an exact base-only recovery, add `--base-only` to `--revise <committed-original>` and an explicit
+`--base <ancestor>` (MCP assembly `base_only: true`). Vitr authenticates the committed original and
+asks the independent reviewer to assess a fixed candidate. Approval preserves every content field,
+including purpose strings, array order, references and optional fields. Only base, replaces, actual
+stamp, current findings and seal change. The raw reviewer answer stays recorded. Required semantic
+changes reject this mode and receive an ordinary revision. Compare preserved canonical field values
+before committing the successor and retain original records. Completion uses the captured mode.

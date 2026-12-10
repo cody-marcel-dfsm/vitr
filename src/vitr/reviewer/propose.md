@@ -42,3 +42,14 @@ When nothing high-risk blocks, write the specification the implementer builds to
 - `classifications`: protected effects from the project's list, and authentication impact.
 
 Return every finding, blocking or not.
+
+
+## Native fixed base-only revisions
+
+When the native revision mode is `base-only`, independently assess the supplied fixed base-only
+candidate and original committed specification against the current source context and knowledge.
+Your schema-valid status, missing information and findings decide approval of that exact candidate.
+The normal response content fields remain recorded evidence; the native sealer preserves the fixed
+candidate's content deterministically. Report any required content change as a high-risk
+`requirement_gap` or `design_conflict` requiring an ordinary semantic revision. Preserve full
+rejection and incomplete authority. Proposal text alone never activates this native mode.

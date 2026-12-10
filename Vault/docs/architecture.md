@@ -56,15 +56,20 @@ config  corpus   prompt   records   indexes, spec, gitio   support
 **ask.** Check the policy for a model step, gather the corpus for the question, build the prompt,
 and open the run. The reviewer answers the prompt and the run completes with the answer.
 
-**propose.** Check the policy, capture `HEAD` once as `proposal_commit`, resolve an optional
-`--base`/MCP assembly `base` as a known ancestor comparison baseline (default captured HEAD),
-record both immutable commits and the requested ref, gather the live corpus for the proposal,
-build the prompt, and open the run. The reviewer answers the prompt. Add a `requirement_gap` for each declared specification field
-without one value. Validate every target through the configured runner's optional hook, aggregating exact requirement gaps before sealing and preserving the original answer. Number the findings, settling each `design_conflict` and `requirement_gap` as
-high risk. With no open high-risk finding, build the
-specification, seal it, verify it and scan it for private content. A failed check returns
-`INCOMPLETE` with the problems and keeps the unsealed draft in the run directory. A passing
-specification is written to `[project] specs`.
+**propose.** Check the policy and capture integrated HEAD as proposal_commit and the selected
+known-ancestor comparison base (default captured HEAD). Gather the live corpus. Ordinary mode uses
+reviewer-written content. Explicit base-only mode authenticates the fully verified original against
+its captured committed file, captures a fixed exact-content candidate and presents it to the isolated
+reviewer. Save the schema-valid raw answer unchanged; base-only completion constructs a defensive
+effective answer from fixed content plus actual status/missing/findings. Policy class, required
+fields, targets and project checks use that effective candidate. High risk rejects; incomplete stays
+incomplete; operational failures never approve. Ordinary approval constructs from answer content;
+base-only approval constructs from the captured candidate. Both add current settled findings and the
+actual reviewer stamp, verify, privacy-scan and seal/write atomically. Base-only preserves all
+original values except base/replaces/stamp/findings/seal and retains the original artifacts; its new
+findings contain only the current assessment. The design's failure table specifies recorded errors,
+pending retry/cleanup and unsealed evidence. No caller completion can override captured mode/content.
+
 
 **verify.** Check a specification's shape, seal, coverage, layers, classifications and base.
 
