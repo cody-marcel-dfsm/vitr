@@ -44,8 +44,8 @@ class SeriesCase(unittest.TestCase):
 
 
 def test_property_sweep_instructions():
+    # The packaged instructions are code; the governing design is reviewed by Vitr, never tested here.
     role, review = text("src/vitr/reviewer/role.md"), text("src/vitr/reviewer/review.md")
-    design = text("Vault/docs/design/review-process.md")
     for phrase in ("property that fails and every place in the candidate where it fails",
                    "entry point, phase and failure path", "`reproduction` and `acceptance_checks`"):
         assert phrase in role, phrase
@@ -54,16 +54,10 @@ def test_property_sweep_instructions():
     for phrase in ("`in_previous_candidate`", "In round 1 it is `unknown`", "`previous_round_commit`",
                    "say why in `reproduction`"):
         assert phrase in review, phrase
-    findings = design[design.index("## Findings"):design.index("## Classifications")]
-    for phrase in ("`unclassified`", "`in_previous_candidate`", "`previous_round_commit`", '"replaced_in"',
-                   "first in cohort order", "`quality.unclassified_findings`", "sweeps each entry point"):
-        assert phrase in findings, phrase
-    extension = design[design.index("## Extension points"):design.index("## Commands")]
-    assert "carry no `in_previous_candidate`" in extension
 
 
 class PresenceTests(SeriesCase):
-    def test_review_presence_contract(self):
+    def check_review_presence_contract(self):
         item = schema("review")["properties"]["findings"]["items"]
         self.assertIn("in_previous_candidate", item["required"])
         self.assertEqual(item["properties"]["in_previous_candidate"]["enum"], ["yes", "no", "unknown"])
@@ -99,7 +93,7 @@ class PresenceTests(SeriesCase):
 
 
 class OriginTests(SeriesCase):
-    def test_finding_origins(self):
+    def check_finding_origins(self):
         first, _ = self.review(review_answer([finding("high", paths=("src/app.py",)), finding("low")], presence="yes"))
         self.assertEqual([f["origin"] for f in first["findings"]], ["initial", "initial"], "round 1 ignores presence")
         self.repair()
@@ -128,7 +122,7 @@ class OriginTests(SeriesCase):
 
 
 class RevisionTests(SeriesCase):
-    def test_finding_revisions(self):
+    def check_finding_revisions(self):
         original = {**finding("high"), "reproduction": "trickle the body", "required_behavior": "bound the body"}
         first, _ = self.review(review_answer([original]))
         stored = self.series()["findings"]["F001"]
@@ -172,7 +166,7 @@ class RevisionTests(SeriesCase):
 
 
 class CohortRevisionTests(CohortReviewCase):
-    def test_cohort_finding_revisions(self):
+    def check_cohort_finding_revisions(self):
         self.large()
         first = self.review(CohortEngine({"governance": review_answer(), "implementation": review_answer([finding("high")]),
                                           "verification": review_answer()}))
@@ -196,7 +190,7 @@ class CohortRevisionTests(CohortReviewCase):
 
 
 class QualityCountTests(SeriesCase):
-    def test_quality_counts(self):
+    def check_quality_counts(self):
         self.review(review_answer([finding("high"), finding("low")]))
         self.repair()
         answer = review_answer([{**finding("high", id="F001"), "reproduction": "another instance"}],
@@ -215,5 +209,31 @@ class QualityCountTests(SeriesCase):
         self.assertEqual((result["quality"]["missed_findings"], result["quality"]["unclassified_findings"]), (4, 2))
 
 
-if __name__ == "__main__":
-    unittest.main()
+def run(case, method):
+    """Run one case method with its fixture, as the sealed specification's module-level target."""
+    instance = case(method)
+    instance.setUp()
+    try:
+        getattr(instance, method)()
+    finally:
+        instance.tearDown()
+
+
+def test_review_presence_contract():
+    run(PresenceTests, "check_review_presence_contract")
+
+
+def test_finding_origins():
+    run(OriginTests, "check_finding_origins")
+
+
+def test_finding_revisions():
+    run(RevisionTests, "check_finding_revisions")
+
+
+def test_cohort_finding_revisions():
+    run(CohortRevisionTests, "check_cohort_finding_revisions")
+
+
+def test_quality_counts():
+    run(QualityCountTests, "check_quality_counts")
