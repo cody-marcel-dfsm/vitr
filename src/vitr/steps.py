@@ -534,18 +534,19 @@ def test(config: Config, path: Path, context: str = "implementation") -> dict[st
 
 # check ------------------------------------------------------------------
 
-def check(config: Config, base: str, context: str = "implementation") -> dict[str, Any]:
-    """The build's check of a range: code changed from `base` to HEAD needs a changed
-    specification, and every changed specification must verify and pass its tests.
+def check(config: Config, base: str, context: str = "implementation", commit: str = "HEAD") -> dict[str, Any]:
+    """The build's check of a range: code changed from `base` to `commit` (HEAD by default)
+    needs a changed specification, and every changed specification must verify and pass its tests.
 
-    Specifications are read from HEAD and tests run in a copy of HEAD, so
-    uncommitted work never enters the candidate; it is reported and changes
+    `commit` is resolved once when the step starts. Specifications are read from it and
+    tests run in a copy of it, so uncommitted work and commits made in the checkout while
+    the step runs never enter the candidate; uncommitted work is reported and changes
     nothing."""
     candidate = None
     try:
         require(config, context, "deterministic")
         base = gitio.resolve(config.root, base)
-        commit = gitio.resolve(config.root, "HEAD")
+        commit = gitio.resolve(config.root, commit)
         before, after = gitio.tree(config.root, base), gitio.tree(config.root, commit)
         changed = sorted(p for p in set(before) | set(after) if before.get(p) != after.get(p))
         code_paths = [p for p in changed if gitio.matches(p, config.code_include)

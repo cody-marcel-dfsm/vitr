@@ -40,10 +40,13 @@ TOOLS = [
      "inputSchema": {"type": "object", "required": ["spec"], "properties": {"spec": _SPEC, "context": _CONTEXT}}},
     {"name": "test", "description": "Run exactly the specification's tests on the committed code. Deterministic.",
      "inputSchema": {"type": "object", "required": ["spec"], "properties": {"spec": _SPEC, "context": _CONTEXT}}},
-    {"name": "check", "description": "Check the range from a base commit to HEAD: changed code needs a changed "
+    {"name": "check", "description": "Check the range from a base commit to a commit (HEAD by default): changed "
+                                     "code needs a changed "
                                      "specification that verifies and passes its tests. Deterministic.",
      "inputSchema": {"type": "object", "required": ["base"],
                      "properties": {"base": {"type": "string", "description": "the commit the range starts from"},
+                                    "commit": {"type": "string",
+                                               "description": "the commit the range ends at (default: HEAD)"},
                                     "context": _CONTEXT}}},
     {"name": "review", "description": "Review a finished change at a commit against its specification. "
                                        "Model step, in two calls. Call without answer to assemble the step: the "
@@ -101,7 +104,7 @@ def call(root: Path, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     if name == "test":
         return steps.test(config, path("spec"), context)
     if name == "check":
-        return steps.check(config, arguments["base"], context)
+        return steps.check(config, arguments["base"], context, arguments.get("commit", "HEAD"))
     if name == "review":
         if "answer" in arguments:
             answers = arguments["answer"]

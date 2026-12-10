@@ -9,7 +9,7 @@ from unittest import mock
 
 import pytest
 
-from vitr import mcp, runners, steps
+from vitr import gitio, mcp, runners, steps
 from vitr.canonical import read_json, write_json
 from vitr.config import parse
 from vitr.errors import ConfigError
@@ -137,7 +137,7 @@ def test_policy_and_unknown_base(project):
 def test_mcp_tool_matches_command_line(project, capsys):
     tool = next(t for t in mcp.TOOLS if t["name"] == "check")
     assert tool["inputSchema"]["required"] == ["base"]
-    assert set(tool["inputSchema"]["properties"]) == {"base", "context"}
+    assert set(tool["inputSchema"]["properties"]) == {"base", "commit", "context"}
     base = head(project)
     propose(project)
     project.commit("spec")
@@ -146,6 +146,65 @@ def test_mcp_tool_matches_command_line(project, capsys):
     printed = json.loads(capsys.readouterr().out)
     assert code == 0
     assert mcp.call(project.root, "check", {"base": base}) == printed
+    fixed = head(project)
+    project.write("docs/later.md", "# Later\n")
+    project.commit("later")
+    code = cli.main(["-C", str(project.root), "check", "--base", base, "--commit", fixed])
+    printed = json.loads(capsys.readouterr().out)
+    assert code == 0 and printed["commit"] == fixed
+    assert mcp.call(project.root, "check", {"base": base, "commit": fixed}) == printed
+
+
+def test_check_of_a_fixed_commit_ignores_commits_made_after_it(project):
+    base = head(project)
+    spec = propose(project)
+    project.write("src/app.py", "def add(a, b):\n    return b + a\n")
+    project.commit("change with spec")
+    fixed = head(project)
+    fixed_code = gitio.code_digest(steps._candidate_code(project.config(), fixed))
+    # Another session commits a broken change, new code and a revised specification after the
+    # commit was captured.
+    project.write("src/app.py", "def add(a, b):\n    return a - b\n")
+    project.write("src/other.py", "VALUE = 1\n")
+    later_spec = spec[:-len(".json")] + "-later.json"
+    project.write(later_spec, (project.root / spec).read_text())
+    project.commit("later, with a broken change and another specification")
+    assert head(project) != fixed
+    result = steps.check(project.config(), base, "build", fixed)
+    assert (result["status"], result["verdict"]) == ("COMPLETE", "APPROVED"), result
+    assert (result["base"], result["commit"]) == (base, fixed)
+    assert result["code_paths"] == ["src/app.py"]
+    assert [entry["path"] for entry in result["specs"]] == [spec]
+    document = read_json(project.root / spec)
+    records = [read_json(path) for path in (project.root / ".vitr/tests").glob(f"{document['seal']}-*.json")]
+    assert [(r["commit"], r["code_sha256"], r["verdict"]) for r in records] == [(fixed, fixed_code, "APPROVED")]
+    # HEAD itself carries the failing change.
+    assert steps.check(project.config(), base, "build")["verdict"] == "REJECTED"
+    unknown = steps.check(project.config(), base, "build", "0" * 40)
+    assert (unknown["status"], unknown["verdict"]) == ("ERROR", None)
+
+
+def test_check_keeps_candidate_when_head_moves_during_run(project):
+    base = head(project)
+    spec = propose(project)
+    project.write("src/app.py", "def add(a, b):\n    return b + a\n")
+    project.commit("change with spec")
+    fixed = head(project)
+    copy = steps._candidate_copy
+
+    def commit_then_copy(config, commit):
+        # Another session commits while the check runs, after it resolved its candidate.
+        project.write("src/app.py", "def add(a, b):\n    return a - b\n")
+        project.commit("committed during the check")
+        return copy(config, commit)
+
+    with mock.patch.object(steps, "_candidate_copy", side_effect=commit_then_copy):
+        result = steps.check(project.config(), base, "build")
+    assert head(project) != fixed
+    assert (result["status"], result["verdict"], result["commit"]) == ("COMPLETE", "APPROVED", fixed), result
+    document = read_json(project.root / spec)
+    records = [read_json(path) for path in (project.root / ".vitr/tests").glob(f"{document['seal']}-*.json")]
+    assert [(r["commit"], r["verdict"]) for r in records] == [(fixed, "APPROVED")]
 
 
 def configured(tests):

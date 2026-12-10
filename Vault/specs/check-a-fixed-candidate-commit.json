@@ -1,0 +1,116 @@
+{
+  "acceptance": [
+    {
+      "criterion": "check accepts an optional candidate revision through CLI --commit and MCP commit; omission selects HEAD. The revision is resolved once at step startup and the result identifies its resolved commit.",
+      "id": "A1"
+    },
+    {
+      "criterion": "Range paths, specifications, candidate files and recorded test code digests all come from the resolved candidate. Later checkout commits contribute no code or specifications, including when HEAD moves during the check.",
+      "id": "A2"
+    },
+    {
+      "criterion": "An unresolvable candidate returns ERROR with no verdict, using the existing revision-resolution failure behavior and no substitute candidate.",
+      "id": "A3"
+    },
+    {
+      "criterion": "CLI and MCP produce identical JSON for equivalent omitted and explicit candidate arguments. Existing result shapes, policy behavior and candidate confinement remain unchanged.",
+      "id": "A4"
+    },
+    {
+      "criterion": "The design's range-check and command sections document the optional candidate, its HEAD default and single resolution. Tests retain the project's live repository HEAD semantics.",
+      "id": "A5"
+    }
+  ],
+  "base": "d805424b87a45aa97eac9e0de188d9f1771a0051",
+  "change_class": "feature",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract",
+      "determinism-contract"
+    ]
+  },
+  "data_types": [
+    "MCP check input: optional string commit",
+    "steps.check candidate revision argument"
+  ],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "The proposal names the governing document paths and sections and explains how the proposed behavior follows them."
+      ],
+      "affected_paths": [
+        "Proposal text"
+      ],
+      "id": "F001",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "The Recommended change paragraph mentions the review-process design but cites no path or section. Its behavior is already specified in Vault/docs/design/review-process.md, sections The range check, Running the committed candidate, and Commands.",
+      "required_behavior": "Add explicit citations to those governing passages and Vault/docs/architecture.md, sections Layers and Step flows, which place behavior in steps.py and argument handling in the transports.",
+      "risk": "low",
+      "state": "open",
+      "summary": "The proposal omits explicit governing-document and section citations."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0003-reviews-bind-to-code.md",
+    "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md",
+    "Vault/docs/decisions/0010-one-repository-per-project.md"
+  ],
+  "scope": [
+    "src/vitr/steps.py",
+    "src/vitr/cli.py",
+    "src/vitr/mcp.py",
+    "tests/test_check.py",
+    "Vault/docs/design/review-process.md",
+    "Vault/specs/*.json"
+  ],
+  "seal": "9864f2f7c929406d20645127ef94675e938181744b3b5dd807c91f86ef32c0f7",
+  "stamp": {
+    "engine": "codex",
+    "model": "gpt-6.1-sol",
+    "time": "2026-12-10T18:52:02Z",
+    "vitr": "0.0.1.dev0"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Check an older candidate after a later commit changes code and adds or changes a specification; confirm candidate-only paths, tests, recorded digest and unknown-revision failure.",
+      "target": "tests/test_check.py::test_check_of_a_fixed_commit_ignores_commits_made_after_it"
+    },
+    {
+      "covers": [
+        "A1",
+        "A4"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Compare complete CLI and MCP results for default HEAD and an explicit older candidate, and verify the optional MCP input.",
+      "target": "tests/test_check.py::test_mcp_tool_matches_command_line"
+    },
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A4",
+        "A5"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "Use the existing in-memory repository fake to advance HEAD after candidate resolution; prove subsequent reads, execution and records retain the captured candidate while preserving the existing confined execution path and live repository HEAD semantics.",
+      "target": "tests/test_check.py::test_check_keeps_candidate_when_head_moves_during_run"
+    }
+  ],
+  "title": "Check a fixed candidate commit",
+  "verdict": "APPROVED"
+}
