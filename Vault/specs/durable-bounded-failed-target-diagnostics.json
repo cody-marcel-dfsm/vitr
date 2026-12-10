@@ -1,0 +1,243 @@
+{
+  "acceptance": [
+    {
+      "criterion": "For a failed target, complete stdout and stderr larger than 4000 bytes are retained as private, hash-bound artifacts before candidate cleanup, while the existing compact concatenated output tail is unchanged.",
+      "id": "A1"
+    },
+    {
+      "criterion": "Passing targets retain no full diagnostic payload.",
+      "id": "A2"
+    },
+    {
+      "criterion": "Diagnostic completeness is separate from the target outcome: COMPLETE only when every requested byte is retained and verified; otherwise UNKNOWN with safe reason codes. UNKNOWN never creates a source defect finding and never becomes a passing test. A known nonzero exit stays failed. Test and check verdict behavior is unchanged.",
+      "id": "A3"
+    },
+    {
+      "criterion": "Capture caps hold: 2 MiB diagnostic payload per target, 64 MiB per execution, 128 failed-target bundles per execution and 16 files per target including both streams. Capture keeps draining past a cap and marks UNKNOWN.",
+      "id": "A4"
+    },
+    {
+      "criterion": "Declared extra logs are accepted only through diagnostic_files, at most 14 exact candidate-root-relative untracked regular UTF-8 files with an allowed suffix, and never via globs, directories, symlinks, hardlinks, traversal or absolute paths. Each declared file and stream requires allow_diagnostic returning True. False, a non-boolean result or a hook failure withholds all raw artifacts for the target, sanitizes the compact output to a fixed withheld message and records UNKNOWN with safe reason codes. Without a privacy hook, extra logs are withheld.",
+      "id": "A5"
+    },
+    {
+      "criterion": "Artifacts use 0700 directories and 0600 files, are reserved in fixed slots without overwriting existing slots, are written to a temporary bundle, fsynced and atomically renamed, and reference only durably verified content. Capacity exhaustion, the free-space floor, write, hash or stat changes and unsafe content yield UNKNOWN with safe reason codes and discard partial unsafe content.",
+      "id": "A6"
+    },
+    {
+      "criterion": "A later runner failure publishes earlier completed failed-target bundles before cleanup and attaches their safe references to the recorded ERROR. Interpreter, confinement and runner failures stay ERROR with no invented test result.",
+      "id": "A7"
+    },
+    {
+      "criterion": "No full candidate, source tree or database directory is retained. The candidate is removed on success and on failure. No write reaches the project's repository, and diagnostics go only to ignored private state.",
+      "id": "A8"
+    },
+    {
+      "criterion": "Compact test and check results keep their existing fields. The only addition is the diagnostics object on failed targets, and vitr-spec/1, receipts and package versions are unchanged.",
+      "id": "A9"
+    }
+  ],
+  "base": "f40af03873f744aff992e2ffe94748404cb588e6",
+  "change_class": "bug_fix",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract"
+    ]
+  },
+  "data_types": [
+    "diagnostic outcome (COMPLETE or UNKNOWN, with safe reason codes)",
+    "diagnostic manifest (execution id, target hash, runner, commit, code digest, outcome, byte counts and per-artifact name, size and sha256)",
+    "diagnostic bundle reference on failed-target results"
+  ],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "A9"
+      ],
+      "affected_paths": [
+        "Vault/docs/design/review-process.md"
+      ],
+      "id": "F001",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "Vault/docs/design/review-process.md, section 'Running the committed candidate': 'records the results with unchanged shapes'. The proposal's amendment text does not retract or replace that sentence, while the proposal adds the diagnostics field to failed-target results.",
+      "required_behavior": "The amendment replaces the 'unchanged shapes' sentence with a statement that failed-target results gain only an optional diagnostics object and that all other shapes are unchanged.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "The amendment adds a diagnostics object to failed-target results but leaves the design sentence that says results return with unchanged shapes, so the amended design would contradict itself."
+    },
+    {
+      "acceptance_checks": [
+        "A6",
+        "A9"
+      ],
+      "affected_paths": [
+        "src/vitr/diagnostics.py",
+        "Vault/docs/architecture.md"
+      ],
+      "id": "F002",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "The proposal's 'Exact artifact and result contract' describes the manifest fields but gives it no kind or version identifier, unlike vitr-spec/1 and vitr-receipt/1.",
+      "required_behavior": "The manifest carries a kind identifier, for example vitr-diagnostic/1, and its format is documented in Vault/docs/architecture.md records.",
+      "risk": "low",
+      "state": "open",
+      "summary": "The private diagnostic manifest is a new JSON format with no kind or version tag, while the constitution makes format versions explicit."
+    },
+    {
+      "acceptance_checks": [
+        "A5"
+      ],
+      "affected_paths": [
+        "src/vitr/diagnostics.py"
+      ],
+      "id": "F003",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "The proposal says no 'token/JWT/databaseURL or secret content enters public metadata'. The literal key name databaseURL is project-specific knowledge.",
+      "required_behavior": "Vitr's sanitizer uses generic secret patterns only. Project-specific key names come from the project's allow_diagnostic privacy hook, and the withheld message is fixed.",
+      "risk": "low",
+      "state": "open",
+      "summary": "The redaction requirement names a specific framework's configuration key, which would place project-specific knowledge in Vitr's generic code."
+    },
+    {
+      "acceptance_checks": [
+        "A7",
+        "A8"
+      ],
+      "affected_paths": [
+        "src/vitr/config.py",
+        "src/vitr/steps.py"
+      ],
+      "id": "F004",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "The proposal says to 'pass an optional internal diagnostic staging context through Config during _run_targets'. steps.py owns the flow and config.py owns reading vitr.toml.",
+      "required_behavior": "The staging context is passed to _run_targets as an explicit argument owned by steps.py, and config.py only validates configuration.",
+      "risk": "low",
+      "state": "open",
+      "summary": "Passing a runtime diagnostic staging context through Config mixes runtime state into a configuration object, which the one-owner-per-concern governance discourages."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0003-reviews-bind-to-code.md",
+    "Vault/docs/decisions/0010-one-repository-per-project.md"
+  ],
+  "scope": [
+    "src/vitr/runners/__init__.py",
+    "src/vitr/diagnostics.py",
+    "src/vitr/config.py",
+    "src/vitr/steps.py",
+    "src/vitr/records.py",
+    "tests/test_failed_diagnostics.py",
+    "tests/",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md"
+  ],
+  "seal": "8ca0ab6f864ad23eeaed30cfdcadce9aa1d8245c22714db0277821c2535cb5ea",
+  "stamp": {
+    "engine": "claude",
+    "model": "claude-haiku-5-5",
+    "time": "2026-12-10T22:04:33Z",
+    "vitr": "0.0.1.dev0"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "A failed target with stdout and stderr above 4000 bytes keeps both complete streams as hash-bound artifacts, and the compact tail is unchanged.",
+      "target": "tests/test_failed_diagnostics.py::test_failed_complete_output_over_4000_bytes_is_retained"
+    },
+    {
+      "covers": [
+        "A2"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "A passing target writes no diagnostic artifact.",
+      "target": "tests/test_failed_diagnostics.py::test_passing_target_retains_no_payload"
+    },
+    {
+      "covers": [
+        "A3"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "UNKNOWN diagnostics keep a known failure failed, produce no passing result and invent no source defect.",
+      "target": "tests/test_failed_diagnostics.py::test_unknown_never_passes_or_invents_defect"
+    },
+    {
+      "covers": [
+        "A4"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "Exceeding per-target, per-execution, bundle or file caps marks UNKNOWN while output is still drained.",
+      "target": "tests/test_failed_diagnostics.py::test_caps_mark_unknown_and_keep_draining"
+    },
+    {
+      "covers": [
+        "A5"
+      ],
+      "id": "T5",
+      "layer": "unit",
+      "purpose": "Declared logs follow the path, suffix, count and tracking rules, and privacy denial, non-boolean results or hook exceptions withhold all raw artifacts.",
+      "target": "tests/test_failed_diagnostics.py::test_declared_logs_and_privacy_hook_rules"
+    },
+    {
+      "covers": [
+        "A6"
+      ],
+      "id": "T6",
+      "layer": "unit",
+      "purpose": "Modes, fsync and atomic rename are applied, slots are never overwritten, and capacity, free-space and hash failures yield UNKNOWN.",
+      "target": "tests/test_failed_diagnostics.py::test_atomic_private_publication_and_capacity"
+    },
+    {
+      "covers": [
+        "A7"
+      ],
+      "id": "T7",
+      "layer": "unit",
+      "purpose": "A later runner exception publishes earlier failed bundles and references them from the ERROR.",
+      "target": "tests/test_failed_diagnostics.py::test_later_runner_failure_publishes_earlier_bundles"
+    },
+    {
+      "covers": [
+        "A8"
+      ],
+      "id": "T8",
+      "layer": "unit",
+      "purpose": "The candidate is removed after success and failure, no full candidate is retained, and the repository is not written.",
+      "target": "tests/test_failed_diagnostics.py::test_candidate_removed_and_repository_untouched"
+    },
+    {
+      "covers": [
+        "A9"
+      ],
+      "id": "T9",
+      "layer": "unit",
+      "purpose": "Existing compact test and check result fields are unchanged apart from the diagnostics addition.",
+      "target": "tests/test_failed_diagnostics.py::test_compact_result_shapes_unchanged"
+    },
+    {
+      "covers": [
+        "A9"
+      ],
+      "id": "T10",
+      "layer": "unit",
+      "purpose": "Existing runner mock tests keep passing with the diagnostic path added.",
+      "target": "tests/"
+    }
+  ],
+  "title": "Durable bounded failed-target diagnostics",
+  "verdict": "APPROVED"
+}

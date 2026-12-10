@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from . import __version__, corpus, extensions, gitio, indexes, records, spec as specs
+from . import __version__, diagnostics, corpus, extensions, gitio, indexes, records, spec as specs
 from .answer import validate as validate_answer
 from .canonical import canonical, read_json, sha256, utc_now, write_json
 from .config import Config, Policy
@@ -61,7 +61,15 @@ def exit_code(result: dict[str, Any]) -> int:
 
 def failure(step: str, determinism: str, error: Exception) -> dict[str, Any]:
     status = "POLICY" if isinstance(error, PolicyError) else "INCOMPLETE" if isinstance(error, EngineTimeout) else "ERROR"
-    return {"step": step, "class": determinism, "status": status, "verdict": None, "message": str(error)}
+    result = {"step": step, "class": determinism, "status": status, "verdict": None, "message": str(error)}
+    current, seen = error, set()
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if isinstance(current, diagnostics.EvidenceError):
+            result["diagnostics"] = current.evidence
+            break
+        current = current.__cause__
+    return result
 
 
 def _engine_name(config: Config, engine: str | None) -> str:
@@ -578,20 +586,46 @@ def _candidate_copy(config: Config, commit: str) -> Path:
     return directory
 
 
-def _run_targets(config: Config, commit: str, candidate: Path, targets: list[str]) -> dict[str, dict[str, Any]]:
+def _run_targets(config: Config, commit: str, candidate: Path, targets: list[str],
+                 diagnostic_context=None) -> dict[str, dict[str, Any]]:
     """Run each distinct test target once in the candidate copy, confined so the project's
     repository can only be read; returns each target's outcome."""
     runner = extensions.runner(config.runner)
     files = candidate / "files"
     in_candidate = dataclasses.replace(config, root=files)
     distinct = list(dict.fromkeys(targets))
-    # The tests' own Git commands see the copy as the commit in the project's one repository.
+    execution = diagnostic_context or diagnostics.Execution(
+        candidate, config.state, commit, gitio.code_digest(_candidate_code(config, commit)),
+        config.runner, distinct, frozenset(gitio.tree(config.root, commit)))
+
+    def run_all():
+        quota = diagnostics.Quota()
+        outcomes, failed = {}, 0
+        for target in distinct:
+            context = execution.context(target, quota, failed)
+            with diagnostics.staging(context):
+                outcome = runner(in_candidate, target)
+                outcome = diagnostics.finish(context, in_candidate, runner, outcome, execution.tracked)
+            outcomes[target] = outcome
+            if outcome.get("outcome") == "failed":
+                failed += 1
+            else:
+                quota.release(context.key)
+        return outcomes
+
     environment = gitio.candidate_environment(config.root, commit, files, candidate / "index")
     caller = {name: os.environ.get(name) for name in gitio.GIT_REDIRECTS}
     os.environ.update(environment)
     try:
-        return gitio.confine(config.root, candidate,
-                             lambda: {target: runner(in_candidate, target) for target in distinct})
+        try:
+            outcomes = gitio.confine(config.root, candidate, run_all)
+        except Exception as error:
+            evidence = execution.publish()
+            if evidence:
+                raise diagnostics.EvidenceError(str(error), evidence) from error
+            raise
+        execution.publish(outcomes)
+        return outcomes
     finally:
         for name, value in caller.items():
             if value is None:
@@ -619,7 +653,11 @@ def _run_tests(config: Config, document: dict[str, Any], commit: str, candidate:
                context: str, uncommitted: list[str]) -> dict[str, Any]:
     """Run a specification's tests in the candidate copy and record the result against its code."""
     started = time.monotonic()
-    outcomes = _run_targets(config, commit, candidate, [item["target"] for item in document["tests"]])
+    targets = [item["target"] for item in document["tests"]]
+    diagnostic_context = diagnostics.Execution(candidate, config.state, commit,
+        gitio.code_digest(_candidate_code(config, commit)), config.runner, list(dict.fromkeys(targets)),
+        frozenset(gitio.tree(config.root, commit)))
+    outcomes = _run_targets(config, commit, candidate, targets, diagnostic_context)
     return _record_tests(config, document, commit, outcomes, time.monotonic() - started, context, uncommitted)
 
 
@@ -730,8 +768,11 @@ def check(config: Config, base: str, context: str = "implementation", commit: st
                 started = time.monotonic()
                 try:
                     candidate = _candidate_copy(config, at)
-                    outcomes = _run_targets(config, at, candidate,
-                                            [item["target"] for _, document in members for item in document["tests"]])
+                    targets = [item["target"] for _, document in members for item in document["tests"]]
+                    diagnostic_context = diagnostics.Execution(candidate, config.state, at,
+                        gitio.code_digest(_candidate_code(config, at)), config.runner, list(dict.fromkeys(targets)),
+                        frozenset(gitio.tree(config.root, at)))
+                    outcomes = _run_targets(config, at, candidate, targets, diagnostic_context)
                 except Exception as error:
                     # This group and every group not yet run did not complete, whatever stopped it.
                     names = ", ".join(entry["path"] for later in order[index:] for entry, _ in groups[later])

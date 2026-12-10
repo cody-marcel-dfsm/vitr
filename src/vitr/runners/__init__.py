@@ -12,6 +12,7 @@ import sys
 import tomllib
 from pathlib import Path
 
+from .. import diagnostics
 from ..config import Config
 from ..errors import VitrError
 
@@ -19,12 +20,7 @@ OUTPUT_TAIL = 4000
 
 
 def _run(config: Config, command: list[str]) -> dict:
-    try:
-        done = subprocess.run(command, cwd=config.root, capture_output=True, text=True)
-    except OSError as error:
-        raise VitrError(f"Could not start {command[0]}: {error}") from error
-    return {"outcome": "passed" if done.returncode == 0 else "failed", "exit": done.returncode,
-            "output": (done.stdout + done.stderr)[-OUTPUT_TAIL:]}
+    return diagnostics.run(config.root, command)
 
 
 def _pytest_config(root: Path) -> str:

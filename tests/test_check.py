@@ -248,10 +248,9 @@ def test_pytest_runner_uses_configured_interpreter(project, tmp_path):
     assert Path(f"{command}.args").read_text().split("\n")[:-1] == arguments
 
     project.write("vitr.toml", CONFIG)
-    with mock.patch("subprocess.run") as run:
-        run.return_value = mock.Mock(returncode=0, stdout="", stderr="")
+    with mock.patch.object(runners, "_run", return_value={"outcome": "passed"}) as run:
         runners.pytest(project.config(), "tests/test_app.py")
-    assert run.call_args.args[0] == [sys.executable, *arguments]
+    assert run.call_args.args[1] == [sys.executable, *arguments]
 
 
 def test_missing_interpreter_fails_plainly(project):

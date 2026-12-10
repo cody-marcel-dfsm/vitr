@@ -45,6 +45,7 @@ config  corpus   prompt   records   indexes, spec, gitio   support
 | `gitio.py` | Reading a commit without touching the working tree: its file tree, blobs, diffs, each specification's own commit in a range, an exported copy, an exact candidate copy of the commit's files in a plain directory, the candidate's Git environment in the project's one repository (an index file of the commit beside the copy; the refs, branch and remote settings are the project's environment, outside the code digest), and `confine`, which runs a candidate's tests in a forked child where the project root and the repository's directories (`repository_paths`) are read-only and only the run directory is writable; the project's listed paths; the uncommitted code paths; code path matching and the code digest. |
 | `spec.py` | The seal, the privacy scan and verification of a specification, candidate replacement-graph resolution, lazy same-path historical predecessor identity resolution and component validation, and `field_values`, which maps a propose answer's `fields` to the sealed `fields` object and names each declared field without one value. |
 | `records.py` | The `.vitr/` store: runs, review series, repeats, test results and receipts. |
+| `diagnostics.py` | Bounded pipe draining, scoped private staging, runner-owned log/privacy hooks and immutable hash-bound failed evidence publication. |
 | `runners/` | Running one test target and reporting its outcome; optional runner-owned `validate_target(config, target, scope)` pre-seal contracts. |
 | `retrievers/` | The built-in `chroma` vector index: complete builds into the directory Vitr gives it and nearest-first queries. It imports `chromadb` only when a build is made or opened. |
 | `skills.py`, `init.py` | Installing and bundling the client skills, and writing a starter project. |
@@ -123,6 +124,15 @@ index in `errors`.
 holds a shared lock on the build it names while the retriever queries it, and labels each item
 with the index name. A missing or invalid build fails the step; nothing is built or substituted.
 
+## Failed diagnostics
+
+Steps supplies an explicit execution context for each committed candidate group and scopes each
+registered runner call through diagnostics.py. Config continues owning configuration only.
+Capture occurs inside the confined candidate, and parent publication verifies bounded artifacts
+before candidate cleanup. Current failures keep their exit/verdict; completeness failures are
+UNKNOWN. Only project privacy hooks approve declared child logs. No full candidate, source tree or
+database directory is retained. The design defines exact caps, safe reason codes and private access.
+
 ## Records
 
 Vitr writes every record atomically under `.vitr/`, which ignores itself in Git.
@@ -132,6 +142,7 @@ Vitr writes every record atomically under `.vitr/`, which ignores itself in Git.
 | `runs/<run>/run.json` | One run of a step: its inputs' identity, engine, model, status, verdict and result. Prompts, answers and engine output sit beside it. |
 | `series/<spec seal>.json` | A review series: its rounds with each round's code paths and blob ids, its findings and the next finding number. |
 | `repeats/<event>.json` | A repeat event: the run, the earlier runs with the same identity, and the cause. |
+| `diagnostics/slot-NNN/<execution>-<target hash>/manifest.json` | Private immutable `vitr-diagnostic/1` provenance and per-artifact hashes, with bounded failed stdout/stderr/text logs beside it. |
 | `tests/<spec seal>-<code digest>.json` | A `vitr test` result. |
 | `receipts/<request identity>.json` | A `vitr-receipt/1` receipt for an approved review. |
 | `index/lock` | The reindex lock. |
