@@ -333,7 +333,7 @@ def _number(series: dict[str, Any]) -> str:
 
 def assemble_propose(config: Config, proposal: str, revise: Path | None = None,
                      out: Path | None = None, context: str = "implementation",
-                     engine: str = "caller") -> dict[str, Any]:
+                     engine: str = "caller", base: str | None = None) -> dict[str, Any]:
     """Assemble a propose: build the reviewer prompt and open the run.
 
     Returns the reviewer's call: the run id, the prompt, and the answer
@@ -349,7 +349,16 @@ def assemble_propose(config: Config, proposal: str, revise: Path | None = None,
         require(config, context, "model")
         if not proposal.strip():
             raise VitrError("The proposal is empty")
-        base = gitio.resolve(config.root, "HEAD")
+        if base is not None and (not isinstance(base, str) or not base.strip()):
+            raise VitrError("The proposal base must be a nonblank commit revision")
+        requested_base = base
+        proposal_commit = gitio.resolve(config.root, "HEAD")
+        record.update(proposal_commit=proposal_commit, requested_base=requested_base)
+        base = (proposal_commit if requested_base in (None, "HEAD")
+                else gitio.resolve(config.root, requested_base))
+        record["base"] = base
+        if base != proposal_commit and base not in gitio.ancestor_commits(config.root, proposal_commit):
+            raise VitrError(f"Proposal base {base} is not an ancestor of captured proposal commit {proposal_commit}")
         replaced = read_json(_rooted(config, revise)) if revise else None
         knowledge = corpus.gather(config, proposal)
         prompt = Prompt(config, "propose")
@@ -358,7 +367,7 @@ def assemble_propose(config: Config, proposal: str, revise: Path | None = None,
             "change_classes": {n: {"tests": c.tests, "layers": list(c.layers)} for n, c in config.change_classes.items()},
             "test_layers": config.layers, "test_runner": config.runner,
             "protected_effects": list(config.protected_effects),
-            "required_spec_fields": dict(config.required_fields), "base": base})
+            "required_spec_fields": dict(config.required_fields), "base": base, "proposal_commit": proposal_commit})
         if replaced:
             prompt.data("specification being revised", replaced)
         prompt.data("proposal", proposal)
@@ -366,7 +375,7 @@ def assemble_propose(config: Config, proposal: str, revise: Path | None = None,
             "proposal": proposal,
             "revise": str(_rooted(config, revise)) if revise else None,
             "out": str(_rooted(config, out)) if out else None,
-            "base": base, "replaced": replaced,
+            "base": base, "proposal_commit": proposal_commit, "requested_base": requested_base, "replaced": replaced,
             "private_texts": knowledge.private_texts()}}, [(None, prompt)])
     except VitrError as error:
         result = failure("propose", "model", error)
@@ -444,7 +453,7 @@ def complete_propose(config: Config, run: str, answer: dict[str, Any],
 
 
 def propose(config: Config, proposal: str, engine: str | None = None, revise: Path | None = None,
-            out: Path | None = None, context: str = "implementation") -> dict[str, Any]:
+            out: Path | None = None, context: str = "implementation", base: str | None = None) -> dict[str, Any]:
     """Propose from the command line: assemble, then a fresh agent-CLI session answers."""
     store = records.Store(config)
     try:
@@ -452,7 +461,7 @@ def propose(config: Config, proposal: str, engine: str | None = None, revise: Pa
         name = _engine_name(config, engine)
     except VitrError as error:
         return _open_failure(store, "propose", context, error)
-    assembled = assemble_propose(config, proposal, revise, out, context, engine=name)
+    assembled = assemble_propose(config, proposal, revise, out, context, engine=name, base=base)
     if assembled["status"] != "AWAITING_REVIEWER":
         return assembled
     run_id = assembled["run"]

@@ -24,6 +24,13 @@ scope, acceptance criteria and tests you build to.
    agent, and give it only the prompt and the answer schema, with none of your instructions or
    conversation. Then call `propose` again with `run` and its `answer` to complete it. Or run
    `vitr propose <file>`, which runs a fresh agent-CLI session as the reviewer.
+   For replay-stable recovery, the owning producer can fetch its authoritative published line,
+   capture its immutable SHA and pass `--base <SHA>` (MCP assembly `base`). Vitr validates that
+   comparison baseline as a known ancestor of captured current HEAD; the producer owns publication
+   authority. The reviewer still receives the full current source context as `proposal_commit`.
+   Omission keeps the HEAD default. Supply base only when assembling, since completion uses the
+   captured value. With `--revise`, retain original seals and compare every obligation field;
+   semantic changes receive their own explicit assessment.
 4. Act on the result:
    - `APPROVED` (exit 0): the specification is at `spec`. Commit it with the change.
    - `REJECTED` (exit 1): every finding is listed. High-risk findings block. Change the proposal

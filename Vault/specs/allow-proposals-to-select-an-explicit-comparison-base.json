@@ -1,0 +1,93 @@
+{
+  "acceptance": [
+    {
+      "criterion": "Propose accepts an optional base revision in CLI and MCP assembly, including --revise; omission preserves current HEAD behavior. It captures proposal_commit as HEAD and resolves the selected base once to a known commit equal to or an ancestor of proposal_commit. Invalid, unknown, ambiguous, non-commit, or non-ancestor values return and record ERROR before reviewer launch, with no pending approval or specification.",
+      "id": "A1"
+    },
+    {
+      "criterion": "The reviewer receives both the selected comparison base and captured proposal_commit while corpus/source context is gathered from proposal_commit's current integrated source context. The resolved values and requested base are retained in private run/pending evidence. Completion uses the captured values despite later HEAD/ref movement and cannot override the captured base.",
+      "id": "A2"
+    },
+    {
+      "criterion": "Approved specifications seal only the existing base field with the captured selected comparison base; no new sealed fields or format/package version changes are introduced. Existing verify, test, check, review ownership, revision linkage, and historical replacement behavior remains unchanged.",
+      "id": "A3"
+    },
+    {
+      "criterion": "CLI and MCP expose equivalent request and result behavior, and the generic contract accepts any known ancestor, including an explicitly selected unpublished ancestor. The proposer skill explains the optional published-base recovery workflow without claiming Vitr verifies publication or authority.",
+      "id": "A4"
+    }
+  ],
+  "base": "105590f1749c84b6b1acc192ca7619ec6cea5510",
+  "change_class": "bug_fix",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract",
+      "determinism-contract"
+    ]
+  },
+  "data_types": [],
+  "findings": [],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0003-reviews-bind-to-code.md",
+    "Vault/docs/decisions/0007-calling-agent-is-the-engine.md",
+    "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md",
+    "Vault/docs/decisions/0010-one-repository-per-project.md"
+  ],
+  "scope": [
+    "src/vitr/steps.py",
+    "src/vitr/cli.py",
+    "src/vitr/mcp.py",
+    "src/vitr/skills/vitr-propose/SKILL.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "tests/test_proposal_base.py"
+  ],
+  "seal": "a6ad65f33d903f5c87d90da1b4f2169d868e7a5f700d76399bbbe146938a4ebf",
+  "stamp": {
+    "engine": "codex",
+    "model": "gpt-6-luna",
+    "time": "2026-12-10T20:52:29Z",
+    "vitr": "0.0.1.dev0"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3",
+        "A4"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Exercises default and explicit base resolution, equal/proper/unpublished ancestor acceptance, invalid inputs, captured prompt and evidence, movement/override behavior, revision linkage and unchanged sealed contract.",
+      "target": "tests/test_proposal_base.py"
+    },
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A4"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Verifies CLI/MCP assembly inputs and parity, including invalid base failure before reviewer launch.",
+      "target": "tests/test_proposal_base.py"
+    },
+    {
+      "covers": [
+        "A3"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "Checks verify/test/check/review integration and same-path historical replacement behavior continue to use the established specification base semantics.",
+      "target": "tests/test_proposal_base.py"
+    }
+  ],
+  "title": "Allow proposals to select an explicit comparison base",
+  "verdict": "APPROVED"
+}

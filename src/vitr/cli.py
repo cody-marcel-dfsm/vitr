@@ -30,6 +30,7 @@ def _parser() -> argparse.ArgumentParser:
     propose.add_argument("proposal", type=Path, help="proposal file, or - for standard input")
     propose.add_argument("--revise", type=Path, help="the specification this proposal replaces")
     propose.add_argument("--out", type=Path, help="where to write the specification")
+    propose.add_argument("--base", help="comparison commit; must be an ancestor of captured HEAD (default: HEAD)")
     for name, help_text in (("verify", "check a specification's shape, seal, coverage and base"),
                             ("test", "run a specification's tests and record the result")):
         command = sub.add_parser(name, help=help_text)
@@ -77,7 +78,7 @@ def main(argv: list[str] | None = None) -> int:
             result = steps.ask(config, args.question, args.engine, args.context)
         elif args.command == "propose":
             text = sys.stdin.read() if str(args.proposal) == "-" else args.proposal.read_text(encoding="utf-8")
-            result = steps.propose(config, text, args.engine, args.revise, args.out, args.context)
+            result = steps.propose(config, text, args.engine, args.revise, args.out, args.context, base=args.base)
         elif args.command == "verify":
             result = steps.verify(config, args.spec, args.context)
         elif args.command == "test":

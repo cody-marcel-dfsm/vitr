@@ -56,7 +56,9 @@ config  corpus   prompt   records   indexes, spec, gitio   support
 **ask.** Check the policy for a model step, gather the corpus for the question, build the prompt,
 and open the run. The reviewer answers the prompt and the run completes with the answer.
 
-**propose.** Check the policy, resolve `HEAD` as the base, gather the corpus for the proposal,
+**propose.** Check the policy, capture `HEAD` once as `proposal_commit`, resolve an optional
+`--base`/MCP assembly `base` as a known ancestor comparison baseline (default captured HEAD),
+record both immutable commits and the requested ref, gather the live corpus for the proposal,
 build the prompt, and open the run. The reviewer answers the prompt. Add a `requirement_gap` for each declared specification field
 without one value. Validate every target through the configured runner's optional hook, aggregating exact requirement gaps before sealing and preserving the original answer. Number the findings, settling each `design_conflict` and `requirement_gap` as
 high risk. With no open high-risk finding, build the
