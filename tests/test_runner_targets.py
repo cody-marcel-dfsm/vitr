@@ -128,3 +128,17 @@ def test_cli_and_mcp_proposal_completion_have_same_contract(project, capsys):
     pending = mcp.call(project.root, "propose", {"proposal": proposal.read_text()})
     result = mcp.call(project.root, "propose", {"run": pending["run"], "answer": response})
     assert (result["status"], result["verdict"], result["findings"]) == (printed["status"], printed["verdict"], printed["findings"])
+
+
+def test_mcp_hook_failure_records_error_and_incomplete_answer_never_validates(project):
+    response = answer("tests/test_app.py")
+    pending = mcp.call(project.root, "propose", {"proposal": "Controlled failure"})
+    with mock.patch.object(extensions, "runner", side_effect=VitrError("runner missing")):
+        result = mcp.call(project.root, "propose", {"run": pending["run"], "answer": response})
+    assert result["status"] == "ERROR" and result["verdict"] is None
+    directory = project.root / ".vitr/runs" / pending["run"]
+    assert read_json(directory / "answer.json") == response
+    assert read_json(directory / "run.json")["status"] == "ERROR"
+    response.update(status="INCOMPLETE", missing="Need a target")
+    with mock.patch.object(extensions, "runner", side_effect=AssertionError("no validation")):
+        assert proposed(project, response)["status"] == "INCOMPLETE"

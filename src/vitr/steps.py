@@ -399,8 +399,15 @@ def complete_propose(config: Config, run: str, answer: dict[str, Any],
     if answer["status"] == "COMPLETE":
         counter = {"next_finding": 1}
         values, field_problems = specs.field_values(answer["fields"], config)
+        try:
+            target_gaps = _target_gaps(config, answer)
+        except VitrError as error:
+            result.update(status="ERROR", verdict=None, message=str(error))
+            store.save_run({**record, **result})
+            _drop_pending(store, run)
+            return result
         findings = [{**_settled(f), "id": _number(counter), "origin": "initial", "state": "open"}
-                    for f in [*answer["findings"], *_field_gaps(field_problems), *_target_gaps(config, answer),
+                    for f in [*answer["findings"], *_field_gaps(field_problems), *target_gaps,
                               *_project_checks(config, "propose", answer)]]
         blocked = any(f["risk"] == "high" for f in findings)
         result.update(verdict="REJECTED" if blocked else "APPROVED", findings=findings,
