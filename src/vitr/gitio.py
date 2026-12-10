@@ -155,7 +155,9 @@ def _git_view(root: Path, commit: str, destination: Path) -> None:
     Commands that read `root` keep the caller's environment; every command that builds the view
     runs without the redirecting variables, so nothing is written into `root`'s repository."""
     common = Path(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir").strip())
-    objects = str(common / "objects")
+    # The object directories the project's own Git commands read, in the caller's environment.
+    stores = [git(root, "rev-parse", "--path-format=absolute", "--git-path", "objects").strip()]
+    stores += [p for p in os.environ.get("GIT_ALTERNATE_OBJECT_DIRECTORIES", "").split(os.pathsep) if p]
     refs = git(root, "for-each-ref", "--format=%(objectname) %(refname)")
     branch = subprocess.run(["git", "-C", str(root), "symbolic-ref", "-q", "HEAD"], capture_output=True, text=True)
     remotes = subprocess.run(["git", "-C", str(root), "config", "--get-regexp", r"^remote\..*\.(url|fetch)$"],
@@ -170,7 +172,7 @@ def _git_view(root: Path, commit: str, destination: Path) -> None:
     view("init", "-q")
     alternates = destination / ".git" / "objects" / "info" / "alternates"
     alternates.parent.mkdir(parents=True, exist_ok=True)
-    alternates.write_text(objects + "\n", encoding="utf-8")
+    alternates.write_text("".join(f"{store}\n" for store in stores), encoding="utf-8")
     if (common / "shallow").is_file():
         shutil.copyfile(common / "shallow", destination / ".git" / "shallow")
     updates = "".join(f"update {name} {sha}\n" for sha, name in

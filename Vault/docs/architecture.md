@@ -67,7 +67,9 @@ specification is written to `[project] specs`.
 **verify.** Check a specification's shape, seal, coverage, layers, classifications and base.
 
 **test.** Verify the specification, list the uncommitted code paths, and write `HEAD`'s files into
-a candidate copy under `.vitr/runs/`. Run each named test there with the project's runner,
+a candidate copy under `.vitr/runs/`, which is a Git repository of the commit sharing the project's
+object store. Run each named test there with the project's runner, its environment cleared of the
+Git variables that redirect a repository,
 record the result against the specification's seal and the code digest of `HEAD`, and remove the
 copy.
 
@@ -132,6 +134,10 @@ answer and engine output under `runs/<run>/cohorts/<name>/`.
   fenced as data.
 - A review reads an exported copy of the named commit, never the working tree. The project root
   is readable for the corpus.
+- `test` and `check` run tests in a candidate copy of the commit. Its files and index are the
+  candidate; the refs, branch, remote settings and object store it shares are the project's
+  environment, outside the code digest. Vitr writes nothing into the project's repository (see the
+  design's "Running the committed candidate").
 - Engines, runners and retrievers fail plainly when missing. Vitr never substitutes another.
 - Indexed knowledge, including indexed code, is fenced data. A review's candidate always comes from
   the named commit, and index records never enter request identity, receipts or test results.

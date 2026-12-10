@@ -3,6 +3,7 @@
 import json
 import os
 import stat
+import subprocess
 from pathlib import Path
 from unittest import mock
 
@@ -210,6 +211,12 @@ def test_documents_and_skill_describe_the_committed_candidate():
     assert "differs fails with `ERROR`" not in design
     assert "Running the committed candidate" in design
     assert "project's environment" in design
+    for statement in ("Git view of the commit", "objects/info/alternates", "GIT_WORK_TREE",
+                      "Vitr writes nothing into the project's own repository", "not part of the code digest"):
+        assert statement in design, statement
+    for statement in ("Git repository of the commit sharing the project's", "redirect a repository",
+                      "Vitr writes nothing into the project's repository", "outside the code digest"):
+        assert statement in " ".join(architecture.split()), statement
 
 
 def test_committed_pytest_section_is_honored_in_the_copy(project):
@@ -246,6 +253,19 @@ def test_candidate_is_a_clean_git_view_of_the_commit(project, tmp_path):
     after = (_git(project.root, "for-each-ref"), _git(project.root, "count-objects", "-v"),
              (project.root / ".git" / "config").read_text())
     assert after == before, "the project's repository gains no ref, object or configuration"
+    objects = destination / ".git" / "objects"
+    assert (objects / "info" / "alternates").read_text().strip() == str((project.root / ".git" / "objects").resolve())
+    assert not [p for p in objects.rglob("*") if p.is_file() and p.parent.name not in ("info", "pack")], \
+        "objects are read through alternates, never copied"
+    older = tmp_path / "older"
+    first = project.git("rev-list", "--max-parents=0", "HEAD")
+    project.write("src/later.py", "later = True\n")
+    project.commit("later")
+    gitio.materialize(project.root, first, older)
+    assert _git(older, "rev-parse", "HEAD").strip() == first
+    detached = subprocess.run(["git", "-C", str(older), "symbolic-ref", "-q", "HEAD"], capture_output=True)
+    assert detached.returncode != 0, "HEAD is detached at a commit the project's branch does not name"
+    assert _git(older, "status", "--porcelain") == ""
 
 
 def test_tests_see_the_candidate_repository_under_a_git_environment(project):
@@ -254,7 +274,7 @@ def test_tests_see_the_candidate_repository_under_a_git_environment(project):
                   "    listed = subprocess.run(['git', 'ls-files'], capture_output=True, text=True, check=True).stdout.split()\n"
                   "    assert 'tests/test_app.py' in listed\n"
                   "    assert 'src/untracked.py' not in listed\n"
-                  "    assert subprocess.run(['git', 'status', '--porcelain'], capture_output=True, text=True).stdout == ''\n")
+                  "    assert subprocess.run(['git', 'status', '--porcelain', '--untracked-files=no'], capture_output=True, text=True).stdout == ''\n")
     project.commit("git-reading test")
     project.write("src/untracked.py", "new = True\n")
     project.git("add", "src/untracked.py")
@@ -268,6 +288,18 @@ def test_tests_see_the_candidate_repository_under_a_git_environment(project):
     after = (_git(project.root, "for-each-ref"), _git(project.root, "symbolic-ref", "HEAD"),
              (project.root / ".git" / "config").read_text(), (project.root / ".git" / "index").read_bytes())
     assert after == before, "building the view under a redirecting environment leaves the project's repository as it was"
+    project.git("rm", "-q", "--cached", "src/untracked.py")
+    (project.root / "src/untracked.py").unlink()
+    project.write("tests/test_app.py", "def test_add():\n    assert False\n")
+    project.commit("regress")
+    with mock.patch.dict(os.environ, environment):
+        rejected = steps.test(project.config(), project.root / spec)
+        assert {k: os.environ[k] for k in environment} == environment, "restored after a rejected run"
+        with mock.patch("vitr.extensions.runner", return_value=lambda config, target: (_ for _ in ()).throw(OSError("cannot start"))):
+            unstartable = steps.test(project.config(), project.root / spec)
+        assert {k: os.environ[k] for k in environment} == environment, "restored after a runner that cannot start"
+    assert rejected["verdict"] == "REJECTED"
+    assert unstartable["status"] == "ERROR"
 
 
 def test_view_carries_submodule_entries_and_the_shallow_boundary(project, tmp_path):
@@ -285,6 +317,8 @@ def test_view_carries_submodule_entries_and_the_shallow_boundary(project, tmp_pa
 
 def test_building_the_git_view_under_a_git_environment_leaves_the_project_repository_unchanged(project, tmp_path):
     commit = project.git("rev-parse", "HEAD")
+    project.write("src/app.py", FAILING)
+    project.git("add", "src/app.py")
     git_dir = project.root / ".git"
     before = (_git(project.root, "for-each-ref"), (git_dir / "HEAD").read_text(), (git_dir / "config").read_text(),
               (git_dir / "index").read_bytes(), _git(project.root, "count-objects", "-v"))
@@ -296,4 +330,16 @@ def test_building_the_git_view_under_a_git_environment_leaves_the_project_reposi
              (git_dir / "index").read_bytes(), _git(project.root, "count-objects", "-v"))
     assert after == before
     assert _git(destination, "rev-parse", "HEAD").strip() == commit
+    assert sorted(_git(destination, "ls-files").split()) == sorted(gitio.tree(project.root, commit))
+    assert _git(destination, "status", "--porcelain") == "", "the staged change stays in the project"
+    assert (destination / "src/app.py").read_text() != FAILING
+
+
+def test_view_from_a_linked_worktree_is_clean(project, tmp_path):
+    linked = tmp_path / "linked"
+    project.git("worktree", "add", "-q", "--detach", str(linked))
+    commit = project.git("rev-parse", "HEAD")
+    destination = tmp_path / "candidate"
+    gitio.materialize(linked, commit, destination)
+    assert _git(destination, "status", "--porcelain") == ""
     assert sorted(_git(destination, "ls-files").split()) == sorted(gitio.tree(project.root, commit))
