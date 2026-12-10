@@ -4,9 +4,12 @@
 
 from __future__ import annotations
 
+import configparser
 import os
 import subprocess
 import sys
+import tomllib
+from pathlib import Path
 
 from ..config import Config
 from ..errors import VitrError
@@ -23,16 +26,40 @@ def _run(config: Config, command: list[str]) -> dict:
             "output": (done.stdout + done.stderr)[-OUTPUT_TAIL:]}
 
 
-PYTEST_CONFIGS = ("pytest.ini", ".pytest.ini", "pyproject.toml", "tox.ini", "setup.cfg")
+def _pytest_config(root: Path) -> str:
+    """The configuration file pytest would accept in `root` itself, in pytest's order, or an empty one.
+
+    pytest.toml, .pytest.toml, pytest.ini and .pytest.ini always count; pyproject.toml counts with a
+    `[tool.pytest]` table, tox.ini with `[pytest]` and setup.cfg with `[tool:pytest]`."""
+    for name in ("pytest.toml", ".pytest.toml", "pytest.ini", ".pytest.ini"):
+        if (root / name).is_file():
+            return str(root / name)
+    pyproject = root / "pyproject.toml"
+    if pyproject.is_file():
+        try:
+            tool = tomllib.loads(pyproject.read_text(encoding="utf-8")).get("tool", {})
+        except (tomllib.TOMLDecodeError, UnicodeDecodeError):
+            tool = {}
+        if isinstance(tool, dict) and "pytest" in tool:
+            return str(pyproject)
+    for name, section in (("tox.ini", "pytest"), ("setup.cfg", "tool:pytest")):
+        path = root / name
+        if path.is_file():
+            parser = configparser.ConfigParser(interpolation=None)
+            try:
+                parser.read(path, encoding="utf-8")
+            except (configparser.Error, UnicodeDecodeError):
+                continue
+            if parser.has_section(section):
+                return str(path)
+    return os.devnull
 
 
 def pytest(config: Config, target: str) -> dict:
     """Run one pytest target with its root directory, configuration and conftest files taken from
     `config.root` only: nothing above it, such as a working tree around the candidate copy, is read."""
     root = str(config.root)
-    pinned = ["--rootdir", root, "--confcutdir", root]
-    if not any((config.root / name).is_file() for name in PYTEST_CONFIGS):
-        pinned += ["-c", os.devnull]
+    pinned = ["--rootdir", root, "--confcutdir", root, "-c", _pytest_config(config.root)]
     return _run(config, [config.python or sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
                          *pinned, target])
 

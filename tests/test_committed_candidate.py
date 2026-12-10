@@ -71,7 +71,13 @@ def test_test_step_reports_untracked_code_without_refusing(project):
     outcome = steps.test(project.config(), project.root / spec)
     assert (outcome["status"], outcome["verdict"]) == ("COMPLETE", "APPROVED"), outcome
     assert outcome["uncommitted_code_paths"] == ["tests/conftest.py"]
-    assert outcome["commit"] == project.git("rev-parse", "HEAD")
+    commit = project.git("rev-parse", "HEAD")
+    assert outcome["commit"] == commit
+    digest = gitio.code_digest(gitio.code_paths(gitio.tree(project.root, commit),
+                                                *(lambda c: (c.code_include, c.code_exclude))(project.config())))
+    seal = read_json(project.root / spec)["seal"]
+    assert (outcome["code_sha256"], outcome["spec"]) == (digest, seal)
+    assert (project.root / ".vitr" / "tests" / f"{seal}-{digest}.json").is_file()
     assert _no_candidates_left(project)
 
 
@@ -169,6 +175,19 @@ def test_pytest_runner_ignores_working_tree_root_configuration(project):
     project.write("pytest.ini", "[pytest]\naddopts = --definitely-not-an-option\n")
     outcome = steps.test(project.config(), project.root / spec)
     assert (outcome["status"], outcome["verdict"]) == ("COMPLETE", "APPROVED"), outcome
+    (project.root / "pytest.ini").unlink()
+    (project.root / "conftest.py").unlink()
+    project.write("pyproject.toml", "[project]\nname = 'sample'\n")
+    project.commit("pyproject without a pytest section")
+    project.write("pytest.ini", "[pytest]\naddopts = --definitely-not-an-option\n")
+    outcome = steps.test(project.config(), project.root / spec)
+    assert (outcome["status"], outcome["verdict"]) == ("COMPLETE", "APPROVED"), outcome
+    (project.root / "pytest.ini").unlink()
+    assert runners._pytest_config(project.root) == os.devnull
+    project.write("tox.ini", "[pytest]\ntestpaths = tests\n")
+    assert runners._pytest_config(project.root) == str(project.root / "tox.ini")
+    project.write("pyproject.toml", "[tool.pytest.ini_options]\ntestpaths = ['tests']\n")
+    assert runners._pytest_config(project.root) == str(project.root / "pyproject.toml")
     with mock.patch.object(runners, "_run", return_value={"outcome": "passed"}) as run:
         runners.pytest(project.config(), "tests/test_app.py")
     command = run.call_args.args[1]
