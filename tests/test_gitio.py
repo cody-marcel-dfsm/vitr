@@ -395,7 +395,11 @@ def test_own_commits_parser():
                   (mid, "other\n\nSpec: specs/b.json", ["src/b.py"]),
                   (old, "own\n\nSpec: specs/a.json\n\nCo-Authored-By: x", ["src/a.py", "specs/a.json", "src/b.py"]))
     own = gitio.parse_own_commits(output, "specs/a.json", ("src/**", "specs/**"), (), ("specs/**",))
-    assert own == [(old, ["src/a.py", "src/b.py"])], "oldest first; spec-only and other specifications' commits excluded"
+    assert own == [(old, ["specs/a.json", "src/a.py", "src/b.py"])], \
+        "oldest first; spec-only and other specifications' commits never qualify; a qualifying commit keeps every code path"
+    gone = _log((new, "Spec: specs/a.json", ["specs/moved.py", "src/kept.py"]))
+    assert gitio.parse_own_commits(gone, "specs/a.json", ("src/**", "specs/**"), (), ("specs/**",)) == [
+        (new, ["specs/moved.py", "src/kept.py"])], "a code path leaving or inside the specs directory stays in the diff"
     assert gitio.parse_own_commits(output, "specs/a.json", ("src/**",), ("src/b.py",), ("specs/**",)) == [(old, ["src/a.py"])]
     assert gitio.parse_own_commits("", "specs/a.json", ("src/**",), (), ()) == []
     calls = []

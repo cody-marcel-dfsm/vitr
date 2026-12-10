@@ -99,13 +99,14 @@ def _log_records(output: str) -> list[tuple[str, str, list[str]]]:
 
 def parse_own_commits(output: str, path: str, include: tuple[str, ...], exclude: tuple[str, ...],
                       ignore: tuple[str, ...]) -> list[tuple[str, list[str]]]:
-    """A specification's own commits from `SPECIFICATION_LOG` output, oldest first, each with the
-    code paths it changes: the commits with a `Spec:` line naming `path` that change a code path
-    outside the `ignore` patterns (the specifications directory)."""
+    """A specification's own commits from `SPECIFICATION_LOG` output, oldest first, each with every
+    code path it changes: the commits with a `Spec:` line naming `path` that change a code path
+    outside the `ignore` patterns (the specifications directory). `ignore` decides only whether a
+    commit qualifies; a qualifying commit's code paths are all kept for its diff."""
     own = []
     for commit, message, changed in _log_records(output):
-        code = sorted(p for p in changed if matches(p, include) and not matches(p, exclude) and not matches(p, ignore))
-        if code and path in spec_lines(message):
+        code = sorted(p for p in changed if matches(p, include) and not matches(p, exclude))
+        if any(not matches(p, ignore) for p in code) and path in spec_lines(message):
             own.append((commit, code))
     return own[::-1]
 
