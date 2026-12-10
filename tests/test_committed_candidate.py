@@ -184,6 +184,11 @@ def test_pytest_runner_ignores_working_tree_root_configuration(project):
     assert (outcome["status"], outcome["verdict"]) == ("COMPLETE", "APPROVED"), outcome
     (project.root / "pytest.ini").unlink()
     assert runners._pytest_config(project.root) == os.devnull
+    project.write("tox.ini", "[tox]\nenvlist = py\n")
+    project.write("setup.cfg", "[metadata]\nname = sample\n")
+    assert runners._pytest_config(project.root) == os.devnull, "sections other than pytest's never count"
+    project.write("setup.cfg", "[tool:pytest]\ntestpaths = tests\n")
+    assert runners._pytest_config(project.root) == str(project.root / "setup.cfg")
     project.write("tox.ini", "[pytest]\ntestpaths = tests\n")
     assert runners._pytest_config(project.root) == str(project.root / "tox.ini")
     project.write("pyproject.toml", "[tool.pytest.ini_options]\ntestpaths = ['tests']\n")
@@ -205,3 +210,15 @@ def test_documents_and_skill_describe_the_committed_candidate():
     assert "differs fails with `ERROR`" not in design
     assert "Running the committed candidate" in design
     assert "project's environment" in design
+
+
+def test_committed_pytest_section_is_honored_in_the_copy(project):
+    spec = _propose(project)
+    project.write("pyproject.toml", "[tool.pytest.ini_options]\naddopts = '--strict-markers'\n"
+                  "markers = ['committed: a marker the committed configuration declares']\n")
+    project.write("tests/test_marker.py", "import pytest\n\n@pytest.mark.committed\ndef test_marked():\n    pass\n")
+    project.commit("committed pytest section")
+    project.write("pyproject.toml", "[tool.pytest.ini_options]\naddopts = '--definitely-not-an-option'\n")
+    outcome = steps.test(project.config(), project.root / spec)
+    assert (outcome["status"], outcome["verdict"]) == ("COMPLETE", "APPROVED"), outcome
+    assert outcome["uncommitted_code_paths"] == []
