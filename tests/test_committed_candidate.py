@@ -214,11 +214,9 @@ def test_documents_and_skill_describe_the_committed_candidate():
 
 def test_committed_pytest_section_is_honored_in_the_copy(project):
     spec = _propose(project)
-    project.write("pyproject.toml", "[tool.pytest.ini_options]\naddopts = '--strict-markers'\n"
-                  "markers = ['committed: a marker the committed configuration declares']\n")
-    project.write("tests/test_marker.py", "import pytest\n\n@pytest.mark.committed\ndef test_marked():\n    pass\n")
-    project.commit("committed pytest section")
-    project.write("pyproject.toml", "[tool.pytest.ini_options]\naddopts = '--definitely-not-an-option'\n")
+    project.write("pyproject.toml", "[tool.pytest.ini_options]\nrequired_plugins = 'vitr-plugin-that-is-not-installed'\n")
+    project.commit("committed pytest section that cannot be met")
+    project.write("pyproject.toml", "[project]\nname = 'sample'\n")
     outcome = steps.test(project.config(), project.root / spec)
-    assert (outcome["status"], outcome["verdict"]) == ("COMPLETE", "APPROVED"), outcome
-    assert outcome["uncommitted_code_paths"] == []
+    assert (outcome["status"], outcome["verdict"]) == ("COMPLETE", "REJECTED"), outcome
+    assert "vitr-plugin-that-is-not-installed" in outcome["tests"][0]["output"]
