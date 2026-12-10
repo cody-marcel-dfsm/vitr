@@ -80,6 +80,8 @@ def _target_safety(config: Config, target: str, *, selectors: bool) -> list[str]
         return ["target must name one nonblank test path without NUL"]
     if not selectors and "::" in target:
         return ["node test targets do not accept pytest :: selectors"]
+    if not selectors and any(character in target for character in "*?[]{}"):
+        return ["node test targets must name one literal path without glob metacharacters"]
     path = target.split("::", 1)[0] if selectors else target
     if not path.strip() or path.startswith("-"):
         return ["target must be a test path, not an option or empty selector"]

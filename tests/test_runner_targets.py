@@ -224,3 +224,28 @@ def test_unsafe_legacy_targets_never_execute_live_working_tree(project, runner_n
         checked = steps.check(project.config(), base)
     assert tested["verdict"] == checked["verdict"] == "REJECTED", (tested, checked)
     assert tested["tests"][0]["outcome"] == "failed"
+
+
+@pytest.mark.parametrize("target", ["{tests/sample.js,/etc/hostname}", "tests/missing-*.js",
+                                     "tests/[ab].js", "tests/literal?.js"])
+def test_node_globs_are_rejected_before_seal_and_historical_execution(project, target):
+    project.write("vitr.toml", (project.root / "vitr.toml").read_text().replace('runner = "pytest"', 'runner = "node"'))
+    project.write("tests/sample.js", "require('node:test')('sample', () => {});\n")
+    # Existing filenames with glob characters must receive the same rejection: Node
+    # interprets their spelling as a glob and may add targets beyond that literal file.
+    if target.startswith("tests/"):
+        project.write(target, "throw new Error('must not execute')\n")
+    assert proposed(project, answer(target, [target]))["verdict"] == "REJECTED"
+    base = project.head()
+    valid = proposed(project, answer("tests/sample.js"))
+    path = Path(valid["spec"])
+    document = read_json(path)
+    document["tests"][0]["target"] = target
+    from vitr.canonical import write_json
+    write_json(path, spec.sealed(document))
+    project.commit("historical glob fixture")
+    with mock.patch.object(runners, "_run", side_effect=AssertionError("glob execution must never start")):
+        tested = steps.test(project.config(), path)
+        checked = steps.check(project.config(), base)
+    assert tested["verdict"] == checked["verdict"] == "REJECTED"
+    assert "glob metacharacters" in tested["tests"][0]["output"]
