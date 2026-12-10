@@ -301,3 +301,21 @@ class SkillsAndMcpTests(ProjectCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReplacementShapeTests(ProjectCase):
+    def test_replaces_shape_preserves_contract_and_seal(self):
+        from vitr.canonical import write_json
+        result, _ = self.propose(proposal_answer())
+        original = read_json(Path(result["spec"]))
+        self.assertEqual(specs.verify(original, self.config), [])
+        for value in ["a" * 64, "0" * 64]:
+            document = specs.sealed({**original, "replaces": value})
+            self.assertEqual(specs.verify(document, self.config), [])
+            self.assertEqual(document["kind"], "vitr-spec/1")
+        for value in [None, [], {}, 7, "", "a" * 63, "a" * 65, "A" * 64,
+                      " " + "a" * 64, "a" * 64 + "\n", "g" * 64]:
+            with self.subTest(value=value):
+                document = specs.sealed({**original, "replaces": value})
+                self.assertEqual(specs.verify(document, self.config),
+                                 ["replaces must be a 64-character lowercase hexadecimal seal"])

@@ -1,0 +1,104 @@
+{
+  "acceptance": [
+    {
+      "criterion": "An optional replaces value must be a string containing exactly 64 lowercase hexadecimal characters. Specifications without replaces continue to verify; verification preserves seals and the vitr-spec/1 version.",
+      "id": "A1"
+    },
+    {
+      "criterion": "Check indexes declared seal identities and replaces links from every JSON specification in the resolved candidate's configured specification directory. Only undirected components containing an added or modified specification participate. Unchanged disconnected documents, including invalid documents and duplicate identities, do not affect the result. Malformed changed JSON rejects individually; malformed unchanged JSON cannot satisfy a predecessor.",
+      "id": "A2"
+    },
+    {
+      "criterion": "Every document in a participating component verifies. Unknown predecessors, duplicate seal identities, forks, cycles, malformed replaces values and invalid specifications reject the entire component before any target from that component is scheduled. All affected entries identify offending paths or identities, have test null and omit replaced_by.",
+      "id": "A3"
+    },
+    {
+      "criterion": "Each fully valid participating chain runs only its surviving tip, including an unchanged successor of a changed intermediate. Unrelated participating components run independently, including when another component rejects. Retired tests are never scheduled solely because their specifications participate.",
+      "id": "A4"
+    },
+    {
+      "criterion": "The existing top-level check shape is preserved. specs lists every participating path and malformed changed path in sorted order, retaining path, seal, problems and test. Valid retired entries alone add replaced_by containing the immediate successor seal and retain test null. Active tips omit replaced_by. Approval requires no problems and every entry either verified retirement or a passing active-tip test.",
+      "id": "A5"
+    },
+    {
+      "criterion": "Active-tip targets retain distinct-target sharing in first-appearance order, one confined committed-candidate copy, per-specification outcome recording and cleanup. Missing runners, interpreter startup failures and unavailable confinement remain ERROR without approval or substituted execution. Retirement creates no synthetic historical test results and does not rewrite retired results.",
+      "id": "A6"
+    },
+    {
+      "criterion": "Graph discovery, validation and execution use the candidate commit resolved once at check startup. Working-tree changes, later commits and specification files outside that candidate do not alter the graph or selected targets. CLI and MCP return identical replacement-aware results.",
+      "id": "A7"
+    },
+    {
+      "criterion": "The design explicitly amends The sealed specification and The range check with full approved supersession, exact graph membership, validation, scheduling and result contracts. A successor carries all surviving acceptance and test obligations. Architecture assigns specification validation and graph resolution to spec.py and range orchestration to steps.py; transports retain no behavior. Documentation and sealed specifications contain only generic project-independent content.",
+      "id": "A8"
+    }
+  ],
+  "base": "9fb3c0006f03dd8268851a88c50b698a040ad866",
+  "change_class": "bug_fix",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract"
+    ]
+  },
+  "data_types": [
+    "vitr-spec/1 optional replaces field: exact lowercase SHA-256 seal",
+    "Internal candidate specification identity graph and component validation results",
+    "Check specification entry: optional replaced_by immediate-successor seal"
+  ],
+  "findings": [],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0003-reviews-bind-to-code.md",
+    "Vault/docs/decisions/0004-clean-open-source-design.md",
+    "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md",
+    "Vault/docs/decisions/0010-one-repository-per-project.md"
+  ],
+  "scope": [
+    "src/vitr/spec.py",
+    "src/vitr/steps.py",
+    "tests/test_check.py",
+    "tests/test_core.py",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/specs/active-specification-replacement-chains.json"
+  ],
+  "seal": "662463862d6c7c2ed2bea193ed604dcff699a9660deb4c341654381756211f38",
+  "stamp": {
+    "engine": "codex",
+    "model": "gpt-6.1-sol",
+    "time": "2026-12-10T20:02:41Z",
+    "vitr": "0.0.1.dev0"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Add direct verification cases for absent, valid, uppercase, wrong-length, whitespace, newline and non-string replaces values, using resealed documents to distinguish shape validation from seal failure.",
+      "target": "tests/test_core.py"
+    },
+    {
+      "covers": [
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Add regressions for exact A/B/C entries, multi-hop retirement, unchanged predecessors and successors, unchanged sibling forks, connected and disconnected duplicate identities, malformed JSON and replaces values, unknown identities, cycles, invalid unchanged ancestors reported by path, independent execution after component rejection, shared active targets, untouched retired records, failure and confinement behavior, normalized directories, named-commit isolation and CLI/MCP parity. Together these exercise the amended documented contract.",
+      "target": "tests/test_check.py"
+    }
+  ],
+  "title": "Active specification replacement chains",
+  "verdict": "APPROVED"
+}

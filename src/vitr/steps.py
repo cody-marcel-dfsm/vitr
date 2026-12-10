@@ -536,7 +536,7 @@ def test(config: Config, path: Path, context: str = "implementation") -> dict[st
 
 def check(config: Config, base: str, context: str = "implementation", commit: str = "HEAD") -> dict[str, Any]:
     """The build's check of a range: code changed from `base` to `commit` (HEAD by default)
-    needs a changed specification, and every changed specification must verify and pass its tests.
+    needs a changed specification; verified replacement components run their surviving tips.
 
     `commit` is resolved once when the step starts. Specifications are read from it and
     tests run in a copy of it, so uncommitted work and commits made in the checkout while
@@ -560,22 +560,19 @@ def check(config: Config, base: str, context: str = "implementation", commit: st
                   "uncommitted_code_paths": uncommitted}
         if code_paths and not spec_paths:
             result["problems"].append("code changed without a specification: " + ", ".join(code_paths))
-        tested = []  # (entry, document) of every valid specification, whose tests run below
-        for relative in spec_paths:
-            try:
-                document = json.loads(gitio.show(config.root, commit, relative))
-            except ValueError as error:
-                result["specs"].append({"path": relative, "seal": None,
-                                        "problems": [f"not a readable JSON specification: {error}"], "test": None})
-                continue
-            problems = specs.verify(document, config)
-            entry = {"path": relative, "seal": document.get("seal") if isinstance(document, dict) else None,
-                     "problems": problems, "test": None}
-            if not problems:
-                if not config.runner:
-                    raise VitrError(f"The tests of {relative} did not complete: [tests] runner is not set in vitr.toml")
-                tested.append((entry, document))
-            result["specs"].append(entry)
+        documents, read_problems = {}, {}
+        if spec_paths:
+            for relative in sorted(p for p in after if p.startswith(directory) and p.endswith(".json")):
+                try:
+                    documents[relative] = json.loads(gitio.show(config.root, commit, relative))
+                except ValueError as error:
+                    read_problems[relative] = [f"not a readable JSON specification: {error}"]
+            result["specs"] = specs.replacement_entries(documents, read_problems, spec_paths, config)
+        tested = [(entry, documents[entry["path"]]) for entry in result["specs"]
+                  if not entry["problems"] and "replaced_by" not in entry]
+        if tested and not config.runner:
+            names = ", ".join(entry["path"] for entry, _ in tested)
+            raise VitrError(f"The tests of {names} did not complete: [tests] runner is not set in vitr.toml")
         if tested:
             # Every distinct target of the valid specifications runs once on the candidate; each
             # specification's result is recorded from the outcomes of its own targets.
@@ -591,7 +588,8 @@ def check(config: Config, base: str, context: str = "implementation", commit: st
             for entry, document in tested:
                 entry["test"] = _record_tests(config, document, commit, outcomes, seconds, context,
                                               uncommitted)["verdict"]
-        passed = not result["problems"] and all(not s["problems"] and s["test"] == "APPROVED" for s in result["specs"])
+        passed = not result["problems"] and all(not s["problems"] and ("replaced_by" in s or s["test"] == "APPROVED")
+                                                          for s in result["specs"])
         result["verdict"] = "APPROVED" if passed else "REJECTED"
         return result
     except (VitrError, OSError, ValueError) as error:

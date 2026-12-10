@@ -335,3 +335,155 @@ def test_unavailable_confinement_is_error_for_test_and_check(project):
     assert (checked["status"], checked.get("verdict")) == ("ERROR", None), checked
     assert first in checked["message"] and second in checked["message"] and "cannot run read-only" in checked["message"]
     assert not list((project.root / ".vitr" / "tests").glob("*.json")), "no result is recorded"
+
+
+def replacement(project, title, parent=None, target="tests/test_app.py"):
+    """Use the production proposal revision path; never hand-edit a generated seal."""
+    answer = proposal_answer(title=title, tests=[{"id": "T1", "layer": "unit", "target": target,
+                                               "covers": ["A1"], "purpose": "current obligation"}])
+    with ScriptedEngine(answer).patch():
+        result = steps.propose(project.config(), "Revise the current obligations.", "claude",
+                               revise=project.root / parent if parent else None)
+    assert result["verdict"] == "APPROVED", result
+    return Path(result["spec"]).relative_to(project.root).as_posix()
+
+
+def selected(project, base, commit="HEAD"):
+    ran = []
+    with mock.patch("vitr.extensions.runner", return_value=lambda config, target:
+                    ran.append(target) or {"outcome": "passed"}):
+        result = steps.check(project.config(), base, "build", commit)
+    return result, ran
+
+
+def test_replacement_chain_retires_missing_targets_and_preserves_records(project, capsys):
+    base = head(project)
+    a = replacement(project, "A retired", target="tests/deleted_a.py")
+    b = replacement(project, "B retired", a, "tests/deleted_b.py")
+    c = replacement(project, "C active", b)
+    other = replacement(project, "Independent active")
+    project.commit("approved replacement chain and independent obligation")
+    historical = project.root / ".vitr/tests/historical.json"
+    historical.parent.mkdir(parents=True, exist_ok=True)
+    historical.write_text('{"historical": true}\n')
+    result, ran = selected(project, base)
+    assert result["verdict"] == "APPROVED", result
+    assert ran == ["tests/test_app.py"]
+    seals = {p: read_json(project.root / p)["seal"] for p in (a, b, c, other)}
+    expected = [{"path": p, "seal": seals[p], "problems": [], "test": None,
+                 "replaced_by": seals[q]} for p, q in ((a, b), (b, c))]
+    expected += [{"path": p, "seal": seals[p], "problems": [], "test": "APPROVED"} for p in (c, other)]
+    assert result["specs"] == sorted(expected, key=lambda e: e["path"])
+    assert historical.read_text() == '{"historical": true}\n'
+    assert sorted(p.name for p in historical.parent.glob("*.json")) == sorted([
+        "historical.json", *[f"{seals[p]}-{gitio.code_digest(steps._candidate_code(project.config(), head(project)))}.json"
+                             for p in (c, other)]])
+    from vitr import cli
+    with mock.patch("vitr.extensions.runner", return_value=lambda config, target: {"outcome": "passed"}):
+        assert cli.main(["-C", str(project.root), "check", "--base", base, "--context", "build"]) == 0
+        printed = json.loads(capsys.readouterr().out)
+        assert mcp.call(project.root, "check", {"base": base, "context": "build"}) == printed == result
+
+
+def test_unchanged_successor_runs_when_intermediate_changes_and_named_commit_is_fixed(project):
+    a = replacement(project, "Ancestor", target="deleted.py")
+    b = replacement(project, "Middle", a, "deleted-too.py")
+    c = replacement(project, "Current", b)
+    project.commit("chain")
+    base = head(project)
+    # Reformat only: a changed specification can retain its sealed content identity.
+    project.write(b, json.dumps(read_json(project.root / b), indent=4))
+    fixed = project.commit("reformat intermediate")
+    d = replacement(project, "Later", c, "later.py")
+    project.commit("later successor")
+    result, ran = selected(project, base, fixed)
+    assert result["verdict"] == "APPROVED", result
+    assert ran == ["tests/test_app.py"]
+    assert [e["path"] for e in result["specs"]] == sorted([a, b, c])
+    assert d not in [e["path"] for e in result["specs"]]
+
+
+@pytest.mark.parametrize("problem", ["unknown", "fork", "duplicate", "bad-ancestor", "bad-json", "malformed"])
+def test_invalid_component_reports_paths_and_keeps_independent_obligations(project, problem, capsys):
+    a = replacement(project, "Ancestor", target="retired.py")
+    old = read_json(project.root / a)
+    if problem == "fork":
+        replacement(project, "Unchanged sibling", a, "sibling.py")
+    if problem == "duplicate":
+        project.write("specs/duplicate.json", (project.root / a).read_text())
+    if problem == "bad-ancestor":
+        old["title"] = "tampered ancestor"
+        write_json(project.root / a, old)
+    if problem == "bad-json":
+        project.write(a, "{bad JSON")
+    project.commit("historical inputs")
+    base = head(project)
+    # For invalid predecessors construct the new document through sealing of a test fixture;
+    # the proposal path is exercised by the valid chain and fork cases.
+    if problem in ("bad-ancestor", "bad-json", "unknown", "malformed"):
+        from vitr import spec as specifications
+        b = replacement(project, "Invalid component", target="dependent.py")
+        doc = read_json(project.root / b)
+        doc["replaces"] = {"unknown": "0" * 64, "malformed": [],
+                           "bad-ancestor": old["seal"], "bad-json": old["seal"]}[problem]
+        write_json(project.root / b, specifications.sealed(doc))
+    else:
+        b = replacement(project, "Changed successor", a, "dependent.py")
+    independent = replacement(project, "Independent", target="independent.py")
+    project.commit("dependent and independent change")
+    result, ran = selected(project, base)
+    assert result["verdict"] == "REJECTED", result
+    assert ran == ["independent.py"]
+    entries = {e["path"]: e for e in result["specs"]}
+    assert entries[b]["problems"] and entries[b]["test"] is None and "replaced_by" not in entries[b]
+    assert entries[independent]["test"] == "APPROVED"
+    if problem != "bad-json" and problem not in ("unknown", "malformed"):
+        assert a in entries and entries[a]["problems"] and a in str(entries[b]["problems"])
+    if problem == "bad-ancestor":
+        assert "seal does not match" in str(entries[a]["problems"])
+    if problem == "fork":
+        assert "ambiguous replacement fork" in str(entries[b]["problems"])
+    if problem == "duplicate":
+        assert "duplicate specification seal" in str(entries[b]["problems"])
+    from vitr import cli
+    with mock.patch("vitr.extensions.runner", return_value=lambda config, target: {"outcome": "passed"}):
+        assert cli.main(["-C", str(project.root), "check", "--base", base, "--context", "build"]) == 1
+        printed = json.loads(capsys.readouterr().out)
+        assert mcp.call(project.root, "check", {"base": base, "context": "build"}) == printed == result
+
+
+def test_disconnected_invalid_and_duplicate_historical_specs_are_ignored(project):
+    old = replacement(project, "Disconnected")
+    project.write("specs/disconnected-duplicate.json", (project.root / old).read_text())
+    project.write("specs/invalid.json", "{")
+    project.commit("unrelated historical artifacts")
+    base = head(project)
+    current = replacement(project, "Current")
+    project.commit("current change")
+    result, ran = selected(project, base)
+    assert result["verdict"] == "APPROVED", result
+    assert ran == ["tests/test_app.py"]
+    assert [e["path"] for e in result["specs"]] == [current]
+
+
+def test_changed_malformed_json_is_reported_without_hiding_valid_chain(project):
+    base = head(project)
+    project.write("specs/broken.json", "{")
+    a = replacement(project, "Ancestor", target="retired.py")
+    replacement(project, "Current", a)
+    project.commit("malformed JSON and valid chain")
+    result, ran = selected(project, base)
+    assert result["verdict"] == "REJECTED"
+    assert ran == ["tests/test_app.py"]
+    assert "not a readable JSON" in str(result["specs"])
+
+
+def test_cycle_guard_fails_closed_even_if_shape_verifier_accepts_cycle(project):
+    # A real content seal prevents constructing a self-consistent cycle. Exercise the
+    # graph's explicit guard independently, so this invariant survives verifier changes.
+    from vitr import spec as specifications
+    docs = {"specs/a.json": {"seal": "a" * 64, "replaces": "b" * 64},
+            "specs/b.json": {"seal": "b" * 64, "replaces": "a" * 64}}
+    with mock.patch.object(specifications, "verify", return_value=[]):
+        entries = specifications.replacement_entries(docs, {}, ["specs/a.json"], project.config())
+    assert all(e["test"] is None and "replaced_by" not in e and "cycle" in str(e["problems"]) for e in entries)

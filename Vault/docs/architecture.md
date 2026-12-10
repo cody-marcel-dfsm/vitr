@@ -43,7 +43,7 @@ config  corpus   prompt   records   indexes, spec, gitio   support
 | `prompt.py` | Building the reviewer prompt: Vitr's reviewer role, the project's reviewer instructions, the step's instructions, then every input as a labelled data item inside a random fence. |
 | `engines/` | Launching one isolated reviewer process and returning its schema-checked answer and model. |
 | `gitio.py` | Reading a commit without touching the working tree: its file tree, blobs, diffs, an exported copy, an exact candidate copy of the commit's files in a plain directory, the candidate's Git environment in the project's one repository (an index file of the commit beside the copy; the refs, branch and remote settings are the project's environment, outside the code digest), and `confine`, which runs a candidate's tests in a forked child where the project root and the repository's directories (`repository_paths`) are read-only and only the run directory is writable; the project's listed paths; the uncommitted code paths; code path matching and the code digest. |
-| `spec.py` | The seal, the privacy scan and verification of a specification, and `field_values`, which maps a propose answer's `fields` to the sealed `fields` object and names each declared field without one value. |
+| `spec.py` | The seal, the privacy scan and verification of a specification, candidate replacement-graph resolution and component validation, and `field_values`, which maps a propose answer's `fields` to the sealed `fields` object and names each declared field without one value. |
 | `records.py` | The `.vitr/` store: runs, review series, repeats, test results and receipts. |
 | `runners/` | Running one test target and reporting its outcome. |
 | `retrievers/` | The built-in `chroma` vector index: complete builds into the directory Vitr gives it and nearest-first queries. It imports `chromadb` only when a build is made or opened. |
@@ -76,9 +76,13 @@ copy.
 
 **check.** Check the policy and resolve `base` and `HEAD`. Compare their trees for the changed
 code paths and the changed specifications. Reject changed code with no changed specification.
-Read each changed specification from `HEAD` and verify it. For each one that verifies, run its
-tests in one candidate copy of `HEAD` shared by the run, as the `test` step does; a test step that
-does not complete makes the check `ERROR`. Uncommitted code paths are listed and change nothing.
+Read candidate-committed specifications and have `spec.py` resolve and verify replacement components
+touching the changed specifications, including unchanged ancestors and successors. Reject invalid
+components and retain their per-path problems; independent valid components still run. Run each
+valid component's surviving tip in one candidate copy shared by the run, as the `test` step does,
+sharing distinct targets and recording active-tip outcomes only. Retired entries retain immediate
+`replaced_by` evidence and no synthetic test result. A test step that does not complete makes the
+check `ERROR`. Uncommitted code paths are listed and change nothing.
 
 **review.**
 

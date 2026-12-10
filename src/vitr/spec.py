@@ -165,6 +165,10 @@ def verify(spec: Any, config: Config, check_base: bool = True) -> list[str]:
     if any(isinstance(f, dict) and f.get("risk") == "high" and f.get("state") != "resolved" for f in findings):
         problems.append("an approved specification carries an open high-risk finding")
 
+    if "replaces" in spec and (not isinstance(spec["replaces"], str)
+                               or re.fullmatch(r"[0-9a-f]{64}", spec["replaces"]) is None):
+        problems.append("replaces must be a 64-character lowercase hexadecimal seal")
+
     if "fields" in spec:
         fields = spec["fields"]
         if not isinstance(fields, dict):
@@ -189,3 +193,92 @@ def verify(spec: Any, config: Config, check_base: bool = True) -> list[str]:
 def default_path(config: Config, title: str) -> Path:
     slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:60] or "change"
     return config.path(config.specs) / f"{slug}.json"
+
+
+def replacement_entries(documents: dict[str, Any], read_problems: dict[str, list[str]],
+                        changed: list[str], config: Config) -> list[dict[str, Any]]:
+    """Verify candidate components touching the range and mark immediate successors.
+
+    Index declared identities before verification so invalid ancestors, duplicate identities
+    and unchanged siblings cannot disappear from a participating component.
+    """
+    identities: dict[str, list[str]] = {}
+    predecessors: dict[str, str] = {}
+    paths = set(documents) | set(read_problems)
+    adjacent = {path: set() for path in paths}
+    for path, document in documents.items():
+        if isinstance(document, dict):
+            identity = document.get("seal")
+            if isinstance(identity, str):
+                identities.setdefault(identity, []).append(path)
+            parent = document.get("replaces")
+            if isinstance(parent, str):
+                predecessors[path] = parent
+    for members in identities.values():
+        for path in members[1:]:
+            adjacent[members[0]].add(path)
+            adjacent[path].add(members[0])
+    for path, parent in predecessors.items():
+        for other in identities.get(parent, []):
+            adjacent[path].add(other)
+            adjacent[other].add(path)
+
+    entries = {}
+    seen = set()
+    for seed in changed:
+        if seed in seen:
+            continue
+        component, pending = set(), [seed]
+        while pending:
+            path = pending.pop()
+            if path in component:
+                continue
+            component.add(path)
+            pending.extend(adjacent[path] - component)
+        seen.update(component)
+        problems, successors = [], {}
+        for path in sorted(component):
+            document = documents.get(path)
+            errors = read_problems.get(path)
+            if errors is None:
+                errors = verify(document, config)
+            entry = {"path": path, "seal": document.get("seal") if isinstance(document, dict) else None,
+                     "problems": list(errors), "test": None}
+            entries[path] = entry
+            problems.extend(f"{path}: {error}" for error in errors)
+            identity = entry["seal"]
+            if isinstance(identity, str) and len(identities[identity]) > 1:
+                problems.append("duplicate specification seal " + identity + ": " + ", ".join(sorted(identities[identity])))
+            if path in predecessors:
+                parent = predecessors[path]
+                matches = identities.get(parent, [])
+                if not matches:
+                    problems.append(f"{path}: unknown replaces seal {parent}")
+                elif len(matches) == 1:
+                    successors.setdefault(matches[0], []).append(path)
+        for parent, children in sorted(successors.items()):
+            if len(children) > 1:
+                problems.append(f"{parent}: ambiguous replacement fork: " + ", ".join(sorted(children)))
+        # Every node has at most one declared predecessor. Follow it iteratively, avoiding
+        # recursion limits on long histories and retaining an explicit cycle check.
+        finished = set()
+        for path in sorted(component):
+            trail = set()
+            while path not in finished:
+                if path in trail:
+                    problems.append(f"{path}: replacement cycle")
+                    break
+                trail.add(path)
+                matches = identities.get(predecessors.get(path), [])
+                if len(matches) != 1:
+                    break
+                path = matches[0]
+            finished.update(trail)
+        if problems:
+            evidence = "invalid replacement component: " + "; ".join(sorted(set(problems)))
+            for path in component:
+                entries[path]["problems"].append(evidence)
+        else:
+            for parent, children in successors.items():
+                entries[parent]["replaced_by"] = documents[children[0]]["seal"]
+    return [entries[path] for path in sorted(entries)]
