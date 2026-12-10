@@ -135,6 +135,8 @@ Verification neither requires nor rejects the retired `api_version` and `api_ver
 ```
 
 - `change_class` comes from the project's list, for example `docs`, `bug_fix` and `feature`.
+- Each target is one runner-specific argument. A runner may expose `validate_target(config, target, scope) -> list[str]`; proposal completion preserves the original model answer, asks the actual configured runner to validate every target before constructing/sealing a specification, and adds one high-risk `requirement_gap` per returned problem with test id, unchanged target, runner and reason. Findings aggregate with model findings, required fields and project checks. Invalid targets reject without issuing a specification. Missing installed runners, validator failures and invalid hook results return `ERROR` with original answer/failure evidence retained; validation never executes tests or substitutes another runner. A runner without this optional hook, or no configured runner, retains existing behavior; incomplete model answers remain incomplete. Historical seal verification never depends on live target files or hooks.
+- Built-in pytest targets name existing files/directories inside the project root, optionally followed by `::` selectors (parameter spaces remain intact); selector existence is not checked. Node targets use its own file/directory argument and reject pytest selectors. Absent prospective paths require exact literal scope declarations; broad globs do not declare future files. Prose, command prefixes, options and undeclared absent paths reject. Existing paths with spaces remain valid.
 - Every acceptance criterion is covered by at least one test. The project's layer rules apply, for example features need functional and integration tests.
 - The seal is `sha256("vitr-spec/1\0" + canonical JSON of every other field)`. It detects accidental edits. Authenticity comes from Git history.
 - A specification never contains secrets, personal data or verbatim private corpus text. Vitr scans for these before sealing.
@@ -426,7 +428,7 @@ Vitr discovers extensions through Python entry points:
 
 - `vitr.engines`: reviewer process adapters.
 - `vitr.retrievers`: index kinds, such as vector indexes (`chroma` ships with Vitr). See Indexes.
-- `vitr.runners`: test runners that run a specification's tests and record per-test results (`pytest` and `node --test` ship with Vitr; `pytest` starts `[tests] python` when it is set).
+- `vitr.runners`: test runners that run a specification's tests and record per-test results; an optional callable attribute `validate_target(config, target, scope) -> list[str]` defines that runner's pre-seal target contract without executing tests (`pytest` and `node --test` ship with Vitr; `pytest` starts `[tests] python` when it is set).
 - `vitr.checks`: deterministic checks a project adds to proposal and review steps. Their findings carry no `in_previous_candidate`: origin `initial` in round 1 and `unclassified` after.
 
 ## Commands

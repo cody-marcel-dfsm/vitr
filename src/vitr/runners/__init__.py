@@ -66,3 +66,41 @@ def pytest(config: Config, target: str) -> dict:
 
 def node(config: Config, target: str) -> dict:
     return _run(config, ["node", "--test", target])
+
+
+def _path_problems(config: Config, target: str, scope: list[str], *, selectors: bool) -> list[str]:
+    """Validate a runner's single path argument without importing or executing tests."""
+    if not isinstance(target, str) or not target.strip():
+        return ["target must name one nonblank test path"]
+    if not selectors and "::" in target:
+        return ["node test targets do not accept pytest :: selectors"]
+    path = target.split("::", 1)[0] if selectors else target
+    if not path or path.startswith("-"):
+        return ["target must be a test path, not an option or empty selector"]
+    root = config.root.resolve()
+    candidate = (root / path).resolve()
+    try:
+        relative = candidate.relative_to(root).as_posix()
+    except ValueError:
+        return ["test path must stay inside the project root"]
+    if candidate.is_file() or candidate.is_dir():
+        return []
+    # Only exact declarations admit a future path; broad source globs do not turn
+    # misspelled existing targets into prospective tests.
+    declared = any(value.rstrip("/") in (path.rstrip("/"), relative) for value in scope)
+    command = path.split(None, 1)[0] in ("pytest", "python", "python3", "node", "npm", "npx", "sh", "bash")
+    if declared and not command and ("/" in path or Path(path).suffix):
+        return []
+    return [f"test path {path!r} does not exist and is not an exact declared future test path"]
+
+
+def _pytest_target(config: Config, target: str, scope: list[str]) -> list[str]:
+    return _path_problems(config, target, scope, selectors=True)
+
+
+def _node_target(config: Config, target: str, scope: list[str]) -> list[str]:
+    return _path_problems(config, target, scope, selectors=False)
+
+
+pytest.validate_target = _pytest_target
+node.validate_target = _node_target

@@ -45,7 +45,7 @@ config  corpus   prompt   records   indexes, spec, gitio   support
 | `gitio.py` | Reading a commit without touching the working tree: its file tree, blobs, diffs, each specification's own commit in a range, an exported copy, an exact candidate copy of the commit's files in a plain directory, the candidate's Git environment in the project's one repository (an index file of the commit beside the copy; the refs, branch and remote settings are the project's environment, outside the code digest), and `confine`, which runs a candidate's tests in a forked child where the project root and the repository's directories (`repository_paths`) are read-only and only the run directory is writable; the project's listed paths; the uncommitted code paths; code path matching and the code digest. |
 | `spec.py` | The seal, the privacy scan and verification of a specification, candidate replacement-graph resolution and component validation, and `field_values`, which maps a propose answer's `fields` to the sealed `fields` object and names each declared field without one value. |
 | `records.py` | The `.vitr/` store: runs, review series, repeats, test results and receipts. |
-| `runners/` | Running one test target and reporting its outcome. |
+| `runners/` | Running one test target and reporting its outcome; optional runner-owned `validate_target(config, target, scope)` pre-seal contracts. |
 | `retrievers/` | The built-in `chroma` vector index: complete builds into the directory Vitr gives it and nearest-first queries. It imports `chromadb` only when a build is made or opened. |
 | `skills.py`, `init.py` | Installing and bundling the client skills, and writing a starter project. |
 | `reviewer/`, `schemas/` | Package data given only to the reviewer: its role, step instructions and response schemas. |
@@ -58,7 +58,7 @@ and open the run. The reviewer answers the prompt and the run completes with the
 
 **propose.** Check the policy, resolve `HEAD` as the base, gather the corpus for the proposal,
 build the prompt, and open the run. The reviewer answers the prompt. Add a `requirement_gap` for each declared specification field
-without one value. Number the findings, settling each `design_conflict` and `requirement_gap` as
+without one value. Validate every target through the configured runner's optional hook, aggregating exact requirement gaps before sealing and preserving the original answer. Number the findings, settling each `design_conflict` and `requirement_gap` as
 high risk. With no open high-risk finding, build the
 specification, seal it, verify it and scan it for private content. A failed check returns
 `INCOMPLETE` with the problems and keeps the unsealed draft in the run directory. A passing

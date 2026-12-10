@@ -33,6 +33,9 @@ When nothing high-risk blocks, write the specification the implementer builds to
 - `acceptance`: observable behaviors that must hold, each with an id (A1, A2, ...).
 - `tests`: the tests that prove them. Every criterion is covered by at least one test, and each
   test names its layer, a runner-specific target, the criteria it covers and its purpose.
+  Each target is the single argument the configured runner accepts, such as a pytest path or
+  node id, never a shell command or prose. Explicitly name each prospective absent test path
+  as an exact literal scope entry. Runner-owned validation checks targets before sealing.
 - `data_types`: types the change introduces or changes.
 - `classifications`: protected effects from the project's list, and authentication impact.
 

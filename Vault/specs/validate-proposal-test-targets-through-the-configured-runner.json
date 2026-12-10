@@ -1,0 +1,117 @@
+{
+  "acceptance": [
+    {
+      "criterion": "Runner extensions may expose validate_target(config, target, scope) -> list[str]. Complete proposal answers dispatch validation through the actual configured runner before specification construction or sealing. A runner without the hook, or no configured runner, retains existing proposal behavior.",
+      "id": "A1"
+    },
+    {
+      "criterion": "Every returned target problem becomes a high-risk requirement_gap identifying its test id, unchanged target, configured runner and reason. All tests and all returned problems are assessed together with existing model findings, required-field gaps and project checks. Any high-risk finding rejects without issuing a specification.",
+      "id": "A2"
+    },
+    {
+      "criterion": "The schema-valid original answer remains recorded unchanged before target validation. Missing installed runners and validator execution failures produce ERROR with no approval or specification, preserve the original answer and failure evidence, and never substitute validation or execute tests. Incomplete model answers remain incomplete.",
+      "id": "A3"
+    },
+    {
+      "criterion": "The pytest validator splits only the first ::, preserves the original selector and parameter spaces, and accepts a nonblank path without a leading option when it names an existing regular file or directory under config.root. An absent root-relative test file or directory is accepted only when its path is explicitly declared by an exact literal scope entry. Selector existence is not checked. Spaces in valid paths are accepted; prose, command-prefixed targets and absent undeclared paths are rejected with specific evidence.",
+      "id": "A4"
+    },
+    {
+      "criterion": "The node validator applies its own one-argument file or directory target contract, accepts supported existing paths or explicitly scoped future test paths, and rejects pytest selectors, command prefixes, prose and absent undeclared paths. Built-in validation performs no collection, imports or test execution.",
+      "id": "A5"
+    },
+    {
+      "criterion": "CLI and MCP proposal completion return equivalent target-validation results through steps.py. Custom runner hooks determine their own target semantics; built-in rules are not applied to other runners.",
+      "id": "A6"
+    },
+    {
+      "criterion": "Historical specifications and seals remain unchanged and verify independently of current target existence and runner hooks. The vitr-spec/1 format and package version remain unchanged.",
+      "id": "A7"
+    },
+    {
+      "criterion": "The proposal lifecycle, runner extension contract, architecture ownership and reviewer proposal instructions document the optional hook, exact runnable targets, literal future-path declarations, aggregated findings and honest failure behavior.",
+      "id": "A8"
+    }
+  ],
+  "base": "480634bca2a87f3b849a1a832409bb223e18bf54",
+  "change_class": "bug_fix",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract"
+    ]
+  },
+  "data_types": [
+    "Optional runner callable attribute validate_target(config, target, scope) -> list[str]",
+    "Existing requirement_gap findings populated with runner target-validation evidence"
+  ],
+  "findings": [],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md#Lifecycle",
+    "Vault/docs/design/review-process.md#Findings",
+    "Vault/docs/design/review-process.md#The sealed specification",
+    "Vault/docs/design/review-process.md#Engines",
+    "Vault/docs/design/review-process.md#Extension points",
+    "Vault/docs/decisions/0003-reviews-bind-to-code.md",
+    "Vault/docs/decisions/0007-calling-agent-is-the-engine.md",
+    "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md",
+    "Vault/docs/decisions/0010-one-repository-per-project.md"
+  ],
+  "scope": [
+    "src/vitr/runners/__init__.py",
+    "src/vitr/steps.py",
+    "src/vitr/reviewer/propose.md",
+    "tests/test_core.py",
+    "tests/test_check.py",
+    "tests/test_runner_targets.py",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/specs/*.json"
+  ],
+  "seal": "dbffed795afd0f3c8c32c278f666d97206fa35ce42df015fd98926ec33ec6f94",
+  "stamp": {
+    "engine": "codex",
+    "model": "gpt-6.1-sol",
+    "time": "2026-12-10T20:22:39Z",
+    "vitr": "0.0.1.dev0"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Exercise the built-in target matrices, selectors and parameter spaces, existing and future paths, literal versus glob scope entries, configured custom runner dispatch, absent hooks and runners, aggregated findings, raw answer retention, loader and hook failures, incomplete answers, CLI/MCP parity, absence of execution, historical verification and documented contracts.",
+      "target": "tests/test_runner_targets.py"
+    },
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Run the full existing suite with the new regressions to confirm proposal, verification, extension, transport and committed-candidate behavior remains compatible.",
+      "target": "tests/"
+    }
+  ],
+  "title": "Validate proposal test targets through the configured runner",
+  "verdict": "APPROVED"
+}
