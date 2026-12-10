@@ -143,7 +143,7 @@ def test_policy_and_extension_checks_use_defensive_effective_candidate(project):
     assert_preserved(before, read_json(Path(result["spec"])))
 
 
-@pytest.mark.parametrize("case", ["uncommitted", "changed", "seal", "json", "old-base"])
+@pytest.mark.parametrize("case", ["uncommitted", "changed", "seal", "json", "old-base", "missing", "shape", "class"])
 def test_original_authenticity_and_validation_fail_before_reviewer(project, case):
     path, before = original(project, commit=case != "uncommitted")
     if case == "changed":
@@ -153,6 +153,12 @@ def test_original_authenticity_and_validation_fail_before_reviewer(project, case
         write_json(path, {**before, "title": "tampered"})
     elif case == "json":
         path.write_text("{")
+    elif case == "missing":
+        path.unlink()
+    elif case == "shape":
+        write_json(path, [])
+    elif case == "class":
+        write_json(path, spec.sealed({**before, "change_class": "undefined"}))
     elif case == "old-base":
         write_json(path, spec.sealed({**before, "base": "f" * 40}))
         project.commit("controlled invalid old-base fixture")
@@ -267,3 +273,31 @@ def test_default_freeform_revision_still_uses_model_content(project):
     after = read_json(Path(result["spec"]))
     assert after["title"] == response["title"] and after["references"] == response["references"]
     assert "revision_mode" not in result and after["replaces"] == before["seal"]
+
+
+@pytest.mark.parametrize("decision", ["approve", "reject", "incomplete"])
+def test_real_transports_share_fixed_candidate_decisions_and_raw_evidence(project, capsys, decision):
+    path, before = original(project)
+    response = drift()
+    if decision == "reject":
+        response["findings"] = [finding("high")]
+    elif decision == "incomplete":
+        response.update(status="INCOMPLETE", missing="More evidence required")
+    proposal = project.root / "proposal.md"
+    proposal.write_text("Independent fixed-candidate decision.\n")
+    options = ["--revise", str(path), "--base", project.head(), "--base-only", "--out", "specs/cli-successor.json"]
+    with ScriptedEngine(response, model="current-model").patch():
+        assert cli.main(["-C", str(project.root), "propose", str(proposal), "--engine", "claude", *options]) == {
+            "approve": 0, "reject": 1, "incomplete": 2}[decision]
+    printed = json.loads(capsys.readouterr().out)
+    pending = mcp.call(project.root, "propose", {"proposal": proposal.read_text(), "revise": str(path),
+        "base": project.head(), "base_only": True, "out": "specs/mcp-successor.json"})
+    result = mcp.call(project.root, "propose", {"run": pending["run"], "answer": response, "model": "current-model"})
+    for key in ("status", "verdict", "missing", "findings", "revision_mode", "preserved_from"):
+        assert printed.get(key) == result.get(key), key
+    assert_closed(project, printed, response)
+    assert_closed(project, result, response)
+    if decision == "approve":
+        assert_preserved(before, read_json(Path(printed["spec"])))
+        assert_preserved(before, read_json(Path(result["spec"])))
+    assert read_json(path) == before
