@@ -5,9 +5,13 @@ import codecs
 import contextlib
 import contextvars
 import hashlib
+import hmac
+import io
 import json
+import locale
 import os
 import re
+import secrets
 import shutil
 import stat
 import subprocess
@@ -201,7 +205,8 @@ def run(root, command):
         raise VitrError(f"Could not start {command[0]}: {error}") from error
 
     def drain(pipe, item):
-        decoder = codecs.getincrementaldecoder("utf-8")("replace")
+        decoder = io.IncrementalNewlineDecoder(
+            codecs.getincrementaldecoder(locale.getpreferredencoding(False))("replace"), translate=True)
         try:
             while True:
                 data = pipe.read(65536)
@@ -244,8 +249,6 @@ def run(root, command):
     code = process.wait()
     for worker in workers:
         worker.join()
-    if any("PIPE_READ_FAILED" in item["problems"] for item in streams):
-        raise VitrError("Target output capture failed; test outcome is unknown")
     result = {"outcome": "passed" if code == 0 else "failed", "exit": code,
               "output": (streams[0]["tail"] + streams[1]["tail"])[-TAIL:]}
     if context is not None and code != 0:
@@ -354,6 +357,7 @@ def finish(context, config, runner, outcome, tracked):
                     withheld = True
                     problems.append("PRIVACY_VALIDATION_FAILED")
         if withheld:
+            outcome["output"] = "Diagnostic output withheld by project privacy policy"
             for child in context.directory.iterdir():
                 if child.is_file() or child.is_symlink():
                     child.unlink()
@@ -365,11 +369,16 @@ def finish(context, config, runner, outcome, tracked):
                     "commit": context.execution.commit, "code_sha256": context.execution.code_digest,
                     "outcome": "failed", "exit": outcome.get("exit"), "artifacts": artifacts,
                     "state": "UNKNOWN" if problems else "COMPLETE", "problems": sorted(set(problems))}
+        context.execution.sign(document)
         _json(context.directory / "manifest.json", document)
         outcome["_diagnostic"] = document
     except (OSError, ValueError):
-        outcome["_diagnostic"] = {"state": "UNKNOWN", "problems": sorted(set(problems + ["STAGING_UNAVAILABLE"])),
-                                  "artifacts": []}
+        outcome["_diagnostic"] = {"kind": KIND, "execution": context.execution.identity,
+            "target": context.target, "target_sha256": context.key, "runner": context.execution.runner,
+            "commit": context.execution.commit, "code_sha256": context.execution.code_digest,
+            "outcome": "failed", "exit": outcome.get("exit"), "state": "UNKNOWN",
+            "problems": sorted(set(problems + ["STAGING_UNAVAILABLE"])), "artifacts": []}
+        context.execution.sign(outcome["_diagnostic"])
     return outcome
 
 
@@ -378,11 +387,24 @@ class Execution:
         self.stage = candidate / "diagnostics"
         self.store = state / "diagnostics"
         self.identity = uuid.uuid4().hex
+        self._stage_key = secrets.token_bytes(32)
         self.commit = commit
         self.code_digest = code_digest
         self.runner = runner
         self.targets = targets
         self.tracked = tracked
+
+    def sign(self, document):
+        body = {key: value for key, value in document.items() if key != "stage_mac"}
+        document["stage_mac"] = hmac.new(self._stage_key, canonical(body), hashlib.sha256).hexdigest()
+
+    def authentic(self, document):
+        try:
+            body = {key: value for key, value in document.items() if key != "stage_mac"}
+            expected = hmac.new(self._stage_key, canonical(body), hashlib.sha256).hexdigest()
+            return isinstance(document.get("stage_mac"), str) and hmac.compare_digest(expected, document["stage_mac"])
+        except (TypeError, ValueError):
+            return False
 
     def context(self, target, quota, number):
         return Context(self, target, quota, number < MAX_TARGETS)
@@ -433,6 +455,7 @@ class Execution:
                               "target_sha256": sha256(target), "runner": self.runner,
                               "commit": self.commit, "code_sha256": self.code_digest}
             final_document.pop("state", None)
+            final_document.pop("stage_mac", None)
             _json(pending / "manifest.json", final_document)
             _sync(pending)
             final = slot / (self.identity + "-" + sha256(target))
@@ -471,7 +494,7 @@ class Execution:
                     if outcome is None:
                         continue
                     document = {"state": "UNKNOWN", "problems": ["MANIFEST_UNAVAILABLE"], "artifacts": []}
-            valid = (isinstance(document, dict) and document.get("kind") == KIND
+            valid = (isinstance(document, dict) and self.authentic(document) and document.get("kind") == KIND
                      and document.get("execution") == self.identity
                      and document.get("target_sha256") == sha256(target) and document.get("target") == target
                      and document.get("commit") == self.commit and document.get("code_sha256") == self.code_digest

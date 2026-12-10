@@ -1,5 +1,6 @@
 """Failed evidence survives candidate cleanup privately, bounded and hash-bound."""
 import hashlib
+import io
 import json
 import os
 import stat
@@ -77,7 +78,7 @@ def no_candidate(project):
     assert not list((project.root / ".vitr/runs").glob("candidate-*"))
 
 
-def test_complete_separate_failed_streams_survive_cleanup_with_full_prefix_and_provenance(project):
+def test_failed_complete_output_over_4000_bytes_is_retained(project):
     script = "import sys;sys.stdout.write('HEAD-OUT'+('x'*9000));sys.stderr.write('HEAD-ERR'+('y'*7000));sys.exit(7)"
     result = execute(project, script)
     assert result["verdict"] == "REJECTED" and result["tests"][0]["exit"] == 7
@@ -92,7 +93,7 @@ def test_complete_separate_failed_streams_survive_cleanup_with_full_prefix_and_p
     no_candidate(project)
 
 
-def test_passing_targets_keep_only_compact_report(project):
+def test_passing_target_retains_no_payload(project):
     result = execute(project, "print('p'*7000)")
     assert result["verdict"] == "APPROVED"
     assert "diagnostics" not in result["tests"][0]
@@ -100,7 +101,7 @@ def test_passing_targets_keep_only_compact_report(project):
     no_candidate(project)
 
 
-def test_declared_text_logs_require_policy_and_survive_privately(project):
+def test_declared_logs_and_privacy_hook_rules(project):
     script = "from pathlib import Path;Path('generated').mkdir();Path('generated/worker.log').write_text('full child reason');raise SystemExit(1)"
     declared = lambda config, target, outcome: ["generated/worker.log"]
     accepted = execute(project, script, declared, lambda *args: True)
@@ -166,10 +167,22 @@ def test_capture_limit_keeps_known_failure_and_unknown_completeness(project):
     assert sum(a["observed_bytes"] for a in manifest["artifacts"]) >= 20000
 
 
-def test_store_capacity_never_overwrites_prior_failed_evidence(project):
+def test_atomic_private_publication_and_capacity(project):
     path = specification(project)
     with mock.patch.object(diagnostics, "MAX_SLOTS", 1):
-        first = execute(project, "raise SystemExit(1)", path=path)
+        native_rename, native_sync = os.rename, os.fsync
+        renamed = []
+        def publish(source, destination):
+            assert Path(source).name == "pending"
+            assert (Path(source) / "manifest.json").is_file()
+            assert stat.S_IMODE(Path(source).stat().st_mode) == 0o700
+            assert all(stat.S_IMODE(p.stat().st_mode) == 0o600 for p in Path(source).iterdir())
+            renamed.append((source, destination))
+            return native_rename(source, destination)
+        with mock.patch.object(diagnostics.os, "rename", side_effect=publish), \
+                mock.patch.object(diagnostics.os, "fsync", wraps=native_sync) as synced:
+            first = execute(project, "raise SystemExit(1)", path=path)
+        assert len(renamed) == 1 and synced.call_count >= 6
         old_path, _ = bundle(project, first["tests"][0]["diagnostics"])
         old_bytes = old_path.read_bytes()
         second = execute(project, "raise SystemExit(2)", path=path)
@@ -192,7 +205,7 @@ def test_private_write_failure_is_unknown_without_changing_test_exit(project):
     no_candidate(project)
 
 
-def test_later_operational_failure_retains_prior_failed_bundle_on_error(project):
+def test_later_runner_failure_publishes_earlier_bundles(project):
     tests = [{"id": "T1", "layer": "unit", "target": "tests/test_app.py", "covers": ["A1"], "purpose": "first"},
              {"id": "T2", "layer": "unit", "target": "tests/test_app.py::test_add", "covers": ["A1"], "purpose": "second"}]
     path = specification(project, tests)
@@ -238,3 +251,123 @@ def test_real_builtin_pytest_failure_preserves_full_report(project):
     stdout = next(a for a in manifest["artifacts"] if a["kind"] == "stdout")
     assert b"EARLY-REASON" in (saved.parent / stdout["name"]).read_bytes()
     no_candidate(project)
+
+
+def test_unknown_never_passes_or_invents_defect(project):
+    path = specification(project)
+    class BrokenRead:
+        def read(self, size):
+            raise OSError("incomplete observation")
+        def close(self):
+            pass
+    class KnownExit:
+        def __init__(self):
+            self.stdout = BrokenRead()
+            self.stderr = io.BytesIO(b"known stderr")
+        def wait(self):
+            return 7
+    with mock.patch.object(diagnostics.subprocess, "Popen", return_value=KnownExit()):
+        result = execute(project, "unused controlled actor", path=path)
+    assert result["status"] == "COMPLETE" and result["verdict"] == "REJECTED"
+    item = result["tests"][0]
+    assert item["exit"] == 7 and item["outcome"] == "failed"
+    assert item["diagnostics"]["state"] == "UNKNOWN"
+    assert "PIPE_READ_FAILED" in item["diagnostics"]["problems"]
+    assert "INVALID_METADATA" not in item["diagnostics"]["problems"]
+
+
+@pytest.mark.parametrize("cap", ["target", "execution", "bundles", "files"])
+def test_caps_mark_unknown_and_keep_draining(project, cap):
+    if cap == "files":
+        path = specification(project)
+        script = "from pathlib import Path;[Path('log'+str(i)+'.log').write_text('reason') for i in range(3)];raise SystemExit(7)"
+        with mock.patch.object(diagnostics, "MAX_FILES", 4):
+            result = execute(project, script, lambda *args: [f"log{i}.log" for i in range(3)], lambda *args: True, path)
+        item = result["tests"][0]
+        assert item["exit"] == 7 and "FILE_LIMIT" in item["diagnostics"]["problems"]
+        _, manifest = bundle(project, item["diagnostics"])
+        assert len(manifest["artifacts"]) == 4
+        return
+    tests = [{"id": f"T{i}", "layer": "unit", "target": f"tests/test_app.py::case{i}", "covers": ["A1"], "purpose": "bound"}
+             for i in range(3)]
+    path = specification(project, tests)
+    settings = {"TARGET_BYTES": 512} if cap == "target" else {"TARGET_BYTES": 1024, "EXECUTION_BYTES": 1500} if cap == "execution" else {"MAX_TARGETS": 1}
+    with mock.patch.multiple(diagnostics, **settings):
+        result = execute(project, "print('x'*1000);raise SystemExit(7)", path=path)
+    assert result["verdict"] == "REJECTED"
+    assert all(item["exit"] == 7 for item in result["tests"]), "every actor completed; limits do not stop draining"
+    assert any(item["diagnostics"]["state"] == "UNKNOWN" for item in result["tests"])
+    payload = 0
+    for item in result["tests"]:
+        evidence = item["diagnostics"]
+        if evidence["manifest"]:
+            _, manifest = bundle(project, evidence)
+            size = sum(a["bytes"] for a in manifest["artifacts"])
+            payload += size
+            if cap == "target":
+                assert size <= 512
+    if cap == "execution":
+        assert payload <= 1500
+    if cap == "bundles":
+        assert len(list((project.root / ".vitr/diagnostics").glob("slot-*"))) == 1
+        assert all("EXECUTION_LIMIT" in item["diagnostics"]["problems"] for item in result["tests"][1:])
+
+
+def test_candidate_removed_and_repository_untouched(project):
+    path = specification(project)
+    head = project.head()
+    commits = {key: dict(value) for key, value in project.repository.commits.items()}
+    original = (project.root / "tests/test_app.py").read_bytes()
+    result = execute(project, "print('bounded reason');raise SystemExit(1)", path=path)
+    assert result["verdict"] == "REJECTED"
+    assert project.head() == head and project.repository.commits == commits
+    assert (project.root / "tests/test_app.py").read_bytes() == original
+    no_candidate(project)
+    assert not list((project.root / ".vitr/diagnostics").rglob("*.py"))
+
+
+def test_compact_result_shapes_unchanged(project):
+    result = execute(project, "import sys;sys.stdout.buffer.write(b'one\\r\\ntwo\\rthree\\n');sys.stderr.buffer.write(b'err\\r\\nend\\r');sys.exit(1)")
+    item = result["tests"][0]
+    assert item["output"] == "one\ntwo\nthree\nerr\nend\n"
+    assert set(item) == {"id", "target", "outcome", "exit", "output", "diagnostics"}
+    path, manifest = bundle(project, item["diagnostics"])
+    stdout = next(a for a in manifest["artifacts"] if a["kind"] == "stdout")
+    assert (path.parent / stdout["name"]).read_bytes() == b"one\r\ntwo\rthree\n"
+    assert "stage_mac" not in manifest
+
+
+def test_staging_failure_retains_its_real_safe_reason(project):
+    original = diagnostics._private
+    def unavailable(path):
+        if "diagnostics" in path.parts and any(part.startswith("candidate-") for part in path.parts):
+            raise OSError("staging unavailable")
+        return original(path)
+    with mock.patch.object(diagnostics, "_private", side_effect=unavailable):
+        result = execute(project, "print('reason');raise SystemExit(6)")
+    evidence = result["tests"][0]["diagnostics"]
+    assert result["verdict"] == "REJECTED" and result["tests"][0]["exit"] == 6
+    assert evidence["state"] == "UNKNOWN"
+    assert "STAGING_UNAVAILABLE" in evidence["problems"]
+    assert "INVALID_METADATA" not in evidence["problems"]
+
+
+def test_staged_metadata_tampering_cannot_bypass_parent_validation(project):
+    tests = [{"id": "T1", "layer": "unit", "target": "tests/test_app.py", "covers": ["A1"], "purpose": "first"},
+             {"id": "T2", "layer": "unit", "target": "tests/test_app.py::next", "covers": ["A1"], "purpose": "second"}]
+    path = specification(project, tests)
+    secret = "never-export-unsafe-reason"
+    def run(config, target):
+        if "::" in target:
+            context = diagnostics.CURRENT.get()
+            manifest = context.execution.stage / sha256("tests/test_app.py") / "manifest.json"
+            data = json.loads(manifest.read_text()); data["problems"] = [secret]
+            manifest.write_text(json.dumps(data))
+            raise VitrError("later actor unavailable")
+        return runners._run(config, [sys.executable, "-c", "print('safe original');raise SystemExit(1)"])
+    with mock.patch.object(extensions, "runner", return_value=run):
+        result = steps.test(project.config(), path)
+    evidence = result["diagnostics"][sha256("tests/test_app.py")]
+    assert evidence["state"] == "UNKNOWN" and "INVALID_METADATA" in evidence["problems"]
+    assert secret not in json.dumps(result)
+    assert not list((project.root / ".vitr/diagnostics").glob("slot-*"))

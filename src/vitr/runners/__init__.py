@@ -16,7 +16,7 @@ from .. import diagnostics
 from ..config import Config
 from ..errors import VitrError
 
-OUTPUT_TAIL = 4000
+OUTPUT_TAIL = diagnostics.TAIL
 
 
 def _run(config: Config, command: list[str]) -> dict:
