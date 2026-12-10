@@ -205,8 +205,11 @@ def _target_gaps(config: Config, answer: dict[str, Any]) -> list[dict[str, Any]]
     """Ask the configured runner for its own optional pre-seal target contract."""
     if not config.runner or not answer["tests"]:
         return []
-    runner = extensions.runner(config.runner)
-    validator = getattr(runner, "validate_target", None)
+    try:
+        runner = extensions.runner(config.runner)
+        validator = getattr(runner, "validate_target", None)
+    except Exception as error:
+        raise VitrError(f"Runner {config.runner!r} target validation setup failed: {error}") from error
     if validator is None:
         return []
     if not callable(validator):

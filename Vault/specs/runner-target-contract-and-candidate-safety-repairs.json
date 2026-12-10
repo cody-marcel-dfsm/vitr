@@ -1,0 +1,133 @@
+{
+  "acceptance": [
+    {
+      "criterion": "Complete proposal answers consult the actual configured runner's optional callable validate_target(config, target, scope) -> list[str] before specification construction or sealing. No configured runner or an absent hook retains existing behavior. Custom runners own their target semantics; validation never executes tests.",
+      "id": "A1"
+    },
+    {
+      "criterion": "Every returned target problem becomes a high-risk requirement_gap identifying the test id, unchanged target, configured runner and reason. All tests and returned problems aggregate with model findings, required-field gaps and project checks. Any high-risk finding rejects without issuing a specification.",
+      "id": "A2"
+    },
+    {
+      "criterion": "The schema-valid original answer, including model findings, is recorded unchanged before target validation. Runner entry-point loading, hook lookup, noncallable hooks, hook execution and invalid return values all reach shared complete_propose ERROR recording and pending cleanup on CLI and MCP paths. Failures retain original answer and diagnostic evidence, issue no specification and substitute nothing.",
+      "id": "A3"
+    },
+    {
+      "criterion": "Incomplete model answers remain incomplete without runner validation. Malformed answers retain existing retry semantics and leave the run pending for a corrected answer.",
+      "id": "A4"
+    },
+    {
+      "criterion": "Pytest validation splits only the first :: and preserves selector and parameter spaces. Built-in validators require a nonblank root-relative path with no leading option, reject absolute paths and paths escaping config.root, and accept existing regular files or directories with spaces subject to the symlink safety rules. Node rejects pytest selectors. Validation performs no collection, imports or execution and does not check selector existence.",
+      "id": "A5"
+    },
+    {
+      "criterion": "Absent future paths require an exact literal scope declaration; broad globs, wildcard metacharacters, command prefixes, command-option text, prose and undeclared absent paths reject. Exact-scoped absent root-level directories without suffixes are accepted. Absent root-level names containing spaces require an explicit ./ prefix; paths beneath directories support spaces.",
+      "id": "A6"
+    },
+    {
+      "criterion": "Both built-in validators reject symlink path components, including dangling links, and directory targets containing symlinks without following those links. Both built-in runners apply the same target confinement safety rules against their execution config.root before starting a subprocess, so historical or subsequently changed targets cannot redirect evaluation outside the committed candidate.",
+      "id": "A7"
+    },
+    {
+      "criterion": "Committed test and check paths refuse unsafe absolute, escaping and symlink targets without executing them or reading tests through those targets. Runtime refusal is recorded honestly and cannot approve. Ordinary missing-target and unavailable-interpreter behavior remains unchanged. Candidate cleanup holds on success and failure.",
+      "id": "A8"
+    },
+    {
+      "criterion": "CLI and MCP proposal completion expose equivalent results through steps.py. Historical specifications, seals and verification remain independent of current target existence and runner hooks. Existing specifications and test records remain intact; vitr-spec/1 and the package version remain unchanged.",
+      "id": "A9"
+    },
+    {
+      "criterion": "Amend the review-process design's sealed-specification, extension and committed-candidate contracts, architecture ownership documentation and reviewer proposal instructions to describe exact runnable targets, literal future declarations, root-relative and symlink restrictions, pre-execution safety checks, aggregated findings and shared honest failure handling.",
+      "id": "A10"
+    }
+  ],
+  "base": "6727cca89f9670e1d95130d5174b014ef7bd8ef8",
+  "change_class": "bug_fix",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract",
+      "determinism-contract"
+    ]
+  },
+  "data_types": [
+    "Optional runner callable attribute validate_target(config, target, scope) -> list[str]",
+    "Existing requirement_gap findings with runner target-validation evidence",
+    "Existing proposal ERROR results and run records"
+  ],
+  "findings": [],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md#Lifecycle",
+    "Vault/docs/design/review-process.md#Findings",
+    "Vault/docs/design/review-process.md#The sealed specification",
+    "Vault/docs/design/review-process.md#The range check",
+    "Vault/docs/design/review-process.md#Engines",
+    "Vault/docs/design/review-process.md#Extension points",
+    "Vault/docs/decisions/0003-reviews-bind-to-code.md",
+    "Vault/docs/decisions/0007-calling-agent-is-the-engine.md",
+    "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md",
+    "Vault/docs/decisions/0010-one-repository-per-project.md"
+  ],
+  "replaces": "dbffed795afd0f3c8c32c278f666d97206fa35ce42df015fd98926ec33ec6f94",
+  "scope": [
+    "src/vitr/runners/__init__.py",
+    "src/vitr/steps.py",
+    "src/vitr/reviewer/propose.md",
+    "tests/test_core.py",
+    "tests/test_check.py",
+    "tests/test_runner_targets.py",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/specs/*.json"
+  ],
+  "seal": "1940a4f246b04e5e32b631266b23b4c30d3f8218de026688b8479dab07da03a3",
+  "stamp": {
+    "engine": "codex",
+    "model": "gpt-6.1-sol",
+    "time": "2026-12-10T20:28:59Z",
+    "vitr": "0.0.1.dev0"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Exercise both built-in target matrices, literal future declarations, selectors and spaces, custom dispatch, aggregation, every loader/hook failure on CLI and MCP, answer retention and pending cleanup, retry semantics, historical verification, documented contracts, and committed test/check refusal of absolute and symlink targets. Use neutral fixtures and the existing in-process repository fake; prove unsafe targets never start execution and ordinary runtime failures retain their behavior.",
+      "target": "tests/test_runner_targets.py"
+    },
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Run the full suite, including focused regressions, to verify compatible proposal processing, transports, historical seals, committed-candidate isolation and cleanup without creating another repository.",
+      "target": "tests/"
+    }
+  ],
+  "title": "Validate runner targets before sealing and committed-candidate execution",
+  "verdict": "APPROVED"
+}

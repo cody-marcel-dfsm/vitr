@@ -35,7 +35,9 @@ When nothing high-risk blocks, write the specification the implementer builds to
   test names its layer, a runner-specific target, the criteria it covers and its purpose.
   Each target is the single argument the configured runner accepts, such as a pytest path or
   node id, never a shell command or prose. Explicitly name each prospective absent test path
-  as an exact literal scope entry. Runner-owned validation checks targets before sealing.
+  as an exact literal scope entry. Built-in targets are root-relative and traverse no symlinks;
+  directory targets contain no symlinks. Runner-owned validation checks targets before sealing
+  and built-ins enforce confinement-target safety again before execution.
 - `data_types`: types the change introduces or changes.
 - `classifications`: protected effects from the project's list, and authentication impact.
 

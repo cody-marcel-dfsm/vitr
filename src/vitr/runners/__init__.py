@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import configparser
 import os
+import re
 import subprocess
 import sys
 import tomllib
@@ -58,6 +59,9 @@ def _pytest_config(root: Path) -> str:
 def pytest(config: Config, target: str) -> dict:
     """Run one pytest target with its root directory, configuration and conftest files taken from
     `config.root` only: nothing above it, such as a working tree around the candidate copy, is read."""
+    unsafe = _target_safety(config, target, selectors=True)
+    if unsafe:
+        return {"outcome": "failed", "exit": 2, "output": "; ".join(unsafe)}
     root = str(config.root)
     pinned = ["--rootdir", root, "--confcutdir", root, "-c", _pytest_config(config.root)]
     return _run(config, [config.python or sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
@@ -65,33 +69,59 @@ def pytest(config: Config, target: str) -> dict:
 
 
 def node(config: Config, target: str) -> dict:
+    unsafe = _target_safety(config, target, selectors=False)
+    if unsafe:
+        return {"outcome": "failed", "exit": 2, "output": "; ".join(unsafe)}
     return _run(config, ["node", "--test", target])
 
 
-def _path_problems(config: Config, target: str, scope: list[str], *, selectors: bool) -> list[str]:
-    """Validate a runner's single path argument without importing or executing tests."""
-    if not isinstance(target, str) or not target.strip():
-        return ["target must name one nonblank test path"]
+def _target_safety(config: Config, target: str, *, selectors: bool) -> list[str]:
+    if not isinstance(target, str) or not target.strip() or "\0" in target:
+        return ["target must name one nonblank test path without NUL"]
     if not selectors and "::" in target:
         return ["node test targets do not accept pytest :: selectors"]
     path = target.split("::", 1)[0] if selectors else target
     if not path or path.startswith("-"):
         return ["target must be a test path, not an option or empty selector"]
+    value = Path(path)
+    if value.is_absolute():
+        return ["test path must be root-relative to evaluate the committed candidate"]
     root = config.root.resolve()
-    candidate = (root / path).resolve()
+    candidate = root / value
     try:
-        relative = candidate.relative_to(root).as_posix()
+        candidate.resolve().relative_to(root)
     except ValueError:
         return ["test path must stay inside the project root"]
+    # Reject symlink components and collected directory descendants before either
+    # proposal approval or execution; absolute symlinks otherwise escape the copy.
+    current = root
+    for part in value.parts:
+        current = current / part
+        if current.is_symlink():
+            return ["test paths must not traverse symlinks"]
+    if candidate.is_dir() and any(item.is_symlink() for item in candidate.rglob("*")):
+        return ["test directories must not contain symlinks"]
+    return []
+
+
+def _path_problems(config: Config, target: str, scope: list[str], *, selectors: bool) -> list[str]:
+    """Validate a runner's single path argument without importing or executing tests."""
+    unsafe = _target_safety(config, target, selectors=selectors)
+    if unsafe:
+        return unsafe
+    path = target.split("::", 1)[0] if selectors else target
+    candidate = config.root / path
     if candidate.is_file() or candidate.is_dir():
         return []
-    # Only exact declarations admit a future path; broad source globs do not turn
-    # misspelled existing targets into prospective tests.
+    relative = candidate.resolve().relative_to(config.root.resolve()).as_posix()
     declared = any(value.rstrip("/") in (path.rstrip("/"), relative) for value in scope)
     command = path.split(None, 1)[0] in ("pytest", "python", "python3", "node", "npm", "npx", "sh", "bash")
-    if declared and not command and ("/" in path or Path(path).suffix):
+    literal = not any(character in path for character in "*?[]")
+    command = command or re.search(r"\s--?\S", path) is not None
+    explicit = "/" in path or not any(character.isspace() for character in path)
+    if declared and literal and not command and explicit:
         return []
-    return [f"test path {path!r} does not exist and is not an exact declared future test path"]
+    return [f"test path {path!r} does not exist and is not an exact literal declared future test path"]
 
 
 def _pytest_target(config: Config, target: str, scope: list[str]) -> list[str]:

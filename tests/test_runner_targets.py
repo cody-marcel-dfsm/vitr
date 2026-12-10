@@ -142,3 +142,85 @@ def test_mcp_hook_failure_records_error_and_incomplete_answer_never_validates(pr
     response.update(status="INCOMPLETE", missing="Need a target")
     with mock.patch.object(extensions, "runner", side_effect=AssertionError("no validation")):
         assert proposed(project, response)["status"] == "INCOMPLETE"
+
+
+@pytest.mark.parametrize("runner", [runners.pytest, runners.node])
+def test_literal_future_path_contract_does_not_admit_commands_prose_or_globs(project, runner):
+    validate = runner.validate_target
+    for target in ("tests/*.py", "tests/a?.py", "tools/vitr --help", "a prose sentence.txt"):
+        assert validate(project.config(), target, [target]), target
+    for target in ("futuretests", "./test with spaces.py", "tests/test with spaces.py"):
+        assert validate(project.config(), target, [target]) == [], target
+    response = answer("tools/vitr --help", ["tools/vitr --help"])
+    assert proposed(project, response)["verdict"] == "REJECTED"
+
+
+@pytest.mark.parametrize("problem", ["missing", "load", "lookup", "noncallable", "execute", "badreturn"])
+def test_all_runner_setup_and_hook_failures_share_durable_transport_results(project, capsys, problem):
+    class Custom:
+        def __call__(self, config, target):
+            raise AssertionError("no execution")
+        @property
+        def validate_target(self):
+            if problem == "lookup":
+                raise RuntimeError("lookup failed")
+            if problem == "noncallable":
+                return 3
+            def validate(config, target, scope):
+                if problem == "execute":
+                    raise RuntimeError("execution failed")
+                return None
+            return validate
+    loading = VitrError("missing installed runner") if problem == "missing" else ImportError("entrypoint import failed")
+    def patched():
+        return (mock.patch.object(extensions, "runner", side_effect=loading) if problem in ("missing", "load")
+                else mock.patch.object(extensions, "runner", return_value=Custom()))
+    response = answer("tests/test_app.py")
+    proposal = project.root / "proposal.md"
+    proposal.write_text("Controlled failure.\n")
+    with ScriptedEngine(response).patch(), patched(), \
+            mock.patch.object(spec, "sealed", side_effect=AssertionError("no sealing")):
+        assert cli.main(["-C", str(project.root), "propose", str(proposal), "--engine", "claude"]) == 3
+    printed = json.loads(capsys.readouterr().out)
+    pending = mcp.call(project.root, "propose", {"proposal": proposal.read_text()})
+    with patched(), mock.patch.object(spec, "sealed", side_effect=AssertionError("no sealing")):
+        result = mcp.call(project.root, "propose", {"run": pending["run"], "answer": response})
+    for output in (printed, result):
+        assert output["status"] == "ERROR" and output["verdict"] is None and "spec" not in output
+        directory = project.root / ".vitr/runs" / output["run"]
+        assert read_json(directory / "answer.json") == response
+        assert read_json(directory / "run.json")["status"] == "ERROR"
+        assert not (directory / "pending.json").exists()
+    assert printed["message"] == result["message"]
+
+
+@pytest.mark.parametrize("runner_name", ["pytest", "node"])
+@pytest.mark.parametrize("unsafe", ["absolute", "symlink", "directory-symlink"])
+def test_unsafe_legacy_targets_never_execute_live_working_tree(project, runner_name, unsafe):
+    project.write("vitr.toml", (project.root / "vitr.toml").read_text().replace('runner = "pytest"', f'runner = "{runner_name}"'))
+    project.write("tests/sample.js", "require('node:test')('sample', () => {});\n")
+    relative = "tests/test_app.py" if runner_name == "pytest" else "tests/sample.js"
+    base = project.head()
+    result = proposed(project, answer(relative))
+    path = Path(result["spec"])
+    document = read_json(path)
+    if unsafe == "absolute":
+        target = str(project.root / relative)
+    else:
+        link = project.root / "tests/linked-test"
+        link.symlink_to(project.root / relative)
+        target = "tests/linked-test" if unsafe == "symlink" else "tests/"
+    assert proposed(project, answer(target))["verdict"] == "REJECTED"
+    # A controlled historical fixture proves execution safety even for a previously
+    # sealed target or a symlink introduced after the original target was sealed.
+    document["tests"][0]["target"] = target
+    from vitr.canonical import write_json
+    write_json(path, spec.sealed(document))
+    project.commit("legacy target fixture")
+    project.write(relative, "raise AssertionError('live working tree must never execute')\n")
+    assert spec.verify(read_json(path), project.config()) == []
+    with mock.patch.object(runners, "_run", side_effect=AssertionError("unsafe target started execution")):
+        tested = steps.test(project.config(), path)
+        checked = steps.check(project.config(), base)
+    assert tested["verdict"] == checked["verdict"] == "REJECTED", (tested, checked)
+    assert tested["tests"][0]["outcome"] == "failed"
