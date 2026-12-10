@@ -327,3 +327,34 @@ def test_repository_paths_follow_nested_alternates(tmp_path):
     with mock.patch.dict(os.environ, {"GIT_ALTERNATE_OBJECT_DIRECTORIES": str(first)}):
         paths = gitio.repository_paths(ROOT)
     assert {first.resolve(), second.resolve(), objects.resolve()} <= set(paths)
+
+
+def test_specification_commits_read_one_log_of_the_range():
+    """Fixed commits of this repository: cf4a597, e8e604c and 4c2d05e each carry the same `Spec:` trailer."""
+    spec = "Vault/specs/active-specification-replacement-chains.json"
+    base, newest = "9fb3c0006f03dd8268851a88c50b698a040ad866", "4c2d05e517d457f468b393526e2b8699bd4ad243"
+    assert gitio.specification_commits(ROOT, base, newest, [spec, "Vault/specs/none.json"], ("src/**", "tests/**"), ()) \
+        == {spec: newest}
+    # e8e604c changes tests/test_core.py and docs; with tests excluded only cf4a597 and 4c2d05e change code.
+    assert gitio.specification_commits(ROOT, base, "e8e604c11c86fa7504a9d5a6a956a5c64709cb76", [spec],
+                                       ("src/**", "tests/**"), ("tests/**",)) == {
+        spec: "cf4a5972f341a5b4ce4fd488be82b77bb7fced83"}
+    calls = []
+    with mock.patch.object(gitio, "git", side_effect=lambda root, *args: calls.append(args) or ""):
+        assert gitio.specification_commits(ROOT, "a", "b", [spec], ("src/**",), ()) == {}
+    assert calls == [(*gitio.SPECIFICATION_LOG, "a..b")]
+
+
+def test_specification_log_parser():
+    new, old, merge = "1" * 40, "2" * 40, "3" * 40
+    def record(sha, trailers, paths):
+        return "\x1e" + sha + "\0" + "\x1f".join(trailers) + "\0" + "\0\n" + "".join(p + "\0" for p in paths)
+    output = (record(new, ["  specs/a.json ", "specs/b.json"], ["docs/x.md"])
+              + record(merge, ["specs/a.json"], ["src/m.py"])
+              + record(old, ["specs/a.json", "specs/b.json", "specs/a.json.bak"], ["src/app.py", "specs/a.json"]))
+    found = gitio.parse_specification_log(output, ["specs/a.json", "specs/b.json", "specs/c.json"], ("src/**",), ())
+    assert found == {"specs/a.json": merge, "specs/b.json": old}, "newest code commit wins; docs-only never qualifies"
+    assert gitio.parse_specification_log(output, ["specs/a.json"], ("src/**",), ("src/m.py",)) == {"specs/a.json": old}
+    assert gitio.parse_specification_log("", ["specs/a.json"], ("src/**",), ()) == {}
+    with pytest.raises(VitrError):
+        gitio.parse_specification_log("\x1enot-a-commit\0\0", [], ("src/**",), ())

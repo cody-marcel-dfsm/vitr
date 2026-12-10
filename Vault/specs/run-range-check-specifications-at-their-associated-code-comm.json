@@ -1,0 +1,107 @@
+{
+  "acceptance": [
+    {
+      "criterion": "gitio.specification_commits(root, base, commit, paths, include, exclude) selects each specification's first qualifying commit in git rev-list --topo-order base..commit order, using one git log invocation. A qualifying commit changes an included, non-excluded code path and has a matching Spec trailer; merge changes are measured against the first parent.",
+      "id": "A1"
+    },
+    {
+      "criterion": "Trailer keys are case-insensitive, multiple trailers are supported, and each whitespace-trimmed trailer value matches the repository-relative specification path exactly. Non-code-only commits and specification-file edits do not themselves qualify a commit. A specification with no qualifying commit uses the resolved range candidate.",
+      "id": "A2"
+    },
+    {
+      "criterion": "Each valid active specification runs against its selected commit. Later removal of its target or breakage of its code does not alter its earlier validation; a later specification independently reports failures at its selected commit.",
+      "id": "A3"
+    },
+    {
+      "criterion": "Active specifications sharing a selected commit share one candidate copy and execute distinct targets once in first-appearance order. Different selected commits use separate copies and target outcomes.",
+      "id": "A4"
+    },
+    {
+      "criterion": "Each active specification's test record contains its selected commit, that commit's code digest, and outcomes from exactly its own targets. Later specification edits or code commits lacking its trailer do not move its selected commit or recorded code digest.",
+      "id": "A5"
+    },
+    {
+      "criterion": "Range comparison, candidate-committed specification loading, replacement-component validation, retirement evidence, result fields, fixed-candidate behavior, uncommitted-work handling, and CLI/MCP parity retain their existing contracts. vitr test retains its existing HEAD behavior.",
+      "id": "A6"
+    },
+    {
+      "criterion": "Every candidate copy retains the existing single-repository Git environment and confinement. Copies are removed on success and failure; targets that cannot complete produce ERROR without approval or an alternative execution mechanism.",
+      "id": "A7"
+    },
+    {
+      "criterion": "The architecture and range-check design describe commit selection, fallback, per-commit copies, within-copy target sharing, and per-specification recording consistently, replacing statements that require every active target to run on the final candidate.",
+      "id": "A8"
+    }
+  ],
+  "base": "553ff1428a9ac293b841c2773540427f7bd19b9a",
+  "change_class": "bug_fix",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract",
+      "determinism-contract"
+    ]
+  },
+  "data_types": [
+    "Internal specification-path-to-commit mapping returned by gitio.specification_commits; existing JSON result and test-record shapes remain unchanged."
+  ],
+  "findings": [],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0003-reviews-bind-to-code.md",
+    "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md",
+    "Vault/docs/decisions/0009-decides-not-gate.md",
+    "Vault/docs/decisions/0010-one-repository-per-project.md"
+  ],
+  "scope": [
+    "src/vitr/gitio.py",
+    "src/vitr/steps.py",
+    "tests/test_check.py",
+    "tests/test_gitio.py",
+    "tests/fakegit.py",
+    "tests/helpers.py",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/specs/**"
+  ],
+  "seal": "15046191ffc8e9b1d81794fe07a865214a01dfceccafd63799f1679dca8caa12",
+  "stamp": {
+    "engine": "codex",
+    "model": "gpt-6.1-sol",
+    "time": "2026-12-10T20:11:17Z",
+    "vitr": "0.0.1.dev0"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A7"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Verify history selection, topological precedence, first-parent merge changes, code filtering, trailer parsing, exact path matching, bounded Git invocation, and existing repository protections using mocked history and read-only Git conformance.",
+      "target": "tests/test_gitio.py"
+    },
+    {
+      "covers": [
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Exercise interleaved commits, removed targets, independently failing later specifications, unchanged selection after unrelated edits, fallback, shared and separate copies, recorded digests, cleanup and execution failures. Retain range, replacement, fixed-candidate, transport-parity and vitr-test regression coverage; check the amended design against these observable contracts.",
+      "target": "tests/test_check.py"
+    }
+  ],
+  "title": "Run range-check specifications at their associated code commits",
+  "verdict": "APPROVED"
+}

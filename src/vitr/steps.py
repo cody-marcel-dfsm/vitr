@@ -574,20 +574,31 @@ def check(config: Config, base: str, context: str = "implementation", commit: st
             names = ", ".join(entry["path"] for entry, _ in tested)
             raise VitrError(f"The tests of {names} did not complete: [tests] runner is not set in vitr.toml")
         if tested:
-            # Every distinct target of the valid specifications runs once on the candidate; each
-            # specification's result is recorded from the outcomes of its own targets.
-            candidate = _candidate_copy(config, commit)
-            started = time.monotonic()
-            try:
-                outcomes = _run_targets(config, commit, candidate,
-                                        [item["target"] for _, document in tested for item in document["tests"]])
-            except (VitrError, OSError) as error:
-                names = ", ".join(entry["path"] for entry, _ in tested)
-                raise VitrError(f"The tests of {names} did not complete: {error}") from error
-            seconds = time.monotonic() - started
+            # Sessions interleave commits, so each specification runs at its own commit: the newest
+            # code commit whose `Spec:` trailer names it, else the range's commit. Specifications
+            # sharing a commit share one candidate copy, where each distinct target runs once; each
+            # result is recorded from the outcomes of its own targets.
+            own = gitio.specification_commits(config.root, base, commit, [entry["path"] for entry, _ in tested],
+                                              config.code_include, config.code_exclude)
+            groups: dict[str, list[tuple[dict[str, Any], dict[str, Any]]]] = {}
             for entry, document in tested:
-                entry["test"] = _record_tests(config, document, commit, outcomes, seconds, context,
-                                              uncommitted)["verdict"]
+                groups.setdefault(own.get(entry["path"], commit), []).append((entry, document))
+            for at, members in groups.items():
+                candidate = _candidate_copy(config, at)
+                started = time.monotonic()
+                try:
+                    outcomes = _run_targets(config, at, candidate,
+                                            [item["target"] for _, document in members for item in document["tests"]])
+                except (VitrError, OSError) as error:
+                    names = ", ".join(entry["path"] for entry, _ in members)
+                    raise VitrError(f"The tests of {names} did not complete: {error}") from error
+                finally:
+                    shutil.rmtree(candidate, ignore_errors=True)
+                    candidate = None
+                seconds = time.monotonic() - started
+                for entry, document in members:
+                    entry["test"] = _record_tests(config, document, at, outcomes, seconds, context,
+                                                  uncommitted)["verdict"]
         passed = not result["problems"] and all(not s["problems"] and ("replaced_by" in s or s["test"] == "APPROVED")
                                                           for s in result["specs"])
         result["verdict"] = "APPROVED" if passed else "REJECTED"

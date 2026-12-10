@@ -527,3 +527,124 @@ def test_malformed_fields_reject_only_their_component(project, capsys, field, va
         assert cli.main(["-C", str(project.root), "check", "--base", base, "--context", "build"]) == 1
         printed = json.loads(capsys.readouterr().out)
         assert mcp.call(project.root, "check", {"base": base, "context": "build"}) == printed == result
+
+
+# Each specification at its own commit ----------------------------------------------------------
+
+def owned(project, title, target):
+    """A specification whose one test target is `target`, sealed through the production path."""
+    return propose(project, title=title, scope=["src/app.py", target],
+                   tests=[{"id": "T1", "layer": "unit", "target": target, "covers": ["A1"], "purpose": title}])
+
+
+def present(config, target):
+    """Passes when the target exists in the candidate copy and the copy's app is not broken."""
+    files = config.root
+    broken = "broken" in (files / "src/app.py").read_text()
+    return {"outcome": "passed" if (files / target).is_file() and not broken else "failed"}
+
+
+def checked(project, base, copies=None):
+    original = steps._candidate_copy
+
+    def copy(config, commit):
+        if copies is not None:
+            copies.append(commit)
+        return original(config, commit)
+
+    ran = []
+    with mock.patch("vitr.extensions.runner", return_value=lambda config, target:
+                    ran.append(target) or present(config, target)), \
+            mock.patch.object(steps, "_candidate_copy", side_effect=copy):
+        result = steps.check(project.config(), base, "build")
+    return result, ran
+
+
+def record_of(project, spec):
+    seal = read_json(project.root / spec)["seal"]
+    found = [read_json(p) for p in (project.root / ".vitr" / "tests").glob(f"{seal}-*.json")]
+    assert len(found) == 1, found
+    return found[0]
+
+
+def test_later_commit_removing_an_earlier_targets_file_leaves_it_approved(project):
+    base = head(project)
+    a = owned(project, "Session A", "tests/test_a.py")
+    project.write("tests/test_a.py", "def test_a():\n    assert True\n")
+    project.write("src/app.py", "def add(a, b):\n    return b + a\n")
+    first = project.commit(f"session A\n\nSpec: {a}")
+    b = owned(project, "Session B retires A's test file", "tests/test_app.py")
+    (project.root / "tests/test_a.py").unlink()
+    project.write("src/app.py", "def add(a, b):\n    return a + b\n")
+    second = project.commit(f"session B\n\nSpec: {b}")
+    copies = []
+    result, ran = checked(project, base, copies)
+    assert result["verdict"] == "APPROVED", result
+    assert {e["path"]: e["test"] for e in result["specs"]} == {a: "APPROVED", b: "APPROVED"}
+    assert copies == [first, second] and ran == ["tests/test_a.py", "tests/test_app.py"]
+    record = record_of(project, a)
+    assert record["commit"] == first
+    assert record["code_sha256"] == gitio.code_digest(steps._candidate_code(project.config(), first))
+    assert not list((project.root / ".vitr" / "runs").glob("candidate-*")), "every copy is removed"
+
+
+def test_later_commit_breaking_earlier_code_fails_only_its_own_specification(project):
+    base = head(project)
+    a = owned(project, "Session A", "tests/test_app.py")
+    project.write("src/app.py", "def add(a, b):\n    return b + a\n")
+    project.commit(f"session A\n\nSpec: {a}")
+    b = owned(project, "Session B", "tests/test_b.py")
+    project.write("tests/test_b.py", "def test_b():\n    assert True\n")
+    project.write("src/app.py", "def add(a, b):\n    return a + b  # broken\n")
+    project.commit(f"session B\n\nSpec: {b}")
+    result, _ = checked(project, base)
+    assert {e["path"]: e["test"] for e in result["specs"]} == {a: "APPROVED", b: "REJECTED"}
+    assert result["verdict"] == "REJECTED"
+
+
+def test_non_code_and_untrailered_edits_never_move_a_specifications_commit(project):
+    base = head(project)
+    a = owned(project, "Session A", "tests/test_app.py")
+    project.write("src/app.py", "def add(a, b):\n    return b + a\n")
+    first = project.commit(f"session A\n\nSpec: {a}")
+    project.write(a, json.dumps(read_json(project.root / a), indent=4))
+    project.commit("reformat A's specification only")
+    project.write("docs/notes.md", "notes\n")
+    project.commit(f"docs naming A\n\nSpec: {a}")
+    project.write(a, json.dumps(read_json(project.root / a), indent=2))
+    project.write("src/app.py", "def add(a, b):\n    return a + b  # broken\n")
+    project.commit("another session's code and A's file, without A's trailer")
+    result, _ = checked(project, base)
+    entry = next(e for e in result["specs"] if e["path"] == a)
+    assert entry["test"] == "APPROVED", result
+    record = record_of(project, a)
+    assert record["commit"] == first
+    assert record["code_sha256"] == gitio.code_digest(steps._candidate_code(project.config(), first))
+
+
+def test_specifications_sharing_a_commit_share_one_copy_and_unnamed_ones_run_at_the_range_commit(project):
+    base = head(project)
+    a = owned(project, "First", "tests/test_app.py")
+    b = owned(project, "Second", "tests/test_app.py")
+    project.write("src/app.py", "def add(a, b):\n    return b + a\n")
+    shared = project.commit(f"two specifications\n\nSpec: {a}\nSpec: {b}")
+    c = owned(project, "Unnamed", "tests/test_app.py")
+    project.write("src/app.py", "def add(a, b):\n    return a + b\n")
+    last = project.commit("no trailer")
+    copies = []
+    result, ran = checked(project, base, copies)
+    assert result["verdict"] == "APPROVED", result
+    assert copies == [shared, last] and ran == ["tests/test_app.py", "tests/test_app.py"]
+    assert (record_of(project, a)["commit"], record_of(project, b)["commit"], record_of(project, c)["commit"]) == (
+        shared, shared, last)
+
+
+def test_a_copy_that_cannot_complete_is_error_and_removed(project):
+    base = head(project)
+    a = owned(project, "Session A", "tests/test_app.py")
+    project.write("src/app.py", "def add(a, b):\n    return b + a\n")
+    project.commit(f"session A\n\nSpec: {a}")
+    with mock.patch.object(steps, "_run_targets", side_effect=OSError("runner vanished")):
+        result = steps.check(project.config(), base, "build")
+    assert result["status"] == "ERROR" and steps.exit_code(result) != 0
+    assert not list((project.root / ".vitr" / "runs").glob("candidate-*"))

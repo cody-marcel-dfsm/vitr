@@ -20,7 +20,7 @@ from vitr.errors import VitrError
 
 _REAL = {name: getattr(gitio, name) for name in
          ("resolve", "exists", "tree", "show", "diff", "export", "materialize", "candidate_environment",
-          "confine", "uncommitted", "listed")}
+          "confine", "uncommitted", "listed", "specification_commits")}
 _REPOSITORIES: dict[Path, "Repository"] = {}
 
 Entry = tuple[str, bytes]  # (mode, content); a symbolic link's content is its target
@@ -35,6 +35,7 @@ class Repository:
         self.root = Path(root).resolve()
         self.commits: dict[str, dict[str, Entry]] = {}
         self.order: list[str] = []
+        self.messages: dict[str, str] = {}
         _REPOSITORIES[self.root] = self
 
     def close(self) -> None:
@@ -86,6 +87,7 @@ class Repository:
         listing = "".join(f"{mode} {blob_id(content)} {path}\n" for path, (mode, content) in sorted(files.items()))
         sha = hashlib.sha1(f"{parent}\n{len(self.order)}\n{message}\n{listing}".encode()).hexdigest()
         self.commits[sha] = files
+        self.messages[sha] = message
         self.order.append(sha)
         return sha
 
@@ -103,6 +105,25 @@ class Repository:
         if revision in self.commits:
             return revision
         raise VitrError(f"{revision} is not a commit")
+
+    def log(self, base: str, commit: str) -> str:
+        """`gitio.SPECIFICATION_LOG` output for `base..commit` of this linear history, as Git writes it:
+        `Spec:` trailers are `Key: value` lines of the message's last paragraph."""
+        start, end = self.order.index(self.resolve(base)), self.order.index(self.resolve(commit))
+        records = []
+        for position in range(end, start, -1):
+            sha, parent = self.order[position], self.files(self.order[position - 1])
+            files = self.files(sha)
+            changed = sorted(p for p in set(files) | set(parent) if files.get(p) != parent.get(p))
+            paragraph = self.messages[sha].strip().split("\n\n")[-1].splitlines()
+            values = [line.split(":", 1)[1].strip() for line in paragraph
+                      if ":" in line and line.split(":", 1)[0].strip().lower() == "spec"]
+            records.append("\x1e" + sha + "\0" + "\x1f".join(values) + "\0" + "\0\n"
+                           + "".join(path + "\0" for path in changed))
+        return "".join(records)
+
+    def specification_commits(self, base, commit, paths, include, exclude) -> dict[str, str]:
+        return gitio.parse_specification_log(self.log(base, commit), paths, include, exclude)
 
     def files(self, commit: str) -> dict[str, Entry]:
         if commit not in self.commits:
@@ -169,6 +190,7 @@ def install():
         "confine": _serve("confine", lambda r, writable, call: call()),
         "uncommitted": _serve("uncommitted", Repository.uncommitted),
         "listed": _serve("listed", Repository.listed),
+        "specification_commits": _serve("specification_commits", Repository.specification_commits),
     })
 
 

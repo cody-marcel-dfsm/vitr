@@ -36,6 +36,40 @@ def resolve(root: Path, revision: str) -> str:
     return commit
 
 
+# Each commit of a range as `git log` lists it: a record separator, the commit, its `Spec:` trailer
+# values, then the paths it changes (a merge's against its first parent; renames as delete and add).
+SPECIFICATION_LOG = ("log", "--topo-order", "--diff-merges=first-parent", "--no-renames", "--name-only", "-z",
+                     "--format=%x1e%H%x00%(trailers:key=Spec,valueonly,separator=%x1f)%x00")
+
+
+def parse_specification_log(output: str, paths: list[str], include: tuple[str, ...],
+                            exclude: tuple[str, ...]) -> dict[str, str]:
+    """Each specification's own commit from `SPECIFICATION_LOG` output, newest first: the first
+    commit that changes a code path and carries a `Spec:` trailer whose trimmed value is exactly the
+    specification's path. A specification no such commit names is absent."""
+    wanted, found = set(paths), {}
+    for record in output.split("\x1e")[1:]:
+        commit, _, rest = record.partition("\0")
+        trailers, _, changed = rest.partition("\0")
+        if not HEX40.match(commit):
+            raise VitrError(f"git log listed an unreadable commit: {commit!r}")
+        changed = changed.lstrip("\0")
+        changed = changed[1:] if changed.startswith("\n") else changed
+        if not any(matches(path, include) and not matches(path, exclude) for path in changed.split("\0") if path):
+            continue
+        for value in trailers.split("\x1f"):
+            name = value.strip()
+            if name in wanted and name not in found:
+                found[name] = commit
+    return found
+
+
+def specification_commits(root: Path, base: str, commit: str, paths: list[str], include: tuple[str, ...],
+                          exclude: tuple[str, ...]) -> dict[str, str]:
+    """Each specification's own commit in `base..commit`, read with one `git log`."""
+    return parse_specification_log(git(root, *SPECIFICATION_LOG, f"{base}..{commit}"), paths, include, exclude)
+
+
 def exists(root: Path, commit: str) -> bool:
     return subprocess.run(["git", "-C", str(root), "cat-file", "-e", f"{commit}^{{commit}}"],
                           capture_output=True).returncode == 0
