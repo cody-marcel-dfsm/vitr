@@ -305,7 +305,6 @@ if __name__ == "__main__":
 
 class ReplacementShapeTests(ProjectCase):
     def test_replaces_shape_preserves_contract_and_seal(self):
-        from vitr.canonical import write_json
         result, _ = self.propose(proposal_answer())
         original = read_json(Path(result["spec"]))
         self.assertEqual(specs.verify(original, self.config), [])
