@@ -1,0 +1,314 @@
+{
+  "acceptance": [
+    {
+      "criterion": "With a committed candidate whose specification tests pass and an uncommitted edit to a code path that would make them fail, `check` returns COMPLETE/APPROVED and lists the edited path in `uncommitted_code_paths`.",
+      "id": "A1"
+    },
+    {
+      "criterion": "With a committed candidate whose specification tests fail and an uncommitted edit that would make them pass, `check` returns COMPLETE/REJECTED and lists the edited path in `uncommitted_code_paths`.",
+      "id": "A2"
+    },
+    {
+      "criterion": "`test` never refuses because of uncommitted or untracked code paths: it runs the tests on HEAD's files, lists each such path in `uncommitted_code_paths`, the untracked file is absent from the candidate copy the tests run in, and the result is recorded against the specification's seal and HEAD's code digest.",
+      "id": "A3"
+    },
+    {
+      "criterion": "`check` reads every changed specification from HEAD's tree: a working-tree copy that was edited or deleted after the commit neither fails the check nor changes the seal, problems or tests that are checked.",
+      "id": "A4"
+    },
+    {
+      "criterion": "`gitio.materialize(root, commit, destination)` writes exactly the commit's files with the committed bytes and modes: paths that are modified, deleted or untracked in the working tree, executable files and symbolic links all appear as committed, nothing else appears apart from the copy's own `.git` directory, and a working-tree file is copied only when its raw bytes (no Git filters applied) and file type match the committed blob.",
+      "id": "A5"
+    },
+    {
+      "criterion": "Every COMPLETE `test` and `check` result carries `uncommitted_code_paths`: the sorted `[code]` paths (include minus exclude) that are modified, staged, deleted or untracked in the working tree, and an empty list when the tree is clean. It changes no status, verdict or exit code, and the command line and the MCP tools return the same JSON.",
+      "id": "A6"
+    },
+    {
+      "criterion": "The candidate copy is created in its own directory under `.vitr/runs/` for each run, one copy serves every changed specification of a `check`, and it is removed, including its `.git` directory, however the step ends (approved, rejected or error). A test step that cannot start (no runner, an interpreter that cannot start) still returns `ERROR` and makes `check` `ERROR` naming the specification; no other runner, interpreter or directory is substituted.",
+      "id": "A7"
+    },
+    {
+      "criterion": "The pytest runner run in the candidate copy takes its root directory, configuration and conftest files from the copy only: a pytest configuration file or `conftest.py` that exists in the working-tree project root but not in the commit is not loaded and cannot change a test outcome. `[tests] python` still resolves against the project root.",
+      "id": "A8"
+    },
+    {
+      "criterion": "The design (`The range check` with `Running the committed candidate`, the command table and the result examples), the architecture (`test` and `check` flows, `gitio.py` row) and the `vitr-build-to-spec` client skill state that the steps evaluate the committed candidate in a copy, report `uncommitted_code_paths` and never refuse uncommitted work. The design and architecture additionally state that the copy is a Git repository of the commit sharing the project's object store, that the runner starts without the Git variables that redirect a repository, that Vitr writes nothing into the project's repository, and the boundary: the commit's files and index are the candidate, while the refs, current branch and remote settings the copy carries, like packages imported from outside the copy, are the project's environment and not part of the code digest. The added text uses generic vocabulary and names no adopting project.",
+      "id": "A9"
+    },
+    {
+      "criterion": "A materialized copy is a Git repository of the commit: run inside it with no redirecting Git variables, `git ls-files` lists exactly the commit's paths, `git rev-parse HEAD` is the commit, and `git status --porcelain` is empty. `HEAD` is attached to the project's current branch when that branch names the commit and is detached at the commit otherwise. The project's refs (including `refs/remotes/...`) and each remote's URL and fetch settings are present in the copy, and the commit's objects are read through the project's object store without being copied.",
+      "id": "A10"
+    },
+    {
+      "criterion": "Building the copy writes nothing into the project's repository: its refs, `HEAD`, index, configuration and object store are unchanged afterwards. This holds when the caller's environment sets redirecting Git variables that name the project (for example `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE`): the Git commands that build the copy's repository run without those variables, while Vitr's commands that read the project keep the caller's environment.",
+      "id": "A11"
+    },
+    {
+      "criterion": "Runners start with `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR`, `GIT_OBJECT_DIRECTORY`, `GIT_ALTERNATE_OBJECT_DIRECTORIES` and `GIT_NAMESPACE` absent from their environment, so a specification test that runs `git ls-files` with `GIT_DIR` and `GIT_WORK_TREE` naming the project sees the commit's paths and not an untracked working-tree file. The caller's values are restored when the tests end, whether they pass, fail or the runner cannot start. The list of variables is defined once, in `gitio.py`.",
+      "id": "A12"
+    }
+  ],
+  "base": "c269808f2f0eeadc78cc21c751ee755b1d87d010",
+  "change_class": "feature",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract",
+      "determinism-contract"
+    ]
+  },
+  "data_types": [
+    "test step result (carries uncommitted_code_paths)",
+    "check step result (carries uncommitted_code_paths)",
+    "vitr.gitio.materialize (adds the Git view of the commit)",
+    "vitr.gitio.uncommitted",
+    "vitr.gitio.GIT_REDIRECTS"
+  ],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "With GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE naming the project and a staged change present, building the copy leaves the project's index, HEAD, refs and configuration identical and the copy a clean view of the commit (A11, T12)."
+      ],
+      "affected_paths": [
+        "src/vitr/gitio.py",
+        "tests/test_committed_candidate.py"
+      ],
+      "id": "F001",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "Set GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE to the project (as the proposal's Problem section describes, or as Git sets them inside a hook), stage a change, and run `vitr test`. Any `git -C <copy> read-tree <commit>` or `git -C <copy> config/update-ref` that inherits the environment resolves to the project's Git directory and index, replacing the staged index and adding configuration there. The proposal's first test checks the project repository only without those variables; the second sets them but checks only what the tests see.",
+      "required_behavior": "Every Git command that builds the copy's repository runs without the redirecting variables; Vitr's commands that read the project keep the caller's environment. The project's refs, HEAD, index, configuration and objects are unchanged after a run under such an environment.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "The proposal removes the redirecting Git variables only for the runners. The Git commands `materialize` uses to build the copy's repository (init, ref updates, configuration, reading the index) would, under the same caller environment the proposal targets, act on the project's repository instead of the copy, contradicting the statement that Vitr writes nothing into the project's repository."
+    },
+    {
+      "acceptance_checks": [
+        "The design and architecture carry the Git view and its environment boundary (A9, T9)."
+      ],
+      "affected_paths": [
+        "Vault/docs/design/review-process.md",
+        "Vault/docs/architecture.md"
+      ],
+      "id": "F002",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "Read Vault/docs/design/review-process.md, 'The range check' and 'Running the committed candidate': the passage lists what the copy isolates and names imported packages as the project's environment. The proposal's design change says only that the copy is a Git view. A specification test that reads a branch name or a remote ref passes or fails on the same commit and code digest depending on the project's refs.",
+      "required_behavior": "Vault/docs/design/review-process.md ('Running the committed candidate') states that the commit's files and index are the candidate, and that the refs, current branch and remote settings copied into the view are the project's environment, like packages imported from outside the copy, and are not part of the code digest. Vault/docs/architecture.md (`gitio.py` row, `test` flow and trust boundaries) states the same placement.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "The copy would carry the project's refs, current branch and remote settings, which are repository state outside the commit and outside the code digest. The design says the steps evaluate the committed candidate exactly and that `test` and `check` are deterministic; the amended text must say what the Git view adds to the candidate and what remains environment, or a test result recorded against a code digest silently depends on refs that are not part of it."
+    },
+    {
+      "acceptance_checks": [
+        "After passing, failing and unstartable runs under a Git environment, os.environ holds the caller's original values (A12, T11)."
+      ],
+      "affected_paths": [
+        "src/vitr/steps.py",
+        "src/vitr/gitio.py"
+      ],
+      "id": "F003",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "A runner that cannot start raises from inside the test loop in src/vitr/steps.py; without restoration on that path, later Git commands of the same process (the next specification of a `check`, or the next MCP tool call) run without the caller's GIT_DIR and read a different repository.",
+      "required_behavior": "The caller's values are restored whether the tests pass, fail or the runner cannot start, and the list of redirecting variables is defined once in gitio.py and used for both the copy's Git commands and the runner environment (constitution governance principle 1).",
+      "risk": "low",
+      "state": "open",
+      "summary": "The proposal says the runner environment is 'restored afterwards' without saying it is restored on every exit, and gives the variable list no single owner although both the copy's construction and the runner environment depend on it."
+    },
+    {
+      "acceptance_checks": [
+        "The materialize test compares the destination's files, excluding `.git`, with the commit's tree (A5, T5); no copy remains after any outcome (A7, T7)."
+      ],
+      "affected_paths": [
+        "tests/test_committed_candidate.py"
+      ],
+      "id": "F004",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "Compare criterion A5 of the specification being revised with the recommended change: after `git init` the destination contains `.git`, which is not a file of the commit.",
+      "required_behavior": "The criterion and its test allow exactly the copy's own `.git` directory beside the commit's files, and removal of the copy covers it.",
+      "risk": "low",
+      "state": "open",
+      "summary": "The proposal states 'all of proposal 0015's tests still pass', but the specification it revises requires that `materialize` writes the commit's files and 'nothing else appears'. The copy now also holds a `.git` directory, so that criterion and its test need the stated exception."
+    },
+    {
+      "acceptance_checks": [
+        "`git status --porcelain` is empty in a copy materialized from a linked worktree, and the design names any repository shape the view does not cover."
+      ],
+      "affected_paths": [
+        "src/vitr/gitio.py",
+        "Vault/docs/design/review-process.md"
+      ],
+      "id": "F005",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "Run `vitr check` in a build that checked out a shallow clone and have a specification test run `git log`; run `vitr test` from a `git worktree add` directory; materialize a commit containing a gitlink and run `git status --porcelain` in the copy.",
+      "required_behavior": "The object store is resolved through Git's common directory, the shallow boundary is carried into the view when the project has one, and a submodule entry leaves the copy's status clean (for example by creating its empty directory); or the design states which of these the view does not support.",
+      "risk": "low",
+      "state": "open",
+      "summary": "The claim that `git status` in the copy is clean and that the view shares the project's objects is stated for an ordinary clone only. Three repository shapes are left unaddressed: a linked worktree (the object store is in the common Git directory, not beside the worktree's `.git` file), a shallow clone (without the project's shallow boundary the view treats history as complete and history-walking commands fail at the boundary), and a commit with a submodule entry (the index read from the commit lists it while `materialize` writes only blobs, so status reports it deleted)."
+    },
+    {
+      "acceptance_checks": [
+        "The added design and architecture text names no adopting project (A9, T9)."
+      ],
+      "affected_paths": [
+        "Vault/docs/design/review-process.md",
+        "Vault/docs/architecture.md",
+        "tests/test_committed_candidate.py",
+        "src/vitr/gitio.py"
+      ],
+      "id": "F006",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "Read the Problem paragraph of the proposal; compare Vault/docs/architecture.md, 'Scope', and constitution rule 1.",
+      "required_behavior": "The amended design and architecture text, the tests and the code describe the failure generically (a project test that asks Git about the candidate; a caller environment that binds Git to the project) and name no adopting project.",
+      "risk": "low",
+      "state": "open",
+      "summary": "The proposal's problem statement names an adopting project and that project's own configuration. The architecture's Scope keeps Vitr's code, package data and documents on generic examples, so none of that vocabulary may reach the design, architecture, tests, code comments or specification."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0003-reviews-bind-to-code.md",
+    "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md",
+    "Vault/proposals/0015-test-and-check-run-the-committed-candidate.md"
+  ],
+  "replaces": "2ca11da5aaf5cae7daa08c920b673d31e92bbfef2777fd08a5c8c3b65b570d9c",
+  "scope": [
+    "src/vitr/gitio.py",
+    "src/vitr/steps.py",
+    "tests/test_committed_candidate.py",
+    "tests/helpers.py",
+    "tests/conftest.py",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/architecture.md",
+    "Vault/proposals/0016-candidate-copy-is-a-git-view.md",
+    "Vault/specs/"
+  ],
+  "seal": "a36e96b4b99dd0a0ae3ae57c644a885ac469441b9b305140c5e784ac633187cf",
+  "stamp": {
+    "engine": "claude",
+    "model": "claude-fable-5-2",
+    "time": "2026-12-10T01:23:49Z",
+    "vitr": "0.0.1.dev0"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "An uncommitted breaking edit does not change the approved verdict of a passing committed candidate and is listed.",
+      "target": "tests/test_committed_candidate.py::test_check_with_dirty_tree_returns_candidate_verdict"
+    },
+    {
+      "covers": [
+        "A2"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "An uncommitted fixing edit cannot make a failing committed candidate pass, and is listed.",
+      "target": "tests/test_committed_candidate.py::test_check_dirty_tree_cannot_rescue_failing_candidate"
+    },
+    {
+      "covers": [
+        "A3"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "An untracked code file does not stop the test step, is listed, is absent from the candidate, and the result is recorded against HEAD's code digest.",
+      "target": "tests/test_committed_candidate.py::test_test_step_reports_untracked_code_without_refusing"
+    },
+    {
+      "covers": [
+        "A4"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "A specification edited or removed in the working tree after the commit is checked as committed.",
+      "target": "tests/test_committed_candidate.py::test_check_reads_specification_from_commit"
+    },
+    {
+      "covers": [
+        "A5"
+      ],
+      "id": "T5",
+      "layer": "unit",
+      "purpose": "Modified, deleted, untracked, executable and symbolic-link paths are materialized byte-exact with committed modes and nothing extra beside the copy's `.git` directory.",
+      "target": "tests/test_committed_candidate.py::test_materialize_writes_exactly_the_commit"
+    },
+    {
+      "covers": [
+        "A6"
+      ],
+      "id": "T6",
+      "layer": "unit",
+      "purpose": "The result field is present, sorted, limited to code paths, empty on a clean tree, changes no exit code, and is identical through the MCP tools.",
+      "target": "tests/test_committed_candidate.py::test_uncommitted_code_paths_is_sorted_empty_when_clean_and_same_over_mcp"
+    },
+    {
+      "covers": [
+        "A7"
+      ],
+      "id": "T7",
+      "layer": "unit",
+      "purpose": "One copy serves a check's specifications, no copy remains after approved, rejected and error outcomes, and a runner or interpreter that cannot start still yields ERROR.",
+      "target": "tests/test_committed_candidate.py::test_candidate_copy_is_shared_removed_and_start_failures_stay_errors"
+    },
+    {
+      "covers": [
+        "A8"
+      ],
+      "id": "T8",
+      "layer": "unit",
+      "purpose": "An uncommitted root conftest.py or pytest configuration in the project root that would fail the tests is not loaded when the tests run in the candidate copy.",
+      "target": "tests/test_committed_candidate.py::test_pytest_runner_ignores_working_tree_root_configuration"
+    },
+    {
+      "covers": [
+        "A9"
+      ],
+      "id": "T9",
+      "layer": "unit",
+      "purpose": "The design, architecture and build-to-spec skill describe the copy, its Git view, the environment boundary for refs and remotes, and uncommitted_code_paths, and carry no refusal wording.",
+      "target": "tests/test_committed_candidate.py::test_documents_and_skill_describe_the_committed_candidate"
+    },
+    {
+      "covers": [
+        "A10",
+        "A11"
+      ],
+      "id": "T10",
+      "layer": "unit",
+      "purpose": "In a materialized copy Git lists exactly the commit's paths, HEAD is the commit on the project's branch (and detached when the branch does not name the commit), status is clean, the remote URL and remote refs are present, and the project's repository gains no ref, object or configuration.",
+      "target": "tests/test_committed_candidate.py::test_candidate_is_a_clean_git_view_of_the_commit"
+    },
+    {
+      "covers": [
+        "A12"
+      ],
+      "id": "T11",
+      "layer": "unit",
+      "purpose": "With redirecting Git variables naming the project, a specification test's `git ls-files` sees the commit's paths and no untracked working-tree file, and the caller's environment is restored after passing, failing and unstartable runs.",
+      "target": "tests/test_committed_candidate.py::test_tests_see_the_candidate_repository_under_a_git_environment"
+    },
+    {
+      "covers": [
+        "A11"
+      ],
+      "id": "T12",
+      "layer": "unit",
+      "purpose": "With GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE naming the project while the copy is built, the project's index (including a staged change), HEAD, refs and configuration are unchanged and the copy is still a clean view of the commit.",
+      "target": "tests/test_committed_candidate.py::test_building_the_git_view_under_a_git_environment_leaves_the_project_repository_unchanged"
+    }
+  ],
+  "title": "vitr test and vitr check run the committed candidate in a Git view of the commit and report uncommitted code paths",
+  "verdict": "APPROVED"
+}

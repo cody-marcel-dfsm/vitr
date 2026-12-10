@@ -93,10 +93,13 @@ def materialize(root: Path, commit: str, destination: Path) -> None:
             continue
         meta, raw = entry.split(b"\t", 1)
         mode, kind, blob = meta.decode().split(" ")
-        if kind != "blob":
-            continue
         relative = raw.decode("utf-8")
         target = destination / relative
+        if kind == "commit":
+            target.mkdir(parents=True, exist_ok=True)  # a submodule entry: an empty, uninitialized directory
+            continue
+        if kind != "blob":
+            continue
         target.parent.mkdir(parents=True, exist_ok=True)
         source = root / relative
         if mode != "120000" and source.is_file() and not source.is_symlink():
@@ -110,8 +113,12 @@ def materialize(root: Path, commit: str, destination: Path) -> None:
                 pass
             target.unlink(missing_ok=True)
         from_git.append((target, blob, mode))
-    if not from_git:
-        return
+    if from_git:
+        _write_from_git(root, from_git)
+    _git_view(root, commit, destination)
+
+
+def _write_from_git(root: Path, from_git: list[tuple[Path, str, str]]) -> None:
     request = "".join(f"{blob}\n" for _, blob, _ in from_git).encode()
     done = subprocess.run(["git", "-C", str(root), "cat-file", "--batch"], input=request, capture_output=True)
     if done.returncode != 0:
@@ -131,6 +138,55 @@ def materialize(root: Path, commit: str, destination: Path) -> None:
             target.write_bytes(content)
             if mode == "100755":
                 target.chmod(0o755)
+
+
+GIT_REDIRECTS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
+                 "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE")
+
+
+def _plain_environment() -> dict[str, str]:
+    """The environment without the variables that redirect Git to another repository."""
+    return {k: v for k, v in os.environ.items() if k not in GIT_REDIRECTS}
+
+
+def _git_view(root: Path, commit: str, destination: Path) -> None:
+    """Make `destination` a Git repository of `commit` sharing `root`'s objects, refs and remotes.
+
+    Commands that read `root` keep the caller's environment; every command that builds the view
+    runs without the redirecting variables, so nothing is written into `root`'s repository."""
+    common = Path(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir").strip())
+    objects = str(common / "objects")
+    refs = git(root, "for-each-ref", "--format=%(objectname) %(refname)")
+    branch = subprocess.run(["git", "-C", str(root), "symbolic-ref", "-q", "HEAD"], capture_output=True, text=True)
+    remotes = subprocess.run(["git", "-C", str(root), "config", "--get-regexp", r"^remote\..*\.(url|fetch)$"],
+                             capture_output=True, text=True).stdout
+
+    def view(*args: str, stdin: str | None = None) -> None:
+        done = subprocess.run(["git", "-C", str(destination), *args], input=stdin, capture_output=True, text=True,
+                              env=_plain_environment())
+        if done.returncode != 0:
+            raise VitrError(f"git {' '.join(args)} failed in the candidate copy: {done.stderr.strip()}")
+
+    view("init", "-q")
+    alternates = destination / ".git" / "objects" / "info" / "alternates"
+    alternates.parent.mkdir(parents=True, exist_ok=True)
+    alternates.write_text(objects + "\n", encoding="utf-8")
+    if (common / "shallow").is_file():
+        shutil.copyfile(common / "shallow", destination / ".git" / "shallow")
+    updates = "".join(f"update {name} {sha}\n" for sha, name in
+                      (line.split(" ", 1) for line in refs.splitlines() if line))
+    if updates:
+        view("update-ref", "--stdin", stdin=updates)
+    for line in remotes.splitlines():
+        key, _, value = line.partition(" ")
+        view("config", "--add", key, value)
+    name = branch.stdout.strip() if branch.returncode == 0 else ""
+    if name and git(root, "rev-parse", "--verify", "--quiet", name).strip() == commit:
+        view("symbolic-ref", "HEAD", name)
+    else:
+        view("update-ref", "--no-deref", "HEAD", commit)
+    view("read-tree", commit)
+    view("update-index", "-q", "--refresh")
 
 
 def uncommitted(root: Path, include: tuple[str, ...], exclude: tuple[str, ...]) -> list[str]:

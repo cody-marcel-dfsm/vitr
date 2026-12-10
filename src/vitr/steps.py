@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -466,9 +467,15 @@ def _run_tests(config: Config, document: dict[str, Any], commit: str, candidate:
     in_candidate = dataclasses.replace(config, root=candidate)
     started = time.monotonic()
     outcomes = []
-    for item in document["tests"]:
-        outcome = runner(in_candidate, item["target"])
-        outcomes.append({"id": item["id"], "target": item["target"], **outcome})
+    # The tests' own Git commands read the candidate's repository, never one the caller's
+    # environment redirects to.
+    redirected = {name: os.environ.pop(name) for name in gitio.GIT_REDIRECTS if name in os.environ}
+    try:
+        for item in document["tests"]:
+            outcome = runner(in_candidate, item["target"])
+            outcomes.append({"id": item["id"], "target": item["target"], **outcome})
+    finally:
+        os.environ.update(redirected)
     passed = all(o["outcome"] == "passed" for o in outcomes)
     result = {"step": "test", "class": "deterministic", "status": "COMPLETE",
               "verdict": "APPROVED" if passed else "REJECTED", "spec": document["seal"],

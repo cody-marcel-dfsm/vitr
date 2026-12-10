@@ -42,7 +42,7 @@ config  corpus   prompt   records   indexes, spec, gitio   support
 | `indexes.py` | Vitr's private index storage under `.vitr/index/`: the reindex lock, build directories, validated `current.json` records, atomic publication, shared-locked query access and removal of old builds and unconfigured indexes. |
 | `prompt.py` | Building the reviewer prompt: Vitr's reviewer role, the project's reviewer instructions, the step's instructions, then every input as a labelled data item inside a random fence. |
 | `engines/` | Launching one isolated reviewer process and returning its schema-checked answer and model. |
-| `gitio.py` | Reading a commit without touching the working tree: its file tree, blobs, diffs, an exported copy and an exact candidate copy; the uncommitted code paths; code path matching and the code digest. |
+| `gitio.py` | Reading a commit without touching the working tree: its file tree, blobs, diffs, an exported copy and an exact candidate copy that is a Git view of the commit (its files and index are the candidate; the refs, branch and remote settings it shares are the project's environment, outside the code digest); the uncommitted code paths; code path matching and the code digest. |
 | `spec.py` | The seal, the privacy scan and verification of a specification, and `field_values`, which maps a propose answer's `fields` to the sealed `fields` object and names each declared field without one value. |
 | `records.py` | The `.vitr/` store: runs, review series, repeats, test results and receipts. |
 | `runners/` | Running one test target and reporting its outcome. |

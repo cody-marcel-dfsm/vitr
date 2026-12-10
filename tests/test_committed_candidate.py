@@ -110,7 +110,7 @@ def test_materialize_writes_exactly_the_commit(project, tmp_path):
     assert os.readlink(destination / "src/link.py") == "app.py"
     assert os.stat(destination / "bin/run.sh").st_mode & stat.S_IXUSR
     written = sorted(p.relative_to(destination).as_posix() for p in destination.rglob("*")
-                     if p.is_file() or p.is_symlink())
+                     if (p.is_file() or p.is_symlink()) and p.relative_to(destination).parts[0] != ".git")
     assert written == sorted(gitio.tree(project.root, commit))
 
 
@@ -220,3 +220,80 @@ def test_committed_pytest_section_is_honored_in_the_copy(project):
     outcome = steps.test(project.config(), project.root / spec)
     assert (outcome["status"], outcome["verdict"]) == ("COMPLETE", "REJECTED"), outcome
     assert "vitr-plugin-that-is-not-installed" in outcome["tests"][0]["output"]
+
+
+def _git(directory, *args, env=None):
+    import subprocess
+    return subprocess.run(["git", "-C", str(directory), *args], capture_output=True, text=True, check=True,
+                          env=env).stdout
+
+
+def test_candidate_is_a_clean_git_view_of_the_commit(project, tmp_path):
+    project.git("remote", "add", "origin", "https://example.invalid/sample.git")
+    project.git("update-ref", "refs/remotes/origin/main", "HEAD")
+    commit = project.git("rev-parse", "HEAD")
+    project.write("src/untracked.py", "new = True\n")
+    before = (_git(project.root, "for-each-ref"), _git(project.root, "count-objects", "-v"),
+              (project.root / ".git" / "config").read_text())
+    destination = tmp_path / "candidate"
+    gitio.materialize(project.root, commit, destination)
+    assert sorted(_git(destination, "ls-files").split()) == sorted(gitio.tree(project.root, commit))
+    assert _git(destination, "rev-parse", "HEAD").strip() == commit
+    assert _git(destination, "status", "--porcelain") == ""
+    assert _git(destination, "symbolic-ref", "HEAD").strip() == "refs/heads/main"
+    assert _git(destination, "remote", "get-url", "origin").strip() == "https://example.invalid/sample.git"
+    assert _git(destination, "rev-parse", "refs/remotes/origin/main").strip() == commit
+    after = (_git(project.root, "for-each-ref"), _git(project.root, "count-objects", "-v"),
+             (project.root / ".git" / "config").read_text())
+    assert after == before, "the project's repository gains no ref, object or configuration"
+
+
+def test_tests_see_the_candidate_repository_under_a_git_environment(project):
+    spec = _propose(project)
+    project.write("tests/test_app.py", "import subprocess\n\ndef test_add():\n"
+                  "    listed = subprocess.run(['git', 'ls-files'], capture_output=True, text=True, check=True).stdout.split()\n"
+                  "    assert 'tests/test_app.py' in listed\n"
+                  "    assert 'src/untracked.py' not in listed\n"
+                  "    assert subprocess.run(['git', 'status', '--porcelain'], capture_output=True, text=True).stdout == ''\n")
+    project.commit("git-reading test")
+    project.write("src/untracked.py", "new = True\n")
+    project.git("add", "src/untracked.py")
+    environment = {"GIT_DIR": str(project.root / ".git"), "GIT_WORK_TREE": str(project.root)}
+    before = (_git(project.root, "for-each-ref"), _git(project.root, "symbolic-ref", "HEAD"),
+              (project.root / ".git" / "config").read_text(), (project.root / ".git" / "index").read_bytes())
+    with mock.patch.dict(os.environ, environment):
+        outcome = steps.test(project.config(), project.root / spec)
+        assert {k: os.environ[k] for k in environment} == environment, "the environment is restored"
+    assert (outcome["status"], outcome["verdict"]) == ("COMPLETE", "APPROVED"), outcome
+    after = (_git(project.root, "for-each-ref"), _git(project.root, "symbolic-ref", "HEAD"),
+             (project.root / ".git" / "config").read_text(), (project.root / ".git" / "index").read_bytes())
+    assert after == before, "building the view under a redirecting environment leaves the project's repository as it was"
+
+
+def test_view_carries_submodule_entries_and_the_shallow_boundary(project, tmp_path):
+    other = project.git("rev-parse", "HEAD")
+    project.git("update-index", "--add", "--cacheinfo", f"160000,{other},vendor/lib")
+    project.git("commit", "-q", "-m", "submodule entry")
+    commit = project.git("rev-parse", "HEAD")
+    (project.root / ".git" / "shallow").write_text(other + "\n")
+    destination = tmp_path / "candidate"
+    gitio.materialize(project.root, commit, destination)
+    assert (destination / "vendor/lib").is_dir() and not any((destination / "vendor/lib").iterdir())
+    assert _git(destination, "status", "--porcelain") == ""
+    assert (destination / ".git" / "shallow").read_text() == other + "\n"
+
+
+def test_building_the_git_view_under_a_git_environment_leaves_the_project_repository_unchanged(project, tmp_path):
+    commit = project.git("rev-parse", "HEAD")
+    git_dir = project.root / ".git"
+    before = (_git(project.root, "for-each-ref"), (git_dir / "HEAD").read_text(), (git_dir / "config").read_text(),
+              (git_dir / "index").read_bytes(), _git(project.root, "count-objects", "-v"))
+    destination = tmp_path / "candidate"
+    with mock.patch.dict(os.environ, {"GIT_DIR": str(git_dir), "GIT_WORK_TREE": str(project.root),
+                                      "GIT_INDEX_FILE": str(git_dir / "index")}):
+        gitio.materialize(project.root, commit, destination)
+    after = (_git(project.root, "for-each-ref"), (git_dir / "HEAD").read_text(), (git_dir / "config").read_text(),
+             (git_dir / "index").read_bytes(), _git(project.root, "count-objects", "-v"))
+    assert after == before
+    assert _git(destination, "rev-parse", "HEAD").strip() == commit
+    assert sorted(_git(destination, "ls-files").split()) == sorted(gitio.tree(project.root, commit))
