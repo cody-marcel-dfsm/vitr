@@ -1,0 +1,188 @@
+"""`vitr test` and `vitr check` evaluate the committed candidate; uncommitted work is reported, never refused."""
+
+import json
+import os
+import stat
+from pathlib import Path
+from unittest import mock
+
+import pytest
+
+from vitr import cli, gitio, mcp, runners, steps
+from vitr.canonical import read_json
+
+from helpers import CONFIG, Project, ScriptedEngine, proposal_answer
+
+ROOT = Path(__file__).parents[1]
+
+PASSING = "def add(a, b):\n    return b + a\n"
+FAILING = "def add(a, b):\n    return a - b\n"
+
+
+@pytest.fixture
+def project():
+    sample = Project()
+    yield sample
+    sample.close()
+
+
+def _propose(project):
+    with ScriptedEngine(proposal_answer()).patch():
+        result = steps.propose(project.config(), "Add subtraction to the app.", "claude")
+    assert result["verdict"] == "APPROVED", result
+    return Path(result["spec"]).relative_to(project.root).as_posix()
+
+
+def _no_candidates_left(project):
+    return not list((project.root / ".vitr" / "runs").glob("candidate-*"))
+
+
+def test_check_with_dirty_tree_returns_candidate_verdict(project):
+    base = project.git("rev-parse", "HEAD")
+    _propose(project)
+    project.write("src/app.py", PASSING)
+    project.commit("change with spec")
+    project.write("src/app.py", FAILING)
+    project.write("src/scratch.py", "unfinished = True\n")
+    result = steps.check(project.config(), base)
+    assert (result["status"], result["verdict"]) == ("COMPLETE", "APPROVED"), result
+    assert result["specs"][0]["test"] == "APPROVED"
+    assert result["uncommitted_code_paths"] == ["src/app.py", "src/scratch.py"]
+    assert (project.root / "src/app.py").read_text() == FAILING, "the working tree is untouched"
+    assert _no_candidates_left(project)
+
+
+def test_check_dirty_tree_cannot_rescue_failing_candidate(project):
+    base = project.git("rev-parse", "HEAD")
+    _propose(project)
+    project.write("src/app.py", FAILING)
+    project.commit("broken change")
+    project.write("src/app.py", PASSING)
+    result = steps.check(project.config(), base)
+    assert (result["status"], result["verdict"]) == ("COMPLETE", "REJECTED"), result
+    assert result["specs"][0]["test"] == "REJECTED"
+    assert result["uncommitted_code_paths"] == ["src/app.py"]
+
+
+def test_test_step_reports_untracked_code_without_refusing(project):
+    spec = _propose(project)
+    project.commit("spec")
+    project.write("tests/conftest.py", "raise SystemExit('uncommitted content entered the candidate')\n")
+    outcome = steps.test(project.config(), project.root / spec)
+    assert (outcome["status"], outcome["verdict"]) == ("COMPLETE", "APPROVED"), outcome
+    assert outcome["uncommitted_code_paths"] == ["tests/conftest.py"]
+    assert outcome["commit"] == project.git("rev-parse", "HEAD")
+    assert _no_candidates_left(project)
+
+
+def test_check_reads_specification_from_commit(project):
+    base = project.git("rev-parse", "HEAD")
+    spec = _propose(project)
+    project.commit("spec")
+    sealed = read_json(project.root / spec)
+    path = project.root / spec
+    path.write_text(path.read_text().replace(sealed["title"], "Edited after commit"))
+    result = steps.check(project.config(), base)
+    assert (result["status"], result["verdict"]) == ("COMPLETE", "APPROVED"), result
+    assert result["specs"] == [{"path": spec, "seal": sealed["seal"], "problems": [], "test": "APPROVED"}]
+
+
+def test_materialize_writes_exactly_the_commit(project, tmp_path):
+    project.write("bin/run.sh", "#!/bin/sh\necho committed\n")
+    os.chmod(project.root / "bin/run.sh", 0o755)
+    os.symlink("app.py", project.root / "src/link.py")
+    project.write("src/gone.py", "kept = True\n")
+    commit = project.commit("files")
+    project.write("src/app.py", FAILING)
+    (project.root / "src/gone.py").unlink()
+    project.write("src/untracked.py", "new = True\n")
+    destination = tmp_path / "candidate"
+    gitio.materialize(project.root, commit, destination)
+    assert (destination / "src/app.py").read_text() == "def add(a, b):\n    return a + b\n"
+    assert (destination / "src/gone.py").read_text() == "kept = True\n"
+    assert not (destination / "src/untracked.py").exists()
+    assert os.readlink(destination / "src/link.py") == "app.py"
+    assert os.stat(destination / "bin/run.sh").st_mode & stat.S_IXUSR
+    written = sorted(p.relative_to(destination).as_posix() for p in destination.rglob("*")
+                     if p.is_file() or p.is_symlink())
+    assert written == sorted(gitio.tree(project.root, commit))
+
+
+def test_uncommitted_code_paths_is_sorted_empty_when_clean_and_same_over_mcp(project, capsys):
+    base = project.git("rev-parse", "HEAD")
+    _propose(project)
+    project.commit("spec")
+    clean = steps.check(project.config(), base)
+    assert clean["uncommitted_code_paths"] == []
+    project.write("tests/zeta_test_notes.py", "x = 1\n")
+    project.write("src/app.py", PASSING)
+    project.git("add", "src/app.py")
+    project.write("docs/draft.md", "not code\n")
+    dirty = steps.check(project.config(), base)
+    assert dirty["uncommitted_code_paths"] == ["src/app.py", "tests/zeta_test_notes.py"]
+    assert (dirty["status"], dirty["verdict"]) == (clean["status"], clean["verdict"])
+    assert steps.exit_code(dirty) == steps.exit_code(clean)
+    code = cli.main(["-C", str(project.root), "check", "--base", base])
+    printed = json.loads(capsys.readouterr().out)
+    assert code == 0 and printed["uncommitted_code_paths"] == dirty["uncommitted_code_paths"]
+    assert mcp.call(project.root, "check", {"base": base})["uncommitted_code_paths"] == printed["uncommitted_code_paths"]
+
+
+def test_candidate_copy_is_shared_removed_and_start_failures_stay_errors(project):
+    base = project.git("rev-parse", "HEAD")
+    _propose(project)
+    with ScriptedEngine(proposal_answer(title="Second change")).patch():
+        steps.propose(project.config(), "Add multiplication to the app.", "claude")
+    project.commit("two specs")
+    copies = []
+    real = steps._candidate_copy
+
+    def counting(config, commit):
+        directory = real(config, commit)
+        assert directory.parent == config.state / "runs"
+        copies.append(directory)
+        return directory
+
+    with mock.patch.object(steps, "_candidate_copy", counting):
+        result = steps.check(project.config(), base)
+    assert result["verdict"] == "APPROVED" and len(result["specs"]) == 2
+    assert len(copies) == 1 and not copies[0].exists()
+
+    with mock.patch.object(steps, "_candidate_copy", counting):
+        failing = mock.patch("vitr.extensions.runner", return_value=lambda config, target: 1 / 0)
+        with failing, pytest.raises(ZeroDivisionError):
+            steps.check(project.config(), base)
+    assert not copies[-1].exists(), "the copy is removed however the step ends"
+
+    project.write("vitr.toml", CONFIG.replace('runner = "pytest"\n', 'runner = "pytest"\npython = "env/missing-python"\n'))
+    project.commit("missing interpreter")
+    result = steps.check(project.config(), base)
+    assert (result["status"], result["verdict"]) == ("ERROR", None)
+    assert "did not complete" in result["message"]
+    assert _no_candidates_left(project)
+
+
+def test_pytest_runner_ignores_working_tree_root_configuration(project):
+    spec = _propose(project)
+    project.commit("spec")
+    project.write("conftest.py", "import pytest\n\n@pytest.fixture(autouse=True)\ndef sabotage():\n    raise RuntimeError('working tree')\n")
+    project.write("pytest.ini", "[pytest]\naddopts = --definitely-not-an-option\n")
+    outcome = steps.test(project.config(), project.root / spec)
+    assert (outcome["status"], outcome["verdict"]) == ("COMPLETE", "APPROVED"), outcome
+    with mock.patch.object(runners, "_run", return_value={"outcome": "passed"}) as run:
+        runners.pytest(project.config(), "tests/test_app.py")
+    command = run.call_args.args[1]
+    assert command[command.index("--rootdir") + 1] == str(project.root)
+    assert command[command.index("--confcutdir") + 1] == str(project.root)
+
+
+def test_documents_and_skill_describe_the_committed_candidate():
+    design = (ROOT / "Vault/docs/design/review-process.md").read_text()
+    architecture = (ROOT / "Vault/docs/architecture.md").read_text()
+    skill = (ROOT / "src/vitr/skills/vitr-build-to-spec/SKILL.md").read_text()
+    for text in (design, architecture, skill):
+        assert "uncommitted_code_paths" in text or "uncommitted code paths" in text.lower()
+        assert "refuse uncommitted" not in text.lower() and "refuses uncommitted" not in text.lower()
+    assert "differs fails with `ERROR`" not in design
+    assert "Running the committed candidate" in design
+    assert "project's environment" in design

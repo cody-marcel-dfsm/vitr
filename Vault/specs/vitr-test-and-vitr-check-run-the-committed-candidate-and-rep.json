@@ -1,0 +1,239 @@
+{
+  "acceptance": [
+    {
+      "criterion": "With a committed candidate whose specification tests pass and an uncommitted edit to a code path that would make them fail, `check` returns COMPLETE/APPROVED and lists the edited path in `uncommitted_code_paths`.",
+      "id": "A1"
+    },
+    {
+      "criterion": "With a committed candidate whose specification tests fail and an uncommitted edit that would make them pass, `check` returns COMPLETE/REJECTED and lists the edited path in `uncommitted_code_paths`.",
+      "id": "A2"
+    },
+    {
+      "criterion": "`test` never refuses because of uncommitted or untracked code paths: it runs the tests on HEAD's files, lists each such path in `uncommitted_code_paths`, the untracked file is absent from the candidate copy the tests run in, and the result is recorded against the specification's seal and HEAD's code digest.",
+      "id": "A3"
+    },
+    {
+      "criterion": "`check` reads every changed specification from HEAD's tree: a working-tree copy that was edited or deleted after the commit neither fails the check nor changes the seal, problems or tests that are checked.",
+      "id": "A4"
+    },
+    {
+      "criterion": "`gitio.materialize(root, commit, destination)` writes exactly the commit's files with the committed bytes and modes: paths that are modified, deleted or untracked in the working tree, executable files and symbolic links all appear as committed, nothing else appears, and a working-tree file is copied only when its raw bytes (no Git filters applied) and file type match the committed blob.",
+      "id": "A5"
+    },
+    {
+      "criterion": "Every COMPLETE `test` and `check` result carries `uncommitted_code_paths`: the sorted `[code]` paths (include minus exclude) that are modified, staged, deleted or untracked in the working tree, and an empty list when the tree is clean. It changes no status, verdict or exit code, and the command line and the MCP tools return the same JSON.",
+      "id": "A6"
+    },
+    {
+      "criterion": "The candidate copy is created in its own directory under `.vitr/runs/` for each run, one copy serves every changed specification of a `check`, and it is removed however the step ends (approved, rejected or error). A test step that cannot start (no runner, an interpreter that cannot start) still returns `ERROR` and makes `check` `ERROR` naming the specification; no other runner, interpreter or directory is substituted.",
+      "id": "A7"
+    },
+    {
+      "criterion": "The pytest runner run in the candidate copy takes its root directory, configuration and conftest files from the copy only: a pytest configuration file or `conftest.py` that exists in the working-tree project root but not in the commit is not loaded and cannot change a test outcome. `[tests] python` still resolves against the project root.",
+      "id": "A8"
+    },
+    {
+      "criterion": "The design (`The range check`, the command table, and the test and check result examples), the architecture (`test` and `check` flows, `gitio.py` row) and the `vitr-build-to-spec` client skill state that the steps evaluate the committed candidate in a copy, report `uncommitted_code_paths` and no longer refuse uncommitted work; no text says the steps refuse uncommitted code or a differing working-tree specification. The design states that isolation covers the files the runner reads from its root, and that packages the configured interpreter imports from outside the copy are the project's environment.",
+      "id": "A9"
+    }
+  ],
+  "base": "657c0a1864608ca47f22b58388002c391f12ec00",
+  "change_class": "feature",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract",
+      "determinism-contract"
+    ]
+  },
+  "data_types": [
+    "test step result (adds uncommitted_code_paths)",
+    "check step result (adds uncommitted_code_paths)",
+    "vitr.gitio.materialize",
+    "vitr.gitio.uncommitted"
+  ],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "The skill text contains no refusal wording and names uncommitted_code_paths (A9, T9)."
+      ],
+      "affected_paths": [
+        "src/vitr/skills/vitr-build-to-spec/SKILL.md"
+      ],
+      "id": "F001",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "Read src/vitr/skills/vitr-build-to-spec/SKILL.md step 5: it says `vitr test` runs against the committed code and refuses uncommitted code paths. The proposal's Changes section lists no file under src/vitr/skills/.",
+      "required_behavior": "The skill states that `vitr test` runs the committed candidate, never refuses uncommitted work, and reports it in `uncommitted_code_paths`; committing is still required for the change to be tested.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "The proposal's change list omits the vitr-build-to-spec client skill, which tells implementing agents that `vitr test` refuses uncommitted code paths. After the change that packaged instruction is false."
+    },
+    {
+      "acceptance_checks": [
+        "An uncommitted failing conftest.py or pytest configuration in the project root does not change the outcome of tests run in the copy (A8, T8)."
+      ],
+      "affected_paths": [
+        "src/vitr/runners/__init__.py",
+        "src/vitr/steps.py"
+      ],
+      "id": "F002",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "src/vitr/runners/__init__.py starts `python -m pytest -q -p no:cacheprovider <target>` with only the working directory set. With the copy under <root>/.vitr/runs/, a commit without a pytest configuration file, and an uncommitted pyproject.toml/pytest.ini or conftest.py in <root>, pytest resolves its root above the copy and loads the working-tree files.",
+      "required_behavior": "The pytest runner pins pytest's root directory, configuration lookup and conftest cut-off to the candidate copy, so only committed files configure the run, while `[tests] python` keeps resolving against the project root.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "Placing the candidate copy inside the project root lets pytest's upward search for its root directory, configuration file and conftest files reach the working-tree project root when the commit carries no pytest configuration of its own, so uncommitted content can still decide a test outcome. The proposal claims uncommitted content never enters but specifies nothing that stops this."
+    },
+    {
+      "acceptance_checks": [
+        "The design carries the boundary statement (A9, T9).",
+        "Vitr's own tests, run by `vitr test` with an uncommitted edit under src/, import the committed code."
+      ],
+      "affected_paths": [
+        "Vault/docs/design/review-process.md",
+        "tests/conftest.py"
+      ],
+      "id": "F003",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "In a project with a src layout installed in editable mode, edit src/ without committing and run `vitr test`: the copied tests import the package from the working-tree src/ through the installed path, not from the copy. The proposal's own tests/conftest.py change exists because Vitr's tests have this exposure.",
+      "required_behavior": "The design states exactly what the copy isolates (the files the runner reads from its root) and that packages the interpreter imports from outside the copy are the project's environment, which the project points at the candidate as Vitr's tests/conftest.py does. Vitr's own conftest puts the candidate's src first on sys.path.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "The statement that uncommitted content never enters the evaluation is broader than the mechanism delivers: tests run in the copy still import whatever the configured interpreter resolves from outside it, such as an editable install pointing at the working tree. The proposal fixes this for Vitr's own tests in tests/conftest.py but the design text it amends would state the guarantee without that boundary, and a dirty working tree could then produce a test record against the commit's code digest."
+    },
+    {
+      "acceptance_checks": [
+        "materialize yields byte-exact content and committed modes for every path (A5, T5)."
+      ],
+      "affected_paths": [
+        "src/vitr/gitio.py"
+      ],
+      "id": "F004",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "With a clean filter or autocrlf configured, a working-tree file can hash to the committed blob through `git hash-object` while its bytes on disk differ; a file whose mode changed without a content change hashes identically.",
+      "required_behavior": "A working-tree file is copied only when its unfiltered bytes equal the committed blob and it is a regular file of the committed mode; everything else, including symbolic links, is written from Git.",
+      "risk": "low",
+      "state": "open",
+      "summary": "The copy shortcut ('a working-tree file whose content hashes to the committed blob is copied') does not say that the comparison is on raw bytes and file type. Hashing through Git's clean filters (line-ending or other filters) or ignoring the executable bit or symbolic-link type would copy a file that differs from the committed blob."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0003-reviews-bind-to-code.md",
+    "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md"
+  ],
+  "scope": [
+    "src/vitr/gitio.py",
+    "src/vitr/steps.py",
+    "src/vitr/runners/__init__.py",
+    "src/vitr/skills/vitr-build-to-spec/SKILL.md",
+    "tests/conftest.py",
+    "tests/helpers.py",
+    "tests/test_committed_candidate.py",
+    "tests/test_check.py",
+    "tests/test_core.py",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/architecture.md",
+    "Vault/proposals/0015-test-and-check-run-the-committed-candidate.md",
+    "Vault/specs/"
+  ],
+  "seal": "2ca11da5aaf5cae7daa08c920b673d31e92bbfef2777fd08a5c8c3b65b570d9c",
+  "stamp": {
+    "engine": "claude",
+    "model": "claude-fable-5-2",
+    "time": "2026-12-10T01:01:34Z",
+    "vitr": "0.0.1.dev0"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "An uncommitted breaking edit does not change the approved verdict of a passing committed candidate and is listed.",
+      "target": "tests/test_committed_candidate.py::test_check_with_dirty_tree_returns_candidate_verdict"
+    },
+    {
+      "covers": [
+        "A2"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "An uncommitted fixing edit cannot make a failing committed candidate pass, and is listed.",
+      "target": "tests/test_committed_candidate.py::test_check_dirty_tree_cannot_rescue_failing_candidate"
+    },
+    {
+      "covers": [
+        "A3"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "An untracked code file does not stop the test step, is listed, is absent from the candidate, and the result is recorded against HEAD's code digest.",
+      "target": "tests/test_committed_candidate.py::test_test_step_reports_untracked_code_without_refusing"
+    },
+    {
+      "covers": [
+        "A4"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "A specification edited or removed in the working tree after the commit is checked as committed.",
+      "target": "tests/test_committed_candidate.py::test_check_reads_specification_from_commit"
+    },
+    {
+      "covers": [
+        "A5"
+      ],
+      "id": "T5",
+      "layer": "unit",
+      "purpose": "Modified, deleted, untracked, executable and symbolic-link paths are materialized byte-exact with committed modes and nothing extra.",
+      "target": "tests/test_committed_candidate.py::test_materialize_writes_exactly_the_commit"
+    },
+    {
+      "covers": [
+        "A6"
+      ],
+      "id": "T6",
+      "layer": "unit",
+      "purpose": "The new result field is present, sorted, limited to code paths, empty on a clean tree, changes no exit code, and is identical through the MCP tools.",
+      "target": "tests/test_committed_candidate.py::test_uncommitted_code_paths_is_sorted_empty_when_clean_and_same_over_mcp"
+    },
+    {
+      "covers": [
+        "A7"
+      ],
+      "id": "T7",
+      "layer": "unit",
+      "purpose": "One copy serves a check's specifications, no copy remains after approved, rejected and error outcomes, and a runner or interpreter that cannot start still yields ERROR.",
+      "target": "tests/test_committed_candidate.py::test_candidate_copy_is_shared_removed_and_start_failures_stay_errors"
+    },
+    {
+      "covers": [
+        "A8"
+      ],
+      "id": "T8",
+      "layer": "unit",
+      "purpose": "An uncommitted root conftest.py or pytest configuration in the project root that would fail the tests is not loaded when the tests run in the candidate copy.",
+      "target": "tests/test_committed_candidate.py::test_pytest_runner_ignores_working_tree_root_configuration"
+    },
+    {
+      "covers": [
+        "A9"
+      ],
+      "id": "T9",
+      "layer": "unit",
+      "purpose": "The design, architecture and build-to-spec skill describe the copy and uncommitted_code_paths and carry no refusal wording.",
+      "target": "tests/test_committed_candidate.py::test_documents_and_skill_describe_the_committed_candidate"
+    }
+  ],
+  "title": "vitr test and vitr check run the committed candidate and report uncommitted code paths",
+  "verdict": "APPROVED"
+}

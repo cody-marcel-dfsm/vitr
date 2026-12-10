@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
+import io
+import os
 import re
+import shutil
 import subprocess
 import tarfile
-import io
 from functools import lru_cache
 from pathlib import Path
 
@@ -64,6 +67,87 @@ def export(root: Path, commit: str, destination: Path) -> None:
     destination.mkdir(parents=True, exist_ok=True)
     with tarfile.open(fileobj=io.BytesIO(archive)) as bundle:
         bundle.extractall(destination, filter="data")
+
+
+def _blob_id(path: Path) -> str:
+    digest = hashlib.sha1(b"blob %d\0" % path.stat().st_size)
+    with open(path, "rb") as stream:
+        for chunk in iter(lambda: stream.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def materialize(root: Path, commit: str, destination: Path) -> None:
+    """Write exactly the files of `commit` to `destination`.
+
+    A working-tree file whose content hashes to the committed blob is copied
+    (a copy-on-write clone where the filesystem supports it); every other file
+    (uncommitted, deleted, a symbolic link) is written from Git. Uncommitted
+    content never enters `destination`.
+    """
+    listing = git(root, "ls-tree", "-r", "-z", "--full-tree", commit, binary=True)
+    destination.mkdir(parents=True, exist_ok=True)
+    from_git: list[tuple[Path, str, str]] = []
+    for entry in listing.split(b"\0"):
+        if not entry:
+            continue
+        meta, raw = entry.split(b"\t", 1)
+        mode, kind, blob = meta.decode().split(" ")
+        if kind != "blob":
+            continue
+        relative = raw.decode("utf-8")
+        target = destination / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        source = root / relative
+        if mode != "120000" and source.is_file() and not source.is_symlink():
+            try:
+                shutil.copyfile(source, target)
+                if _blob_id(target) == blob:
+                    if mode == "100755":
+                        target.chmod(0o755)
+                    continue
+            except OSError:
+                pass
+            target.unlink(missing_ok=True)
+        from_git.append((target, blob, mode))
+    if not from_git:
+        return
+    request = "".join(f"{blob}\n" for _, blob, _ in from_git).encode()
+    done = subprocess.run(["git", "-C", str(root), "cat-file", "--batch"], input=request, capture_output=True)
+    if done.returncode != 0:
+        raise VitrError(f"git cat-file --batch failed: {done.stderr.decode(errors='replace').strip()}")
+    output, offset = done.stdout, 0
+    for target, blob, mode in from_git:
+        header_end = output.index(b"\n", offset)
+        oid, kind, size = output[offset:header_end].decode().split(" ")
+        if oid != blob or kind != "blob":
+            raise VitrError(f"git cat-file returned {oid} {kind} for {blob}")
+        start = header_end + 1
+        content = output[start:start + int(size)]
+        offset = start + int(size) + 1
+        if mode == "120000":
+            os.symlink(content.decode("utf-8"), target)
+        else:
+            target.write_bytes(content)
+            if mode == "100755":
+                target.chmod(0o755)
+
+
+def uncommitted(root: Path, include: tuple[str, ...], exclude: tuple[str, ...]) -> list[str]:
+    """The `[code]` paths that are modified, staged, deleted or untracked in the working tree, sorted."""
+    status = git(root, "status", "--porcelain=v1", "-z", "--untracked-files=all", binary=True)
+    paths, entries = set(), status.split(b"\0")
+    index = 0
+    while index < len(entries):
+        entry = entries[index].decode("utf-8")
+        index += 1
+        if not entry:
+            continue
+        paths.add(entry[3:])
+        if entry[0] in "RC":
+            paths.add(entries[index].decode("utf-8"))
+            index += 1
+    return sorted(p for p in paths if matches(p, include) and not matches(p, exclude))
 
 
 @lru_cache(maxsize=256)

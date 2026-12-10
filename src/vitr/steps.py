@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import dataclasses
+import json
 import shutil
 import subprocess
+import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -442,49 +445,77 @@ def _candidate_code(config: Config, commit: str) -> dict[str, str]:
     return gitio.code_paths(gitio.tree(config.root, commit), config.code_include, config.code_exclude)
 
 
-def _dirty_code(config: Config) -> list[str]:
-    pathspecs = [f":(glob){glob}" for glob in config.code_include]
-    status = gitio.git(config.root, "status", "--porcelain=v1", "--untracked-files=all", "--", *pathspecs)
-    paths = [line[3:] for line in status.splitlines() if line]
-    return [p for p in paths if not gitio.matches(p, config.code_exclude)]
+def _uncommitted(config: Config) -> list[str]:
+    return gitio.uncommitted(config.root, config.code_include, config.code_exclude)
+
+
+def _candidate_copy(config: Config, commit: str) -> Path:
+    """Write the commit's files into a fresh directory of their own under `.vitr/runs/`."""
+    parent = config.state / "runs"
+    parent.mkdir(parents=True, exist_ok=True)
+    directory = Path(tempfile.mkdtemp(prefix=f"candidate-{commit[:12]}-", dir=parent))
+    gitio.materialize(config.root, commit, directory)
+    return directory
+
+
+def _run_tests(config: Config, document: dict[str, Any], commit: str, candidate: Path,
+               context: str, uncommitted: list[str]) -> dict[str, Any]:
+    """Run a specification's tests in the candidate copy and record the result against its code."""
+    code_sha = gitio.code_digest(_candidate_code(config, commit))
+    runner = extensions.runner(config.runner)
+    in_candidate = dataclasses.replace(config, root=candidate)
+    started = time.monotonic()
+    outcomes = []
+    for item in document["tests"]:
+        outcome = runner(in_candidate, item["target"])
+        outcomes.append({"id": item["id"], "target": item["target"], **outcome})
+    passed = all(o["outcome"] == "passed" for o in outcomes)
+    result = {"step": "test", "class": "deterministic", "status": "COMPLETE",
+              "verdict": "APPROVED" if passed else "REJECTED", "spec": document["seal"],
+              "commit": commit, "code_sha256": code_sha, "tests": outcomes,
+              "uncommitted_code_paths": uncommitted,
+              "seconds": round(time.monotonic() - started, 3), "time": utc_now(), "context": context}
+    records.Store(config).save_test(result)
+    return result
 
 
 def test(config: Config, path: Path, context: str = "implementation") -> dict[str, Any]:
+    """Run a specification's tests on the code committed at HEAD.
+
+    The tests run in a copy of the commit, so uncommitted work in the
+    working tree never enters the candidate; the uncommitted code paths
+    are reported and change nothing.
+    """
+    candidate = None
     try:
         require(config, context, "deterministic")
         document = read_json(path)
         problems = specs.verify(document, config)
         if problems:
             raise VitrError("The specification is not valid: " + "; ".join(problems))
-        dirty = _dirty_code(config)
-        if dirty:
-            raise VitrError("Commit the code before testing; uncommitted code paths: " + ", ".join(dirty[:10]))
         if not config.runner:
             raise VitrError("[tests] runner is not set in vitr.toml")
         commit = gitio.resolve(config.root, "HEAD")
-        code_sha = gitio.code_digest(_candidate_code(config, commit))
-        runner = extensions.runner(config.runner)
-        started = time.monotonic()
-        outcomes = []
-        for item in document["tests"]:
-            outcome = runner(config, item["target"])
-            outcomes.append({"id": item["id"], "target": item["target"], **outcome})
-        passed = all(o["outcome"] == "passed" for o in outcomes)
-        result = {"step": "test", "class": "deterministic", "status": "COMPLETE",
-                  "verdict": "APPROVED" if passed else "REJECTED", "spec": document["seal"],
-                  "commit": commit, "code_sha256": code_sha, "tests": outcomes,
-                  "seconds": round(time.monotonic() - started, 3), "time": utc_now(), "context": context}
-        records.Store(config).save_test(result)
-        return result
+        uncommitted = _uncommitted(config)
+        candidate = _candidate_copy(config, commit)
+        return _run_tests(config, document, commit, candidate, context, uncommitted)
     except (VitrError, OSError, ValueError) as error:
         return failure("test", "deterministic", error)
+    finally:
+        if candidate is not None:
+            shutil.rmtree(candidate, ignore_errors=True)
 
 
 # check ------------------------------------------------------------------
 
 def check(config: Config, base: str, context: str = "implementation") -> dict[str, Any]:
     """The build's check of a range: code changed from `base` to HEAD needs a changed
-    specification, and every changed specification must verify and pass its tests."""
+    specification, and every changed specification must verify and pass its tests.
+
+    Specifications are read from HEAD and tests run in a copy of HEAD, so
+    uncommitted work never enters the candidate; it is reported and changes
+    nothing."""
+    candidate = None
     try:
         require(config, context, "deterministic")
         base = gitio.resolve(config.root, base)
@@ -496,17 +527,15 @@ def check(config: Config, base: str, context: str = "implementation") -> dict[st
         directory = config.path(config.specs).resolve().relative_to(config.root.resolve()).as_posix()
         directory = "" if directory == "." else directory + "/"
         spec_paths = [p for p in changed if p in after and p.startswith(directory) and p.endswith(".json")]
+        uncommitted = _uncommitted(config)
         result = {"step": "check", "class": "deterministic", "status": "COMPLETE", "verdict": None,
-                  "base": base, "commit": commit, "code_paths": code_paths, "specs": [], "problems": []}
+                  "base": base, "commit": commit, "code_paths": code_paths, "specs": [], "problems": [],
+                  "uncommitted_code_paths": uncommitted}
         if code_paths and not spec_paths:
             result["problems"].append("code changed without a specification: " + ", ".join(code_paths))
         for relative in spec_paths:
-            path = config.root / relative
-            if not path.is_file() or path.read_bytes() != gitio.show(config.root, commit, relative):
-                raise VitrError(f"{relative} differs from its content at HEAD; commit it before checking")
-        for relative in spec_paths:
             try:
-                document = read_json(config.root / relative)
+                document = json.loads(gitio.show(config.root, commit, relative))
             except ValueError as error:
                 result["specs"].append({"path": relative, "seal": None,
                                         "problems": [f"not a readable JSON specification: {error}"], "test": None})
@@ -515,9 +544,14 @@ def check(config: Config, base: str, context: str = "implementation") -> dict[st
             entry = {"path": relative, "seal": document.get("seal") if isinstance(document, dict) else None,
                      "problems": problems, "test": None}
             if not problems:
-                outcome = test(config, config.root / relative, context)
-                if outcome["status"] != "COMPLETE":
-                    raise VitrError(f"The tests of {relative} did not complete: {outcome.get('message')}")
+                if not config.runner:
+                    raise VitrError(f"The tests of {relative} did not complete: [tests] runner is not set in vitr.toml")
+                if candidate is None:
+                    candidate = _candidate_copy(config, commit)
+                try:
+                    outcome = _run_tests(config, document, commit, candidate, context, uncommitted)
+                except (VitrError, OSError) as error:
+                    raise VitrError(f"The tests of {relative} did not complete: {error}") from error
                 entry["test"] = outcome["verdict"]
             result["specs"].append(entry)
         passed = not result["problems"] and all(not s["problems"] and s["test"] == "APPROVED" for s in result["specs"])
@@ -525,6 +559,9 @@ def check(config: Config, base: str, context: str = "implementation") -> dict[st
         return result
     except (VitrError, OSError, ValueError) as error:
         return failure("check", "deterministic", error)
+    finally:
+        if candidate is not None:
+            shutil.rmtree(candidate, ignore_errors=True)
 
 
 # review -----------------------------------------------------------------

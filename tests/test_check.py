@@ -16,7 +16,8 @@ from vitr.errors import ConfigError
 
 from helpers import CONFIG, Project, ScriptedEngine, proposal_answer
 
-FIELDS = {"step", "class", "status", "verdict", "base", "commit", "code_paths", "specs", "problems"}
+FIELDS = {"step", "class", "status", "verdict", "base", "commit", "code_paths", "specs", "problems",
+          "uncommitted_code_paths"}
 
 
 @pytest.fixture
@@ -115,31 +116,12 @@ def test_invalid_specification_rejects_and_others_still_run(project):
 def test_unfinished_test_step_is_error_not_rejection(project):
     base = head(project)
     spec = propose(project)
-    project.commit("spec")
-    project.write("src/app.py", "x = 1\n")
-    result = steps.check(project.config(), base)
-    assert (result["status"], result["verdict"]) == ("ERROR", None)
-    assert spec in result["message"] and "src/app.py" in result["message"]
-    assert steps.exit_code(result) == 3
-
-    project.git("checkout", "--", "src/app.py")
     project.write("vitr.toml", CONFIG.replace('runner = "pytest"\n', ""))
-    project.commit("no runner")
+    project.commit("spec without a runner")
     result = steps.check(project.config(), base)
     assert (result["status"], result["verdict"]) == ("ERROR", None)
     assert spec in result["message"] and "runner" in result["message"]
-
-
-def test_uncommitted_specification_edit_is_refused(project):
-    base = head(project)
-    spec = propose(project)
-    project.commit("spec")
-    path = project.root / spec
-    path.write_text(path.read_text() + "\n")
-    with no_runner():
-        result = steps.check(project.config(), base)
-    assert (result["status"], result["verdict"]) == ("ERROR", None)
-    assert spec in result["message"]
+    assert steps.exit_code(result) == 3
 
 
 def test_policy_and_unknown_base(project):
@@ -191,7 +173,9 @@ def fake_interpreter(directory: Path, name: str) -> Path:
 
 
 def test_pytest_runner_uses_configured_interpreter(project, tmp_path):
-    arguments = ["-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_app.py"]
+    root = str(project.root)
+    arguments = ["-m", "pytest", "-q", "-p", "no:cacheprovider", "--rootdir", root, "--confcutdir", root,
+                 "-c", os.devnull, "tests/test_app.py"]
     script = fake_interpreter(project.root, "env/bin/python")
     project.write("vitr.toml", CONFIG.replace('runner = "pytest"', 'runner = "pytest"\npython = "env/bin/python"'))
     outcome = runners.pytest(project.config(), "tests/test_app.py")

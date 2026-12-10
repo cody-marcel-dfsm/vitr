@@ -143,8 +143,11 @@ Verification neither requires nor rejects the retired `api_version` and `api_ver
 - `code_paths` is the sorted list of `[code]` paths added, modified or removed in the range.
 - The range's specifications are the `.json` files under `[project] specs` (normalized to a root-relative path, so `./specs/` and `specs` name the same directory) added or modified in the range.
 - Code that changed with no changed specification rejects, with one problem naming the changed code. A range with no code change and no specification approves with nothing to run.
-- Each changed specification is verified. One that verifies has its tests run by `vitr test` at `HEAD`, recorded as that step records them. One that does not verify, or cannot be read as JSON, lists its problems and runs no tests. Every changed specification is checked, so one result reports every problem.
-- The check judges specifications as committed at `HEAD`. A changed specification whose working-tree content differs fails with `ERROR`. A test step that does not complete (uncommitted code, no runner, an interpreter that cannot start) makes the check `ERROR` with a message naming the specification. Neither is ever `APPROVED` or `REJECTED`.
+- Each changed specification is read from `HEAD` and verified. One that verifies has its tests run on `HEAD`'s code, as `vitr test` runs them, and recorded as that step records them. One that does not verify, or cannot be read as JSON, lists its problems and runs no tests. Every changed specification is checked, so one result reports every problem.
+- The check evaluates the committed candidate exactly: specifications as committed at `HEAD`, and tests run in a copy of `HEAD`'s files (see Running the committed candidate). Uncommitted work in the working tree never enters the candidate and never stops the check; `uncommitted_code_paths` lists the uncommitted `[code]` paths observed, as information that changes no verdict.
+- A test step that does not complete (no runner, an interpreter that cannot start) makes the check `ERROR` with a message naming the specification. It is never `APPROVED` or `REJECTED`.
+
+**Running the committed candidate.** `vitr test` and `vitr check` write the commit's files into a fresh directory under `.vitr/runs/`: a working-tree file is copied (a copy-on-write clone where the filesystem supports it) only when it is a regular file whose raw bytes, with no Git filters applied, hash to the committed blob, and it takes the committed mode; every other file (modified, deleted, a symbolic link) is written from Git. Untracked files are not part of the commit and are not written. The runner starts in that directory with a configuration rooted there; `[tests] python` keeps the interpreter resolved against the project root, and because the copy sits inside the project root, tools that search parent directories (for example Node's `node_modules` lookup) find the project's installed dependencies. One copy serves every changed specification of a check, and it is removed however the step ends. The pytest runner takes its root directory, configuration and `conftest.py` files from the copy only (`--rootdir` and `--confcutdir` at the copy, and an empty configuration when the commit has none at its root). The copy isolates the files the runner reads from its root. Packages the configured interpreter imports from outside the copy are the project's environment: a project whose tests import its own code through an installed editable package points them at the candidate, as Vitr's `tests/conftest.py` puts the candidate's `src/` first on `sys.path`.
 
 ```json
 {
@@ -152,7 +155,8 @@ Verification neither requires nor rejects the retired `api_version` and `api_ver
   "base": "<40-hex>", "commit": "<40-hex HEAD>",
   "code_paths": ["src/app.py"],
   "specs": [{"path": "specs/add-subtraction.json", "seal": "<sha256>", "problems": [], "test": "APPROVED"}],
-  "problems": []
+  "problems": [],
+  "uncommitted_code_paths": []
 }
 ```
 
@@ -423,7 +427,7 @@ Vitr discovers extensions through Python entry points:
 | `vitr ask "<question>"` | Answers from the corpus with sources. |
 | `vitr propose <file>` | Reviews a proposal and writes a sealed specification on approval. |
 | `vitr verify <spec>` | Checks a specification's shape, seal, coverage and base. Deterministic. |
-| `vitr test <spec>` | Runs the specification's tests on the committed code and records the result against its code digest. Deterministic. |
+| `vitr test <spec>` | Runs the specification's tests on the code committed at `HEAD`, in a copy of the commit, and records the result against its code digest; uncommitted code paths are listed and never refuse the run. Deterministic. |
 | `vitr check --base <commit>` | Checks the range from `base` to `HEAD` for a build. Deterministic. See The range check. |
 | `vitr review` | Reviews the finished change and writes a receipt on approval. |
 | `vitr reindex [--index <name>]...` | Rebuilds every configured index, or the named ones, completely from the current sources, and publishes each new build atomically. Deterministic. See Indexes. |

@@ -242,14 +242,6 @@ class TestStepTests(ProjectCase):
         self.assertEqual(outcome["verdict"], "APPROVED", outcome)
         self.assertEqual(outcome["tests"][0]["outcome"], "passed")
 
-    def test_refuses_uncommitted_code(self):
-        result, _ = self.propose(proposal_answer())
-        self.project.commit("spec")
-        self.project.write("src/app.py", "x = 1\n")
-        outcome = steps.test(self.config, Path(result["spec"]))
-        self.assertEqual(outcome["status"], "ERROR")
-        self.assertIn("src/app.py", outcome["message"])
-
 
 class SkillsAndMcpTests(ProjectCase):
     def test_install_and_check(self):

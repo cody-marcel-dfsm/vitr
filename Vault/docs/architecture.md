@@ -42,7 +42,7 @@ config  corpus   prompt   records   indexes, spec, gitio   support
 | `indexes.py` | Vitr's private index storage under `.vitr/index/`: the reindex lock, build directories, validated `current.json` records, atomic publication, shared-locked query access and removal of old builds and unconfigured indexes. |
 | `prompt.py` | Building the reviewer prompt: Vitr's reviewer role, the project's reviewer instructions, the step's instructions, then every input as a labelled data item inside a random fence. |
 | `engines/` | Launching one isolated reviewer process and returning its schema-checked answer and model. |
-| `gitio.py` | Reading a commit without touching the working tree: its file tree, blobs, diffs and an exported copy; code path matching and the code digest. |
+| `gitio.py` | Reading a commit without touching the working tree: its file tree, blobs, diffs, an exported copy and an exact candidate copy; the uncommitted code paths; code path matching and the code digest. |
 | `spec.py` | The seal, the privacy scan and verification of a specification, and `field_values`, which maps a propose answer's `fields` to the sealed `fields` object and names each declared field without one value. |
 | `records.py` | The `.vitr/` store: runs, review series, repeats, test results and receipts. |
 | `runners/` | Running one test target and reporting its outcome. |
@@ -66,15 +66,16 @@ specification is written to `[project] specs`.
 
 **verify.** Check a specification's shape, seal, coverage, layers, classifications and base.
 
-**test.** Verify the specification and refuse uncommitted code paths. Run each named test with
-the project's runner, and record the result against the specification's seal and the code digest
-of `HEAD`.
+**test.** Verify the specification, list the uncommitted code paths, and write `HEAD`'s files into
+a candidate copy under `.vitr/runs/`. Run each named test there with the project's runner,
+record the result against the specification's seal and the code digest of `HEAD`, and remove the
+copy.
 
 **check.** Check the policy and resolve `base` and `HEAD`. Compare their trees for the changed
 code paths and the changed specifications. Reject changed code with no changed specification.
-Refuse a changed specification whose working-tree content differs from `HEAD`. Verify each changed
-specification and run the `test` step for each one that verifies; a test step that does not
-complete makes the check `ERROR`.
+Read each changed specification from `HEAD` and verify it. For each one that verifies, run its
+tests in one candidate copy of `HEAD` shared by the run, as the `test` step does; a test step that
+does not complete makes the check `ERROR`. Uncommitted code paths are listed and change nothing.
 
 **review.**
 
