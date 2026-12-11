@@ -842,7 +842,8 @@ def check(config: Config, base: str, context: str = "implementation", commit: st
             historical_predecessor = gitio.HistoricalPredecessors(config.root, commit)
 
             result["specs"] = specs.replacement_entries(documents, read_problems, spec_paths, config,
-                                                        historical_predecessor)
+                                                        historical_predecessor,
+                                                        allow_missing_retired_bases=True)
         if metadata_only:
             valid_entries = [entry for entry in result["specs"] if not entry["problems"]]
             ancestors = set()

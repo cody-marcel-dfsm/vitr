@@ -1,0 +1,127 @@
+{
+  "acceptance": [
+    {
+      "criterion": "Range checks authenticate every component member's shape, seal, base syntax, coverage, classification, predecessor identity, join and correspondence before assigning roles; only a structurally valid component may tolerate absent bases on retired predecessors.",
+      "id": "A1"
+    },
+    {
+      "criterion": "Range checks require local Git-object availability for every active sink before executing any component target; a missing active base invalidates that whole component while independent valid components continue.",
+      "id": "A2"
+    },
+    {
+      "criterion": "Range-only retired-base tolerance applies to ordinary and metadata-only `steps.check`; standalone verify, test, review, base-only original admission, and reconciliation admission continue to require available bases.",
+      "id": "A3"
+    },
+    {
+      "criterion": "A retired predecessor with an unavailable base incurs no Git-object lookup for that base and receives no test execution or test record; active targets execute at their associated code commit.",
+      "id": "A4"
+    },
+    {
+      "criterion": "Metadata-only check uses the same component validity and roles, reports a valid retired nonancestor base factually as false, preserves null verdict and no-execution/no-record behavior, and CLI/MCP results remain identical.",
+      "id": "A5"
+    },
+    {
+      "criterion": "The design, architecture and README document the range-only semantics and generic base-only recovery workflow; package version advances from 0.0.3 to 0.0.4 without changing public format versions.",
+      "id": "A6"
+    },
+    {
+      "criterion": "The existing native base-only recovery workflow preserves original seals/history, creates an independently reviewed successor on the captured published ancestor, and invalid or nonancestor base selections fail before model launch.",
+      "id": "A7"
+    }
+  ],
+  "base": "0a8db617d4197387ee9c7592145cc874fbde0ebf",
+  "change_class": "feature",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract",
+      "determinism-contract"
+    ]
+  },
+  "data_types": [],
+  "findings": [],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0003-reviews-bind-to-code.md",
+    "Vault/docs/decisions/0004-clean-open-source-design.md",
+    "Vault/docs/decisions/0006-knowledge-in-the-vault.md",
+    "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md",
+    "Vault/docs/decisions/0010-one-repository-per-project.md"
+  ],
+  "scope": [
+    "src/vitr/spec.py",
+    "src/vitr/steps.py",
+    "src/vitr/__init__.py",
+    "tests/test_retired_base_portability.py",
+    "tests/test_check_metadata.py",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/architecture.md",
+    "README.md"
+  ],
+  "seal": "b213120cde04c30d3777c203fb866ac2600271f6073f6bc2d1fcdae9b46fb2f2",
+  "stamp": {
+    "engine": "codex",
+    "model": "gpt-6-luna",
+    "time": "2026-12-11T20:48:19Z",
+    "vitr": "0.0.3"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3",
+        "A4"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Exercise multi-level linear history with unavailable retired base objects, strict active-base failure before targets, malformed component cases, independent components, no retired base object lookup, and unchanged strict admission paths.",
+      "target": "tests/test_retired_base_portability.py"
+    },
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3",
+        "A5"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Prove metadata-only component validity, retired false ancestry facts, active-base invalidation, no runner/record activity, and CLI/MCP parity.",
+      "target": "tests/test_check_metadata.py"
+    },
+    {
+      "covers": [
+        "A3",
+        "A7"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "Verify exact committed original admission, successor obligation preservation, published-ancestor base capture, retained original evidence, and pre-review rejection of invalid base choices.",
+      "target": "tests/test_base_only_revision.py"
+    },
+    {
+      "covers": [
+        "A3"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "Confirm reconciliation admission continues authenticating the full closure with strict base availability.",
+      "target": "tests/test_lineage_reconciliation.py"
+    },
+    {
+      "covers": [
+        "A6"
+      ],
+      "id": "T5",
+      "layer": "unit",
+      "purpose": "Assert the package patch version advances to 0.0.4 while format identifiers remain unchanged.",
+      "target": "tests/test_version.py"
+    }
+  ],
+  "title": "Authenticate retired specification history without requiring obsolete source objects",
+  "verdict": "APPROVED"
+}

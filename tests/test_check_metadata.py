@@ -232,7 +232,7 @@ def test_cycle_cannot_be_projected_as_retired(project):
     docs = {"specs/a.json":{"seal":"a"*64,"replaces":"b"*64},
             "specs/b.json":{"seal":"b"*64,"replaces":"a"*64}}
     real = spec.replacement_entries
-    def cycle(documents, unreadable, changed, config, history):
+    def cycle(documents, unreadable, changed, config, history, **kwargs):
         documents.clear(); documents.update(copy.deepcopy(docs))
         with mock.patch.object(spec,"verify",return_value=[]):
             return real(documents,{},list(documents),config)

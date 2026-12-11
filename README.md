@@ -83,3 +83,16 @@ For local validation, run `python -m pytest tests/`. The native self-hosted alia
 
 
 Configured interpreter launchers bind both selected file and observed native process image. Fixed isolated parent metadata confirms direct-image execution with unchanged logical argv0 and stdlib paths; site-packages remains excluded. The child executes only that exact image with fork denial intact. Captured working directories are metadata addresses independent of narrow content-read roots; unadmitted regular-file data remains denied. The literal captured CWD permits immediate entry-name enumeration as declared metadata required by Darwin getcwd; other ancestors receive no read grant. CWD must be a configured source descendant or its captured in-root ancestor, or an owned actor-inputs descendant. Actor-inputs retains its existing synthetic-data read scope. Owned run/candidate/input/output directory identities and readonly-root ancestors are checked before launch and protected against replacement, while writable temporary descendants remain available.
+
+
+### Preserving review history through linear replay
+
+When replay changes an unpublished comparison commit, use the existing native base-only revision against a known, already-published ancestor of the captured current HEAD. Preserve the committed original and write its independently reviewed successor to a distinct path:
+
+```bash
+vitr propose recovery.md --revise Vault/specs/original.json --base <published-ancestor-sha> --base-only --out Vault/specs/portable-successor.json
+```
+
+Commit the successor with the integrated source, run `vitr test Vault/specs/portable-successor.json`, then `vitr review Vault/specs/portable-successor.json` against that committed candidate. Its exact original obligations and replacement edge are retained under a new seal; the original input must still pass strict native authentication locally. The MCP proposal inputs `revise`, `base`, `base_only` and `out` have the same capture and decision semantics. Invalid or nonancestor selected bases fail before reviewer launch.
+
+Range checks authenticate every participating seal, obligation and graph edge, then require source-base objects for active sinks. Retired predecessor bases remain immutable historical context and need no source objects; retired nodes execute no tests or source comparisons. Standalone verification and all proposal/review admission stay strict. The caller selects its authoritative published ancestor and owns publication policy; Vitr fetches no remote or credentials.

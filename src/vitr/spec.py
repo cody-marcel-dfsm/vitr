@@ -263,7 +263,8 @@ def reconciliation_problems(document, originals):
 
 
 def replacement_entries(documents: dict[str, Any], read_problems: dict[str, list[str]],
-                        changed: list[str], config: Config, history=None, allow_forks=False) -> list[dict[str, Any]]:
+                        changed: list[str], config: Config, history=None, allow_forks=False,
+                        *, allow_missing_retired_bases=False) -> list[dict[str, Any]]:
     """Verify complete participating DAGs; only explicit, authenticated joins resolve forks."""
     identities, predecessors = {}, {}
     paths = set(documents) | set(read_problems)
@@ -337,7 +338,7 @@ def replacement_entries(documents: dict[str, Any], read_problems: dict[str, list
             errors = read_problems.get(path)
             if errors is None:
                 try:
-                    errors = verify(document, config)
+                    errors = verify(document, config, check_base=not allow_missing_retired_bases)
                 except (TypeError, AttributeError) as error:
                     errors = [f"invalid specification shape: {error}"]
             entry = {"path": historical.get(path, {}).get("path", path),
@@ -379,6 +380,16 @@ def replacement_entries(documents: dict[str, Any], read_problems: dict[str, list
         for parent, children in sorted(successors.items()):
             if len(children) > 1 and len(sinks) != 1 and not allow_forks:
                 problems.append(f"{label(parent)}: ambiguous replacement fork: " + ", ".join(sorted(children)))
+        # A historical base is sealed context, never an execution input. Establish every
+        # structural/graph obligation before applying this range-only distinction. Admission
+        # callers retain strict verification above; malformed graphs grant no retired roles.
+        if allow_missing_retired_bases and not problems:
+            for path in sinks:
+                base = documents[path]["base"]
+                if not gitio.exists(config.root, base):
+                    error = f"base {base} is not in this repository"
+                    entries[path]["problems"].append(error)
+                    problems.append(f"{label(path)}: {error}")
         if problems:
             evidence = "invalid replacement component: " + "; ".join(sorted(set(problems)))
             for path in component:
