@@ -1,0 +1,82 @@
+{
+  "acceptance": [
+    {
+      "criterion": "vitr.__version__ is exactly \"0.0.6\", changed only in its last numeric component from \"0.0.5\".",
+      "id": "A1"
+    },
+    {
+      "criterion": "The vitr --version command prints \"vitr 0.0.6\", and no format identifier (vitr-spec/1, vitr-receipt/1) or public API value changes.",
+      "id": "A2"
+    }
+  ],
+  "base": "58a04de6734887b6cc1e0b65c792b1a575d2f091",
+  "change_class": "bug_fix",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "determinism-contract"
+    ]
+  },
+  "data_types": [],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "pytest tests/test_version.py passes and fails if __version__ is not \"0.0.6\".",
+        "The --version output assertion fails if the printed string differs from \"vitr 0.0.6\"."
+      ],
+      "affected_paths": [
+        "tests/test_version.py",
+        "tests/test_cli.py",
+        "src/vitr/__init__.py"
+      ],
+      "id": "F001",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "Grep for __version__, --version and 0.0. under tests/ finds only tests/test_version.py:1 and :9-10, which matches ^\\d+\\.\\d+\\.\\d+ and does not assert 0.0.6. tests/test_cli.py contains no match. The proposal's test claim is therefore unproven.",
+      "required_behavior": "Add an exact assertion that vitr.__version__ == \"0.0.6\" and that the --version output is \"vitr 0.0.6\", in tests/test_version.py, which must be listed as an exact scope entry. The spec written here does this.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "The proposal says tests/test_cli.py covers A1 and A2, but no test asserts the version value. tests/test_cli.py has no version reference, and tests/test_version.py only checks the 0.0.x pattern, so an unintended version value would still pass."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md"
+  ],
+  "scope": [
+    "src/vitr/__init__.py",
+    "tests/test_version.py"
+  ],
+  "seal": "9ee903c001daa5ccc7e9069cbcd16a7821428d6f2f0951fa4194fdcf430d2d34",
+  "stamp": {
+    "engine": "claude",
+    "model": "claude-haiku-5-5",
+    "time": "2026-12-11T22:30:45Z",
+    "vitr": "0.0.5"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Asserts vitr.__version__ equals \"0.0.6\".",
+      "target": "tests/test_version.py"
+    },
+    {
+      "covers": [
+        "A2"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Asserts the CLI --version output is \"vitr 0.0.6\" and that the format identifiers are unchanged.",
+      "target": "tests/test_version.py"
+    }
+  ],
+  "title": "Advance the deterministic reader-repair release counter",
+  "verdict": "APPROVED"
+}
