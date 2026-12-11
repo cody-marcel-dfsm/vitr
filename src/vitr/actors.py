@@ -46,7 +46,7 @@ _KEYS = {"profile", "argv", "cwd", "scratch", "env", "timeout"}
 _RESULT_KEYS = {"status", "returncode", "stdout", "stderr", "reason"}
 _REASONS = {"TIMEOUT", "OUTPUT_LIMIT", "INVALID_REQUEST", "AUTHORITY_DENIED", "INVALID_DESCRIPTOR",
             "INVALID_SCRATCH", "INPUT_CHANGED", "CONFINEMENT_FAILED", "LAUNCH_FAILED"}
-_VARIABLES = ("VITR_ACTOR_FD", "VITR_ACTOR_SCRATCH", "TMPDIR")
+_VARIABLES = ("VITR_ACTOR_FD", "VITR_ACTOR_SCRATCH", "VITR_ACTOR_SOURCE_ROOT", "TMPDIR")
 _ENDPOINT = contextvars.ContextVar("vitr_actor_endpoint", default=None)
 _CLIENT_LOCK = threading.Lock()
 _STATUS_FD = None
@@ -755,7 +755,7 @@ def _serve(authority, endpoint, parent):
 def execution(config, candidate, tracked):
     """Create and revoke one native capability without putting runtime state in Config."""
     saved = {key: os.environ.get(key) for key in _VARIABLES}
-    for key in _VARIABLES[:2]:
+    for key in _VARIABLES[:-1]:
         os.environ.pop(key, None)
     token = _ENDPOINT.set(None)
     endpoint, pid, monitor = None, None, None
@@ -791,7 +791,7 @@ def execution(config, candidate, tracked):
         monitor = threading.Thread(target=_controller, args=(pid, status_read, server, lifecycle), daemon=True)
         monitor.start()
         os.environ.update(VITR_ACTOR_FD=str(endpoint.fileno()), VITR_ACTOR_SCRATCH=str(authority.outputs),
-                          TMPDIR=str(authority.inputs))
+                          VITR_ACTOR_SOURCE_ROOT=str(config.root.resolve()), TMPDIR=str(authority.inputs))
         _ENDPOINT.set(endpoint.fileno())
         yield authority
     finally:

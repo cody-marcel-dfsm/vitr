@@ -108,7 +108,7 @@ class _Profile(str):
 def capability(tmp_path):
     """Reuse native self-hosting admission; direct pytest creates its own trusted parent."""
     if 'VITR_ACTOR_FD' in os.environ:
-        canonical=Path(os.environ['VITR_TEST_PROJECT_ROOT']).resolve()
+        canonical=Path(os.environ['VITR_ACTOR_SOURCE_ROOT']).resolve()
         declared=config.load(canonical).actors['isolated']
         assert len(declared.generated_read)==1
         yield _Profile(Path(__file__).parents[1],canonical,canonical/declared.generated_read[0],declared.candidate_read)
@@ -190,6 +190,13 @@ def test_authority_admission(tmp_path):
         from vitr.errors import VitrError
         with pytest.raises(VitrError, match='hardlinks'):
             actors.Authority(config.load(fresh),fresh/'run',())
+        symlink_case=inputs/uuid.uuid4().hex
+        (symlink_case/'outside').mkdir(parents=True)
+        (symlink_case/'view').mkdir()
+        (symlink_case/'outside/original').write_text('owned')
+        (symlink_case/'outside/alias').hardlink_to(symlink_case/'outside/original')
+        (symlink_case/'view/link').symlink_to(symlink_case/'outside',target_is_directory=True)
+        actors._unaliased(symlink_case/'view')
         generated_case=inputs/uuid.uuid4().hex
         (generated_case/'run/files/src').mkdir(parents=True)
         (generated_case/'generated').mkdir()
@@ -222,12 +229,14 @@ def test_native_nested_actor(tmp_path):
         private = profile.captured/'temporary-output'/('private-'+uuid.uuid4().hex)
         private.parent.mkdir(parents=True,exist_ok=True)
         private.write_text('private')
+        symlink=Path(os.environ['TMPDIR'])/uuid.uuid4().hex
+        symlink.symlink_to(canonical)
         prefix = f'''from pathlib import Path
 import sys
 assert Path(sys.executable).read_bytes()
 assert Path({str(captured)!r}).read_bytes()
 assert Path({str(generated)!r}).read_text()=='generated'
-for name in [{str(private)!r},{str(canonical)!r}]:
+for name in [{str(private)!r},{str(canonical)!r},{str(symlink)!r}]:
  try: Path(name).read_bytes()
  except PermissionError: pass
  else: raise AssertionError('unadmitted read allowed')
@@ -245,6 +254,7 @@ print(json.dumps({'session':os.getsid(0)==os.getpid(),'scratch':str(scratch)}))
         assert json.loads(result['stdout']) == {'session':True,'scratch':str(target)}
         assert (target/'report.json').read_text() == 'captured'
         private.unlink()
+        symlink.unlink()
         # The already-confined native runner itself cannot mutate broker output.
         if os.environ.get('GIT_WORK_TREE') and '.vitr/runs/' in os.environ['GIT_WORK_TREE']:
             with pytest.raises(OSError):
@@ -333,13 +343,25 @@ def test_runner_compatibility(tmp_path, monkeypatch):
         p.close()
 
 
-def test_lease_custody(tmp_path):
+def test_lease_custody(tmp_path, monkeypatch):
     """The actual actor unlocks both lock types; broker retains process-owned SH."""
     with capability(tmp_path) as profile:
         if profile is None:
             assert sys.platform != 'darwin'
             return
         inputs = Path(os.environ['TMPDIR'])
+        class Admitted:
+            def admit(self, value, descriptor):
+                return ('admitted',)
+        with monkeypatch.context() as fault:
+            def denied_lock(*args):
+                raise BlockingIOError('owned injected conflicting lock')
+            def unreachable(*args):
+                raise AssertionError('launch reached after lease refusal')
+            fault.setattr(actors.fcntl,'lockf',denied_lock)
+            fault.setattr(actors,'_execute_locked',unreachable)
+            with pytest.raises(actors._Refused,match='AUTHORITY_DENIED'):
+                actors._execute(Admitted(),{},None,None)
         path = inputs / ('custody-' + uuid.uuid4().hex)
         path.write_text('lease')
         descriptor = os.open(path, os.O_RDONLY)
