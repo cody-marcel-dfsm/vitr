@@ -28,6 +28,7 @@ class EngineRequest:
     model: str | None = None
     effort: str | None = None
     read_dirs: tuple[Path, ...] = field(default_factory=tuple)
+    delivery_sha256: str | None = None
 
 
 @dataclass(frozen=True)

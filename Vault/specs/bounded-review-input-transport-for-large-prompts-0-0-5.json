@@ -1,0 +1,172 @@
+{
+  "acceptance": [
+    {
+      "criterion": "A large original prompt is reconstructed byte-identically with every authority, framing delimiter, cohort path, finding, specification and review request retained; chunk limits are deterministic for non-ASCII and long lines.",
+      "id": "A1"
+    },
+    {
+      "criterion": "The trusted prefix stays inline and no untrusted section content enters the trusted bootstrap; fixed native filenames and closed validation deny path, manifest, identity and mutation attacks.",
+      "id": "A2"
+    },
+    {
+      "criterion": "Both native engines can read only the added delivery directory with their original read-only tools, receive unchanged model, schema and timeouts, and fail closed before any answer or receipt if the data changes before or during execution.",
+      "id": "A3"
+    },
+    {
+      "criterion": "Below-threshold input remains byte-identical stdin, and native MCP and public result, request and receipt shapes are unchanged.",
+      "id": "A4"
+    },
+    {
+      "criterion": "An installed large-input review proceeds past the original prompt-too-long rejection and either completes an independent decision with actual source reads or reports a truthful INCOMPLETE or ERROR; it never invents an approval.",
+      "id": "A5"
+    }
+  ],
+  "base": "22d9f198e0614dd751049f1c6cad626a45e8bc32",
+  "change_class": "bug_fix",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract",
+      "reviewer-isolation",
+      "determinism-contract"
+    ]
+  },
+  "data_types": [
+    "PromptDeliverySnapshot"
+  ],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "The cited heading exists in review-process.md.",
+        "The new section states the 65536-byte threshold, the chunk limits and the verification-before-launch and after-return rules."
+      ],
+      "affected_paths": [
+        "Vault/docs/design/review-process.md"
+      ],
+      "id": "F001",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "Proposal 'Exact internal contract and authority' cites 'Vault/docs/design/review-process.md (Roles, Engines, Prompt assembly, Review/delta coverage)'. The design's headings are Purpose, Roles, Lifecycle, Determinism contract, Verdicts, Findings, Classifications, The sealed specification, The range check, Request identity, Corpus, Delta review, Engines, Extension points, Commands, Client skills, Packaging and Candidate-bound actors; none is 'Prompt assembly'.",
+      "required_behavior": "Vault/docs/design/review-process.md gains a section (for example 'Prompt delivery') stating the inline/manifest threshold, the closed manifest, the trusted-prefix boundary and the verification rules, and the proposal cites that heading.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "The proposal cites a 'Prompt assembly' section of Vault/docs/design/review-process.md as governing, but that design document has no such heading. The prompt-transport contract it relies on is therefore not in the governing design."
+    },
+    {
+      "acceptance_checks": [
+        "Every acceptance criterion names either a test that proves it or an explicit evidence artifact the review reads.",
+        "A5's evidence record names commit, engine, model and observed outcome."
+      ],
+      "affected_paths": [
+        "Vault/docs/decisions/0011-bounded-review-input-transport.md"
+      ],
+      "id": "F002",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "A5 requires an installed large-input review that completes or reports truthfully. T5 is 'tests/test_prompt_delivery.py::test_large_delivery_bootstrap_reads', and its purpose states that live-consumer evidence 'is not proven by this test'. The proposal names a separate ignored live-smoke artifact but the specification does not declare how that artifact is produced, named or checked.",
+      "required_behavior": "The specification states the evidence artifact for A5 (path or run id, commit, engine, model and observed outcome) as a verifiable obligation, or A5 is reworded to the deterministic behavior it can be tested against, with the live evidence held outside acceptance.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "Acceptance A5 is mapped only to T5, whose own purpose says it does not prove the live outcome. The criterion is covered on paper but has no test or recorded evidence obligation that can establish it."
+    },
+    {
+      "acceptance_checks": [
+        "The spec names the final approval receipt that precedes publication.",
+        "A candidate changed after that review cannot be published under the same approval."
+      ],
+      "affected_paths": [
+        "Vault/docs/decisions/0011-bounded-review-input-transport.md"
+      ],
+      "id": "F003",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "Proposal text: 'Full tests/ and installed native sealed targets must pass ... then normal public release and consumer qualification automatically' and 'no ... user approval steps are introduced'. Constitution governance principle 5 requires the final approval to cover the whole current candidate.",
+      "required_behavior": "The release step's preconditions are stated: a final review approval covering the exact committed candidate, its receipt, and the validation results, with the release recorded against that candidate.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "The proposal automates public release of package 0.0.5 and consumer qualification with no stated gate, so release proceeds without an approval record tied to the final candidate."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md",
+    "Vault/docs/decisions/0010-one-repository-per-project.md"
+  ],
+  "replaces": "ad7981c87db41605fb12d2c1c6de3b073b735b2887cebbacb58698d9f4e2fc2c",
+  "scope": [
+    "src/vitr/delivery.py",
+    "src/vitr/prompt.py",
+    "src/vitr/steps.py",
+    "src/vitr/engines/__init__.py",
+    "src/vitr/engines/claude.py",
+    "src/vitr/engines/codex.py",
+    "src/vitr/__init__.py",
+    "tests/test_prompt_delivery.py",
+    "tests/test_engines.py",
+    "README.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0011-bounded-review-input-transport.md"
+  ],
+  "seal": "4894565e4763b4b67458c181671dd5b2ccf0ccd93474fde32d45a52fa392c174",
+  "stamp": {
+    "engine": "claude",
+    "model": "claude-haiku-5-5",
+    "time": "2026-12-11T21:13:49Z",
+    "vitr": "0.0.4"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Reconstructs a large prompt byte-identically and checks chunk limits on non-ASCII and long-line input.",
+      "target": "tests/test_prompt_delivery.py::test_large_delivery_roundtrip"
+    },
+    {
+      "covers": [
+        "A2",
+        "A3"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Shows forged, mutated, foreign or path-escaping manifests and changed data are rejected before launch and after return.",
+      "target": "tests/test_prompt_delivery.py::test_delivery_rejects_tampering"
+    },
+    {
+      "covers": [
+        "A3",
+        "A4"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "Checks both native engines get only the delivery directory added and unchanged model, schema, timeout and tools.",
+      "target": "tests/test_prompt_delivery.py::test_engine_delivery_contract"
+    },
+    {
+      "covers": [
+        "A4"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "Shows small input and MCP result, request and receipt shapes are unchanged.",
+      "target": "tests/test_prompt_delivery.py::test_small_and_mcp_input_unchanged"
+    },
+    {
+      "covers": [
+        "A5"
+      ],
+      "id": "T5",
+      "layer": "unit",
+      "purpose": "Checks the bootstrap carries the prefix, the untrusted-data instruction and the ordered manifest, and that a model that cannot finish yields INCOMPLETE. Live evidence for A5 is recorded separately and is not proven by this test.",
+      "target": "tests/test_prompt_delivery.py::test_large_delivery_bootstrap_reads"
+    }
+  ],
+  "title": "Bounded review input transport for large prompts (0.0.5)",
+  "verdict": "APPROVED"
+}

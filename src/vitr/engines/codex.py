@@ -5,10 +5,16 @@ from __future__ import annotations
 import json
 
 from ..errors import EngineError
+from ..delivery import prepared
 from . import EngineAnswer, EngineRequest, launch
 
 
 def run(request: EngineRequest) -> EngineAnswer:
+    with prepared(request) as delivered:
+        return _run(delivered)
+
+
+def _run(request: EngineRequest) -> EngineAnswer:
     if not request.model:
         raise EngineError("The codex engine needs [reviewer] models.codex in vitr.toml")
     schema_file = request.run_dir / "schema.json"

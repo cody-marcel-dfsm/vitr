@@ -20,7 +20,7 @@ from .canonical import canonical, read_json, sha256, utc_now, write_json
 from .config import Config, Policy
 from .engines import EngineRequest
 from .errors import (EXIT_APPROVED, EXIT_ERROR, EXIT_INCOMPLETE, EXIT_POLICY, EXIT_REJECTED,
-                     EngineTimeout, InvalidAnswer, PolicyError, VitrError)
+                     EngineError, EngineTimeout, InvalidAnswer, PolicyError, VitrError)
 from .prompt import Prompt, schema
 
 DIFF_LIMIT = 200_000
@@ -117,7 +117,8 @@ def _save_pending(store, run, pending, prompts):
     the pending record instead, so the run record always holds the prompt.
     """
     directory = store.run_dir(run)
-    unwritten = []
+    unwritten, deliveries = [], []
+    from .delivery import INLINE_BYTES, materialize
     for cohort, prompt in prompts:
         # The prompt file is a record of what the reviewer was asked; the
         # prompt itself travels in the assemble result. A directory that
@@ -127,8 +128,14 @@ def _save_pending(store, run, pending, prompts):
             path = directory / "prompt.md" if cohort is None else directory / "cohorts" / cohort / "prompt.md"
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(prompt.text(), encoding="utf-8")
+            binding = materialize(prompt, path.parent)
+            if binding:
+                deliveries.append({"cohort": cohort, "sha256": binding})
         except OSError:
             unwritten.append({"cohort": cohort, "prompt": prompt.text()})
+            if len(prompt.text().encode("utf-8")) > INLINE_BYTES:
+                deliveries.append({"cohort": cohort, "error": "Large reviewer input delivery could not be recorded"})
+    pending["deliveries"] = deliveries
     if unwritten:
         pending["unwritten_prompts"] = unwritten
     write_json(directory / "pending.json", pending)
@@ -166,8 +173,17 @@ def _rooted(config, value):
     return path if path.is_absolute() else config.root / path
 
 
+def _delivery_binding(pending, cohort=None):
+    for item in pending.get("deliveries", []):
+        if item["cohort"] == cohort:
+            if "error" in item:
+                raise EngineError(item["error"])
+            return item["sha256"]
+    return None
+
+
 def _run_engine(config: Config, step: str, engine: str, prompt: str, run_dir: Path,
-                cwd: Path | None = None, answer_step: str | None = None) -> tuple[dict[str, Any], str]:
+                cwd: Path | None = None, answer_step: str | None = None, delivery_sha256: str | None = None) -> tuple[dict[str, Any], str]:
     """Run one reviewer process and return its structured answer and model.
 
     The command line runs a fresh agent-CLI session as the reviewer. The
@@ -177,7 +193,7 @@ def _run_engine(config: Config, step: str, engine: str, prompt: str, run_dir: Pa
     answer = run(EngineRequest(
         prompt=prompt, schema=schema(answer_step or step), cwd=cwd or config.root, run_dir=run_dir,
         timeout=config.budget(step), model=config.models.get(engine), effort=config.efforts.get(engine),
-        read_dirs=(config.root,) if cwd else ()))
+        read_dirs=(config.root,) if cwd else (), delivery_sha256=delivery_sha256))
     write_json(run_dir / "answer.json", answer.answer)
     return answer.answer, answer.model
 
@@ -328,7 +344,7 @@ def ask(config: Config, question: str, engine: str | None = None, context: str =
     run_id = assembled["run"]
     try:
         answer, model = _run_engine(config, "ask", name, assembled["prompts"][0]["prompt"],
-                                    store.run_dir(run_id))
+                                    store.run_dir(run_id), delivery_sha256=_delivery_binding(_load_pending(store, run_id, "ask")))
         return complete_ask(config, run_id, answer, model=model)
     except VitrError as error:
         return _cli_failure(store, "ask", run_id, name, error)
@@ -645,7 +661,8 @@ def propose(config: Config, proposal: str, engine: str | None = None, revise: Pa
     run_id = assembled["run"]
     try:
         answer, model = _run_engine(config, "propose", name, assembled["prompts"][0]["prompt"],
-                                    store.run_dir(run_id), answer_step="propose-reconcile" if reconcile is not None else None)
+                                    store.run_dir(run_id), answer_step="propose-reconcile" if reconcile is not None else None,
+                                    delivery_sha256=_delivery_binding(_load_pending(store, run_id, "propose")))
         return complete_propose(config, run_id, answer, model=model)
     except VitrError as error:
         return _cli_failure(store, "propose", run_id, name, error)
@@ -1259,7 +1276,8 @@ def review(config: Config, path: Path, commit: str = "HEAD", request: str = "",
         directory = run_dir if cohort is None else run_dir / "cohorts" / cohort
         try:
             directory.mkdir(parents=True, exist_ok=True)
-            answer, model = _run_engine(config, "review", name, prompts[cohort], directory, cwd=candidate_dir)
+            answer, model = _run_engine(config, "review", name, prompts[cohort], directory, cwd=candidate_dir,
+                                        delivery_sha256=_delivery_binding(pending, cohort))
         except EngineTimeout as error:
             return {"status": "INCOMPLETE", "message": str(error), "model": None}
         except (VitrError, OSError, ValueError) as error:

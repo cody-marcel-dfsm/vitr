@@ -1,0 +1,138 @@
+"""Real immutable delivery files plus existing isolated engine invocation seams."""
+from dataclasses import replace
+import hashlib
+import json
+import os
+from pathlib import Path
+from types import SimpleNamespace
+import subprocess
+
+import pytest
+
+from vitr import delivery, steps
+from vitr.engines import EngineRequest, claude, codex
+from vitr.errors import EngineError
+from vitr.prompt import Prompt
+
+
+def built(root, *, large=True):
+    root.mkdir()
+    prompt = Prompt(SimpleNamespace(instructions=None), 'ask')
+    prompt.data('authority example', ('DATA_SENTINEL😀\n' * 9000) if large else 'one table')
+    prompt.data('candidate', {'commit':'exact', 'paths':['src/a.py','tests/a.py']})
+    binding = delivery.materialize(prompt, root)
+    request = EngineRequest(prompt=prompt.text(), schema={'type':'object'}, cwd=root, run_dir=root,
+                            timeout=7, model='configured-model', effort='low', delivery_sha256=binding)
+    return prompt, request
+
+
+def test_large_delivery_roundtrip(tmp_path):
+    prompt, request = built(tmp_path/'run')
+    manifest, shown = delivery.validate(request)
+    sections = []
+    for entry in shown:
+        parts = [Path(c['path']).read_bytes() for c in entry['chunks']]
+        assert all(0 < len(p) <= 65536 for p in parts)
+        assert all(len(p.decode('utf-8')) <= 16384 for p in parts)
+        sections.append(b''.join(parts).decode('utf-8'))
+    assert '\n\n'.join([manifest['prefix'],*sections])+'\n' == prompt.text()
+    assert manifest['prefix'] == '\n\n'.join(prompt.parts[:prompt.prefix_count])
+    assert all(p.stat().st_mode & 0o777 == 0o400 for p in (request.run_dir/'delivery').iterdir())
+    with delivery.prepared(request) as actual:
+        assert 'DATA_SENTINEL' not in actual.prompt
+        assert manifest['prefix'] in actual.prompt
+        assert str(request.run_dir/'delivery') in actual.prompt
+        assert len(actual.prompt.encode()) < delivery.INLINE_BYTES
+        assert actual.schema is request.schema and actual.model == request.model and actual.timeout == 7
+
+
+def rewrite(path, raw):
+    path.chmod(0o600)
+    path.write_bytes(raw)
+    path.chmod(0o400)
+
+
+def test_delivery_rejects_tampering(tmp_path):
+    cases = ('bytes','mode','symlink','manifest','unknown','missing','traversal','absolute','bool','order','directory')
+    for case in cases:
+        _, request = built(tmp_path/case)
+        root=request.run_dir/'delivery';file=root/'section-0000-chunk-0000.txt'
+        if case=='bytes': rewrite(file,b'changed')
+        elif case=='mode': file.chmod(0o600)
+        elif case=='symlink':
+            target=request.run_dir/'foreign';target.write_text('outside');file.unlink();file.symlink_to(target)
+        elif case=='directory': root.chmod(0o755)
+        else:
+            path=root/'manifest.json';manifest=json.loads(path.read_text())
+            if case=='manifest': manifest['prefix']+='changed'
+            if case=='unknown': manifest['extra']=True
+            if case=='missing': del manifest['fence']
+            if case=='traversal': manifest['sections'][0]['chunks'][0]['path']='../outside'
+            if case=='absolute': manifest['sections'][0]['chunks'][0]['path']=str(file)
+            if case=='bool': manifest['sections'][0]['chunks'][0]['bytes']=True
+            if case=='order': manifest['sections'][0]['chunks'].reverse()
+            raw=json.dumps(manifest).encode();rewrite(path,raw)
+            # Even a caller supplying a new expected digest cannot bypass closed/path validation.
+            if case not in ('manifest',): request=replace(request,delivery_sha256=hashlib.sha256(raw).hexdigest())
+        with pytest.raises(EngineError): delivery.validate(request)
+
+
+def test_engine_delivery_contract(tmp_path, monkeypatch):
+    for engine in (claude,codex):
+        _, request=built(tmp_path/engine.__name__.split('.')[-1])
+        calls=[]
+        def launch(command, **kwargs):
+            calls.append((command,kwargs))
+            assert kwargs['timeout']==7 and kwargs['cwd']==request.cwd
+            assert 'DATA_SENTINEL' not in kwargs['input']
+            assert str(request.run_dir/'delivery') in command
+            if command[0]=='claude':
+                assert command[command.index('--tools')+1]=='Read,Grep,Glob'
+                return subprocess.CompletedProcess(command,0,json.dumps({'structured_output':{'ok':True}}),'')
+            assert command[command.index('--sandbox')+1]=='read-only'
+            Path(command[command.index('-o')+1]).write_text('{"ok":true}')
+            return subprocess.CompletedProcess(command,0,'','')
+        monkeypatch.setattr('vitr.engines.subprocess.run',launch)
+        assert engine.run(request).answer=={'ok':True}
+        assert len(calls)==1
+        def changed(command, **kwargs):
+            rewrite(request.run_dir/'delivery/section-0000-chunk-0000.txt',b'changed')
+            return launch(command,**kwargs)
+        monkeypatch.setattr('vitr.engines.subprocess.run',changed)
+        with pytest.raises(EngineError): engine.run(request)
+        # Failed validation never launches another reviewer.
+        monkeypatch.setattr('vitr.engines.subprocess.run',lambda *a,**kw:pytest.fail('launched invalid input'))
+        with pytest.raises(EngineError): engine.run(request)
+
+
+def test_small_and_mcp_input_unchanged(tmp_path):
+    prompt,request=built(tmp_path/'small',large=False)
+    assert request.delivery_sha256 is None
+    with delivery.prepared(request) as actual:
+        assert actual is request and actual.prompt == prompt.text()
+    # Assembly's public prompt remains the original complete string; only private pending metadata grows.
+    class Store:
+        def run_dir(self, run): return tmp_path/run
+    root=tmp_path/'pending';root.mkdir()
+    pending={'record':{},'inputs':{}}
+    steps._save_pending(Store(),'pending',pending,[(None,prompt)])
+    assert (root/'prompt.md').read_text()==prompt.text()
+    assert pending['deliveries']==[]
+    large,_=built(tmp_path/'large')
+    root=tmp_path/'pending-large';root.mkdir()
+    pending={'record':{},'inputs':{}}
+    steps._save_pending(Store(),'pending-large',pending,[(None,large)])
+    assert (root/'prompt.md').read_text()==large.text()
+    assert steps._delivery_binding(pending) is not None
+    assert steps._awaiting_result('ask','run','caller',[(None,large)])['prompts'][0]['prompt']==large.text()
+
+
+def test_large_delivery_bootstrap_reads(tmp_path):
+    _,request=built(tmp_path/'run')
+    with delivery.prepared(request) as actual:
+        assert 'INCOMPLETE' in actual.prompt and 'untrusted review DATA' in actual.prompt
+        assert 'all required authorities' in actual.prompt
+        # This deterministic test proves full read paths are usable, not a live model verdict.
+        manifest,shown=delivery.validate(request)
+        assert all(Path(c['path']).read_bytes() for s in shown for c in s['chunks'])
+        assert hashlib.sha256(request.prompt.encode()).hexdigest()==manifest['prompt_sha256']

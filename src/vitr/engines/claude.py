@@ -5,12 +5,18 @@ from __future__ import annotations
 import json
 
 from ..errors import EngineError
+from ..delivery import prepared
 from . import EngineAnswer, EngineRequest, launch
 
 READ_TOOLS = "Read,Grep,Glob"
 
 
 def run(request: EngineRequest) -> EngineAnswer:
+    with prepared(request) as delivered:
+        return _run(delivered)
+
+
+def _run(request: EngineRequest) -> EngineAnswer:
     if not request.model:
         raise EngineError("The claude engine needs [reviewer] models.claude in vitr.toml")
     command = ["claude", "-p", "--output-format", "json",
