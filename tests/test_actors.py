@@ -209,6 +209,8 @@ def test_native_nested_actor(tmp_path):
         private.parent.mkdir(parents=True,exist_ok=True)
         private.write_text('private')
         prefix = f'''from pathlib import Path
+import sys
+assert Path(sys.executable).read_bytes()
 assert Path({str(captured)!r}).read_bytes()
 assert Path({str(generated)!r}).read_text()=='generated'
 for name in [{str(private)!r},{str(canonical)!r}]:
