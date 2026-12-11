@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import re
+import hashlib
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +54,14 @@ class Index:
 
 
 @dataclass(frozen=True)
+class ActorProfile:
+    executables: tuple[str, ...]
+    candidate_read: tuple[str, ...]
+    generated_read: tuple[str, ...]
+    environment: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class Config:
     root: Path
     name: str
@@ -80,6 +89,9 @@ class Config:
     indexes: dict[str, Index] = field(default_factory=dict)
     documents: dict[str, tuple[str, ...]] = field(default_factory=dict)
     required_fields: dict[str, str] = field(default_factory=dict)
+
+    actors: dict[str, ActorProfile] = field(default_factory=dict)
+    configuration_sha256: str | None = None
 
     @property
     def state(self) -> Path:
@@ -123,12 +135,13 @@ def find_root(start: Path) -> Path:
 def load(root: Path) -> Config:
     path = root / CONFIG_NAME
     try:
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
+        raw = path.read_bytes()
+        data = tomllib.loads(raw.decode("utf-8"))
     except FileNotFoundError:
         raise ConfigError(f"{path} does not exist; run `vitr init`") from None
     except tomllib.TOMLDecodeError as error:
         raise ConfigError(f"{path}: {error}") from None
-    return parse(root, data)
+    return replace(parse(root, data), configuration_sha256=hashlib.sha256(raw).hexdigest())
 
 
 def parse(root: Path, data: dict[str, Any]) -> Config:
@@ -229,6 +242,7 @@ def parse(root: Path, data: dict[str, Any]) -> Config:
         code_exclude=_strings(code, "exclude", "code"),
         runner=_string(tests, "runner"),
         python=_python(root, tests),
+        actors=_actors(tests),
         layers=dict(layers),
         protected_effects=_strings(classifications, "protected_effects", "classifications"),
         budgets=budgets,
@@ -386,3 +400,46 @@ def _strings(table: dict[str, Any], key: str, where: str) -> tuple[str, ...]:
     if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
         raise ConfigError(f"[{where}] {key} must be a list of strings")
     return tuple(value)
+
+
+# Profiles describe parent-owned authority, never request-supplied sandbox policy.
+_ACTOR_KEYS = {"executables", "candidate_read", "generated_read", "environment"}
+_ACTOR_RESERVED_ENV = re.compile(
+    r"^(?:VITR_|LD_|DYLD_|PYTHON|PERL|RUBY|GEM_|NODE_OPTIONS$|JAVA_TOOL_OPTIONS$|"
+    r"_JAVA_OPTIONS$|JDK_|PATH$|HOME$|TMPDIR$|ENV$|BASH_ENV$|SHELLOPTS$|ZDOTDIR$)")
+
+
+def _actors(tests):
+    table = tests.get("actors", {})
+    if not isinstance(table, dict):
+        raise ConfigError("[tests.actors] must contain named profile tables")
+    result = {}
+    for name, values in table.items():
+        where = f"tests.actors.{name}"
+        if not isinstance(name, str) or not INDEX_NAME.fullmatch(name):
+            raise ConfigError("Actor profile names use letters, digits, _ and -")
+        if not isinstance(values, dict) or set(values) != _ACTOR_KEYS:
+            raise ConfigError(f"[{where}] requires exactly {', '.join(sorted(_ACTOR_KEYS))}")
+        fields = {key: _strings(values, key, where) for key in _ACTOR_KEYS}
+        for key, entries in fields.items():
+            if len(entries) != len(set(entries)) or any(not v or "\0" in v for v in entries):
+                raise ConfigError(f"[{where}] {key} has empty, duplicate or NUL entries")
+        if not fields["executables"] or not fields["candidate_read"]:
+            raise ConfigError(f"[{where}] executables and candidate_read must be nonempty")
+        for value in fields["executables"]:
+            if value != "@runner" and not re.fullmatch(r"[A-Za-z0-9_.+-]+", value):
+                raise ConfigError(f"[{where}] executable must name a PATH command or @runner")
+        for key in ("candidate_read", "generated_read"):
+            paths = fields[key]
+            for value in paths:
+                parts = value.split("/")
+                if (any(p in ("", ".", "..", "Vault", "credentials", "secrets") or p.startswith(".")
+                        for p in parts) or any(c in value for c in "\\*?[]{}\r\n")):
+                    raise ConfigError(f"[{where}] {key} must name literal public relative input paths")
+                if any(other != value and value.startswith(other + "/") for other in paths):
+                    raise ConfigError(f"[{where}] overlapping {key} roots")
+        for key in fields["environment"]:
+            if not re.fullmatch(r"[A-Z][A-Z0-9_]*", key) or _ACTOR_RESERVED_ENV.match(key):
+                raise ConfigError(f"[{where}] environment contains a reserved or invalid key")
+        result[name] = ActorProfile(**fields)
+    return result

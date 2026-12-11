@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from . import __version__, diagnostics, corpus, extensions, gitio, indexes, records, spec as specs
+from . import __version__, actors, diagnostics, corpus, extensions, gitio, indexes, records, spec as specs
 from .answer import validate as validate_answer
 from .canonical import canonical, read_json, sha256, utc_now, write_json
 from .config import Config, Policy
@@ -721,7 +721,12 @@ def _run_targets(config: Config, commit: str, candidate: Path, targets: list[str
     os.environ.update(environment)
     try:
         try:
-            outcomes = gitio.confine(config.root, candidate, run_all)
+            with actors.execution(config, candidate, execution.tracked) as capability:
+                if capability is None:
+                    outcomes = gitio.confine(config.root, candidate, run_all)
+                else:
+                    outcomes = gitio.confine(config.root, candidate, run_all,
+                        additional_read_only=capability.read_only)
         except Exception as error:
             evidence = execution.publish()
             if evidence:

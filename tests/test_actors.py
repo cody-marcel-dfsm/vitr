@@ -1,0 +1,273 @@
+"""Closed admission and real kernel boundaries for the native local capability."""
+import array
+import contextlib
+import dataclasses
+import fcntl
+import json
+import os
+from pathlib import Path
+import signal
+import socket
+import struct
+import sys
+import threading
+import time
+import uuid
+
+import pytest
+
+from vitr import actors, config, diagnostics, gitio
+from vitr.errors import ConfigError
+from helpers import Project
+
+PROFILE = {'executables': ['@runner'], 'candidate_read': ['src', 'tests'],
+           'generated_read': [], 'environment': ['CI']}
+
+
+def parsed_profile(values):
+    project = Project()
+    try:
+        import tomllib
+        data = tomllib.loads((project.root / 'vitr.toml').read_text())
+        data['tests']['actors'] = {'isolated': values}
+        return config.parse(project.root, data)
+    finally:
+        project.close()
+
+
+def test_config_admission():
+    assert parsed_profile(PROFILE).actors['isolated'].executables == ('@runner',)
+    invalid = [dict(PROFILE, shell=True), {k:v for k,v in PROFILE.items() if k != 'environment'},
+               dict(PROFILE, executables=[]), dict(PROFILE, candidate_read=[]),
+               dict(PROFILE, executables=['/bin/sh']), dict(PROFILE, executables=['node', 'node']),
+               dict(PROFILE, candidate_read=['../source']), dict(PROFILE, candidate_read=['src//lib']),
+               dict(PROFILE, candidate_read=['src', 'src/lib']), dict(PROFILE, candidate_read=['.git']),
+               dict(PROFILE, candidate_read=['Vault']), dict(PROFILE, generated_read=['.vitr']),
+               dict(PROFILE, environment=['DYLD_INSERT_LIBRARIES']), dict(PROFILE, environment=['PATH']),
+               dict(PROFILE, environment=['NODE_OPTIONS']), dict(PROFILE, environment=['CI', 'CI'])]
+    for value in invalid:
+        with pytest.raises(ConfigError):
+            parsed_profile(value)
+
+
+def request(**changes):
+    return dict(profile='isolated', argv=[str(Path(sys.executable).resolve()), '-I', '-S', '-c', 'pass'],
+                cwd=str(Path(__file__).parent), scratch='/owned/result', env={}, timeout=10, **changes)
+
+
+def test_protocol_boundaries():
+    valid = request()
+    assert actors._request(valid) == valid
+    for key, value in [('argv', []), ('timeout', True), ('timeout', float('nan')),
+                       ('timeout', 0), ('timeout', 3601), ('env', {'CI': 1}), ('cwd', '')]:
+        changed = dict(valid, **{key:value})
+        with pytest.raises(actors._Refused):
+            actors._request(changed)
+    for key in ['shell', 'executable', 'preexec_fn', 'stdin', 'pass_fds', 'policy', 'roots']:
+        with pytest.raises(actors._Refused):
+            actors._request(dict(valid, **{key:True}))
+    for raw in [b'{"env":{},"env":{}}', b'{"x":NaN}', b'\xff']:
+        with pytest.raises((ValueError, UnicodeError)):
+            actors._decode(raw)
+    with pytest.raises(actors.ActorUnavailable):
+        actors._encode({'argv':['x' * actors.REQUEST_BYTES]}, actors.REQUEST_BYTES)
+    for count in [0, 2]:
+        left, right = socket.socketpair()
+        descriptors = [os.open(os.devnull, os.O_RDONLY) for _ in range(count)]
+        try:
+            ancillary = [] if not count else [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array('i', descriptors))]
+            left.sendmsg([actors._encode(valid, actors.REQUEST_BYTES)], ancillary)
+            with pytest.raises(actors._Refused):
+                actors._receive(right, actors.REQUEST_BYTES, descriptors=True)
+        finally:
+            left.close(); right.close()
+            for fd in descriptors:
+                os.close(fd)
+    for value in [{}, dict(actors._result('complete', 0), extra=True), actors._result('complete', True),
+                  actors._result('complete', 0, reason='TIMEOUT'), actors._result('timeout', None, reason='TIMEOUT')]:
+        assert not actors._valid_result(value)
+    left, right = socket.socketpair()
+    left.sendall(struct.pack('!I', actors.REQUEST_BYTES + 1))
+    try:
+        with pytest.raises(actors.ActorUnavailable):
+            actors._receive(right, actors.REQUEST_BYTES, descriptors=False)
+    finally:
+        left.close(); right.close()
+
+
+@contextlib.contextmanager
+def capability(tmp_path):
+    """Reuse native self-hosting admission; direct pytest creates its own trusted parent."""
+    if 'VITR_ACTOR_FD' in os.environ:
+        yield 'isolated'
+        return
+    if sys.platform != 'darwin':
+        yield None
+        return
+    root = tmp_path / 'authority'
+    root.mkdir()
+    (root / 'vitr.toml').write_text('''[project]\nname="sample"\n[change_classes]\nfeature={tests="spec"}\n[code]\ninclude=["src/**"]\n[tests.actors.isolated]\nexecutables=["@runner"]\ncandidate_read=["src","tests"]\ngenerated_read=[]\nenvironment=["CI"]\n''')
+    candidate = root / 'run'
+    (candidate / 'files/src').mkdir(parents=True)
+    (candidate / 'files/tests').mkdir()
+    (candidate / 'files/src/input.txt').write_text('captured')
+    authority = config.load(root)
+    with actors.execution(authority, candidate, ()):
+        yield 'isolated'
+
+
+def invoke(profile, code, *, timeout=10, environment=None, scratch=None, cwd=None):
+    inputs = Path(os.environ['TMPDIR'])
+    lease = inputs / ('lease-' + uuid.uuid4().hex)
+    lease.write_text('lease')
+    fd = os.open(lease, os.O_RDONLY)
+    target = Path(os.environ['VITR_ACTOR_SCRATCH']) / (scratch or uuid.uuid4().hex)
+    try:
+        return actors.run([str(Path(sys.executable).resolve()), '-I', '-S', '-c', code], profile=profile,
+                          cwd=cwd or inputs, scratch=target, env=environment or {}, timeout=timeout,
+                          descriptor=fd), target
+    finally:
+        os.close(fd)
+        lease.unlink()
+
+
+def test_authority_admission(tmp_path):
+    # Dynamic synthetic input trees are data under Vitr-owned TMPDIR only.
+    with capability(tmp_path) as profile:
+        if profile is None:
+            assert sys.platform != 'darwin'
+            return
+        inputs = Path(os.environ['TMPDIR'])
+        dynamic = inputs / uuid.uuid4().hex
+        dynamic.mkdir()
+        (dynamic / 'source.txt').write_text('synthetic')
+        result, _ = invoke(profile, f"from pathlib import Path;print(Path({str(dynamic / 'source.txt')!r}).read_text())", cwd=dynamic)
+        assert result['status'] == 'complete' and result['stdout'].strip() == 'synthetic', result
+        result, _ = invoke(profile, 'pass', cwd=Path('/'))
+        assert result['reason'] == 'AUTHORITY_DENIED'
+        result, _ = invoke(profile, 'pass', environment={'DYLD_INSERT_LIBRARIES':'/foreign'})
+        assert result['reason'] == 'AUTHORITY_DENIED'
+        lease = inputs / uuid.uuid4().hex
+        lease.write_text('data')
+        fd = os.open(lease, os.O_RDONLY)
+        os.close(fd)
+        with pytest.raises(actors.ActorUnavailable):
+            actors.run(['/foreign/runtime'], profile=profile, cwd=inputs,
+                       scratch=Path(os.environ['VITR_ACTOR_SCRATCH']) / uuid.uuid4().hex,
+                       env={}, timeout=1, descriptor=fd)
+        lease.unlink()
+        real = Path(sys.executable).resolve()
+        executable = actors._Executable(real, ('stale',), (), (), ())
+        with pytest.raises(actors._Refused, match='INPUT_CHANGED'):
+            executable.check()
+        value = inputs / uuid.uuid4().hex
+        value.symlink_to('/etc/passwd')
+        with pytest.raises(actors._Refused):
+            actors._literal(value, inputs)
+        value.unlink()
+        writable = inputs / uuid.uuid4().hex
+        writable.write_text('data')
+        descriptor = os.open(writable, os.O_RDWR)
+        try:
+            with pytest.raises(actors._Refused):
+                actors._descriptor(descriptor)
+        finally:
+            os.close(descriptor); writable.unlink()
+
+
+def test_native_nested_actor(tmp_path):
+    with capability(tmp_path) as profile:
+        if profile is None:
+            assert sys.platform != 'darwin'
+            return
+        code = '''import os,fcntl,json
+assert os.read(0,1)==b''
+assert os.read(3,5)==b'lease'
+assert fcntl.fcntl(3,fcntl.F_GETFL)&os.O_ACCMODE==os.O_RDONLY
+from pathlib import Path
+scratch=Path(os.environ['TMPDIR']);(scratch/'report.json').write_text('captured')
+print(json.dumps({'session':os.getsid(0)==os.getpid(),'scratch':str(scratch)}))
+'''
+        result, target = invoke(profile, code)
+        assert result['status'] == 'complete' and result['returncode'] == 0, result
+        assert json.loads(result['stdout']) == {'session':True,'scratch':str(target)}
+        assert (target/'report.json').read_text() == 'captured'
+        # The already-confined native runner itself cannot mutate broker output.
+        if os.environ.get('GIT_WORK_TREE') and '.vitr/runs/' in os.environ['GIT_WORK_TREE']:
+            with pytest.raises(OSError):
+                (target/'runner-write').write_text('forbidden')
+
+
+def test_kernel_denials(tmp_path):
+    with capability(tmp_path) as profile:
+        if profile is None:
+            assert sys.platform != 'darwin'
+            return
+        inputs = Path(os.environ['TMPDIR'])
+        private = inputs.parent / ('private-' + uuid.uuid4().hex)
+        private.write_text('private')
+        source = inputs / ('input-' + uuid.uuid4().hex)
+        source.write_text('source')
+        program = f'''import os,socket,signal
+from pathlib import Path
+private=Path({str(private)!r}); source=Path({str(source)!r}); scratch=Path(os.environ['TMPDIR'])
+def denied(call):
+ try: call()
+ except OSError: return
+ raise AssertionError('operation allowed')
+denied(lambda:private.read_bytes())
+denied(lambda:source.write_text('changed'))
+denied(lambda:os.link(source,scratch/'alias'))
+denied(lambda:os.rename(scratch,scratch.with_name('foreign')))
+denied(lambda:os.kill(os.getppid(),signal.SIGCONT))
+denied(lambda:socket.create_connection(('127.0.0.1',9),timeout=.1))
+try:
+ pid=os.fork()
+except OSError: pass
+else:
+ if pid==0:os._exit(91)
+ os.waitpid(pid,0);raise AssertionError('fork allowed')
+denied(lambda:os.execv('/bin/echo',['echo','escaped']))
+(scratch/'allowed').write_text('ok')
+print('denied')
+'''
+        try:
+            result, target = invoke(profile, program)
+            assert result['returncode'] == 0 and result['stdout'].strip() == 'denied', result
+            assert source.read_text() == 'source'
+            assert (target/'allowed').read_text() == 'ok'
+        finally:
+            private.unlink(); source.unlink()
+
+
+def test_owned_cleanup(tmp_path):
+    with capability(tmp_path) as profile:
+        if profile is None:
+            assert sys.platform != 'darwin'
+            return
+        result, _ = invoke(profile, "import time; print('running',flush=True);time.sleep(20)", timeout=.1)
+        assert result['status'] == 'timeout' and result['reason'] == 'TIMEOUT', result
+        assert result['returncode'] < 0
+        result, _ = invoke(profile, "import os;os.write(1,b'x'*3000000)")
+        assert result['status'] == 'error' and result['reason'] == 'OUTPUT_LIMIT', result
+        assert len(result['stdout']) <= actors.TAIL_BYTES
+        result, _ = invoke(profile, 'raise SystemExit(7)')
+        assert result['status'] == 'complete' and result['returncode'] == 7
+        result, _ = invoke(profile, "print('after-cleanup')")
+        assert result['stdout'].strip() == 'after-cleanup', result
+
+
+def test_runner_compatibility(tmp_path, monkeypatch):
+    # Only the actual execution context is allowed into diagnostics.run pass_fds.
+    assert actors.inherited_fds() == ()
+    result = diagnostics.run(tmp_path, [sys.executable, '-c', "print('ordinary')"])
+    assert result['outcome'] == 'passed' and result['output'].strip() == 'ordinary'
+    p = Project()
+    try:
+        saved = os.environ.get('VITR_ACTOR_FD')
+        with actors.execution(p.config(), p.root, ()) as authority:
+            assert authority is None and actors.inherited_fds() == ()
+            assert 'VITR_ACTOR_FD' not in os.environ
+        assert os.environ.get('VITR_ACTOR_FD') == saved
+    finally:
+        p.close()

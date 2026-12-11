@@ -428,7 +428,7 @@ def repository_paths(root: Path) -> list[Path]:
     return sorted({path for path in paths if path.exists()})
 
 
-def confine(root: Path, writable: Path, call: Callable[[], Any]) -> Any:
+def confine(root: Path, writable: Path, call: Callable[[], Any], *, additional_read_only=()) -> Any:
     """Run `call` in a forked child where the project's repository can only be read.
 
     The project's root, Git directory, common directory and object directories are read-only in
@@ -437,7 +437,7 @@ def confine(root: Path, writable: Path, call: Callable[[], Any]) -> Any:
     sandbox profile that denies writes; elsewhere, or when the confinement cannot be set up, the
     call does not run and a VitrError says why. The call's return value, or the exception it
     raised, comes back to the caller."""
-    read_only = repository_paths(root)
+    read_only = [*repository_paths(root), *map(Path, additional_read_only)]
     writable = Path(writable).resolve()
     if sys.platform.startswith("linux"):
         apply = _linux_confinement
