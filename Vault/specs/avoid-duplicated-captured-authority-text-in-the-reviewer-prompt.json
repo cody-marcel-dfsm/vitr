@@ -1,0 +1,122 @@
+{
+  "acceptance": [
+    {
+      "criterion": "When a topic section's exact UTF-8 bytes are contained in a captured authority whose key equals the section's source part, and the factual pointer body is strictly shorter in UTF-8 bytes than that section, the section is replaced by a fenced pointer with the same topic label and ref and the closed metadata keys included_in_authority, utf8_start, utf8_bytes and sha256.",
+      "id": "A1"
+    },
+    {
+      "criterion": "A topic section whose body is empty, whose source authority is absent or differs in content, whose Unicode-normalized form only matches, or whose bytes are not contained in the authority is emitted verbatim. An equal-size or shorter-than-pointer duplicate is emitted verbatim.",
+      "id": "A2"
+    },
+    {
+      "criterion": "Every full authority, selected reference, private text, retrieved item, listing and project entry is emitted unchanged; the pointer creates no source, test or decision approval and no reread of source files occurs.",
+      "id": "A3"
+    },
+    {
+      "criterion": "Pointer metadata is rendered through Prompt.data as data, so arbitrary path or topic strings remain fenced and are never trusted instructions.",
+      "id": "A4"
+    },
+    {
+      "criterion": "Prompts with no overlap are byte-identical to the current renderer output, and request identity, receipts and delivery manifests keep their existing contracts.",
+      "id": "A5"
+    },
+    {
+      "criterion": "The package version is 0.0.7 in src/vitr/__init__.py, applied once after the separately owned 0.0.6 counter, and tests/test_version.py passes its existing 0.0.x check.",
+      "id": "A6"
+    }
+  ],
+  "base": "61096b2e046ba3834996406694633e3830b30319",
+  "change_class": "bug_fix",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract",
+      "reviewer-isolation",
+      "determinism-contract"
+    ]
+  },
+  "data_types": [
+    "topic-overlap-pointer"
+  ],
+  "findings": [],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/design/review-process.md#Corpus",
+    "Vault/docs/design/review-process.md#Request identity",
+    "Vault/docs/design/review-process.md#Determinism contract",
+    "Vault/docs/architecture.md",
+    "Vault/docs/CONSTITUTION.md"
+  ],
+  "scope": [
+    "src/vitr/prompt.py",
+    "src/vitr/__init__.py",
+    "tests/test_prompt_corpus_overlap.py",
+    "tests/test_prompt_delivery.py",
+    "tests/test_document_groups.py",
+    "tests/test_retrieval.py",
+    "tests/test_version.py",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/architecture.md"
+  ],
+  "seal": "74f19fd56b31fbd21775f4390dd863f8b19306e341eddb7fa310267ff34f7e9a",
+  "stamp": {
+    "engine": "claude",
+    "model": "claude-haiku-5-5",
+    "time": "2026-12-11T23:02:25Z",
+    "vitr": "0.0.5"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3",
+        "A4"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Exact-match replacement, strictly-shorter rule, multibyte offsets, verbatim fallbacks, name-only and normalization rejection, and fenced malicious strings.",
+      "target": "tests/test_prompt_corpus_overlap.py"
+    },
+    {
+      "covers": [
+        "A3",
+        "A5"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Large native delivery roundtrip with deduplication still reconstructs the full knowledge bytes and every named reference.",
+      "target": "tests/test_prompt_delivery.py"
+    },
+    {
+      "covers": [
+        "A5"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "Document-group prompt behavior is unchanged when no overlap exists.",
+      "target": "tests/test_document_groups.py"
+    },
+    {
+      "covers": [
+        "A3",
+        "A5"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "Retrieved items remain labelled and unchanged alongside deduplicated sections.",
+      "target": "tests/test_retrieval.py"
+    },
+    {
+      "covers": [
+        "A6"
+      ],
+      "id": "T5",
+      "layer": "unit",
+      "purpose": "Version check passes at 0.0.x after the patch increment.",
+      "target": "tests/test_version.py"
+    }
+  ],
+  "title": "Avoid duplicated captured authority text in the reviewer prompt",
+  "verdict": "APPROVED"
+}
