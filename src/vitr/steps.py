@@ -54,6 +54,8 @@ def exit_code(result: dict[str, Any]) -> int:
         return EXIT_ERROR
     if result.get("status") == "INCOMPLETE":
         return EXIT_INCOMPLETE if result.get("decides", True) else EXIT_APPROVED
+    if result.get("mode") == "metadata-only" and result.get("valid") is False:
+        return EXIT_REJECTED
     if result.get("verdict") == "REJECTED" and result.get("decides", True):
         return EXIT_REJECTED
     return EXIT_APPROVED
@@ -791,19 +793,25 @@ def test(config: Config, path: Path, context: str = "implementation") -> dict[st
 
 # check ------------------------------------------------------------------
 
-def check(config: Config, base: str, context: str = "implementation", commit: str = "HEAD") -> dict[str, Any]:
+def check(config: Config, base: str, context: str = "implementation", commit: str = "HEAD",
+          metadata_only: bool = False) -> dict[str, Any]:
     """The build's check of a range: code changed from `base` to `commit` (HEAD by default)
     needs a changed specification; verified replacement components run their surviving tips.
 
     `commit` is resolved once when the step starts. Specifications are read from it and
     tests run in a copy of it, so uncommitted work and commits made in the checkout while
     the step runs never enter the candidate; uncommitted work is reported and changes
-    nothing."""
+    nothing. metadata_only returns structural roles and immutable ancestry facts, with no
+    test/model execution or approval verdict."""
     candidate = None
+    captured_base = captured_commit = None
+    metadata_requested = metadata_only is not False
     try:
+        if not isinstance(metadata_only, bool):
+            raise VitrError("metadata_only must be a boolean")
         require(config, context, "deterministic")
-        base = gitio.resolve(config.root, base)
-        commit = gitio.resolve(config.root, commit)
+        base = captured_base = gitio.resolve(config.root, base)
+        commit = captured_commit = gitio.resolve(config.root, commit)
         before, after = gitio.tree(config.root, base), gitio.tree(config.root, commit)
         changed = sorted(p for p in set(before) | set(after) if before.get(p) != after.get(p))
         code_paths = [p for p in changed if gitio.matches(p, config.code_include)
@@ -818,6 +826,7 @@ def check(config: Config, base: str, context: str = "implementation", commit: st
         if code_paths and not spec_paths:
             result["problems"].append("code changed without a specification: " + ", ".join(code_paths))
         documents, read_problems = {}, {}
+        historical_predecessor = None
         if spec_paths:
             for relative in sorted(p for p in after if p.startswith(directory) and p.endswith(".json")):
                 try:
@@ -828,6 +837,28 @@ def check(config: Config, base: str, context: str = "implementation", commit: st
 
             result["specs"] = specs.replacement_entries(documents, read_problems, spec_paths, config,
                                                         historical_predecessor)
+        if metadata_only:
+            valid_entries = [entry for entry in result["specs"] if not entry["problems"]]
+            ancestors = set()
+            if valid_entries:
+                loaded = historical_predecessor.ancestors if historical_predecessor is not None else None
+                ancestors = set(loaded if loaded is not None else
+                                gitio.ancestor_commits(config.root, commit, bounded=True))
+            by_seal = {document["seal"]: document for document in documents.values()
+                       if isinstance(document, dict) and isinstance(document.get("seal"), str)}
+            for entry in result["specs"]:
+                document = (by_seal.get(entry["seal"]) if "historical_commit" in entry
+                            else documents.get(entry["path"]))
+                declared = document.get("base") if isinstance(document, dict) else None
+                entry["spec_base"] = declared if isinstance(declared, str) and gitio.HEX40.fullmatch(declared) else None
+                entry["role"] = ("invalid" if entry["problems"] else
+                                 "retired" if "replaced_by" in entry else "active")
+                entry["base_is_ancestor"] = (None if entry["problems"] else
+                                             declared == commit or declared in ancestors)
+            result.update(mode="metadata-only", context=context, tests_executed=False,
+                          changed_spec_paths=spec_paths,
+                          valid=not result["problems"] and all(not entry["problems"] for entry in result["specs"]))
+            return result
         tested = [(entry, documents[entry["path"]]) for entry in result["specs"]
                   if not entry["problems"] and "replaced_by" not in entry]
         if tested and not config.runner:
@@ -872,6 +903,13 @@ def check(config: Config, base: str, context: str = "implementation", commit: st
         result["verdict"] = "APPROVED" if passed else "REJECTED"
         return result
     except (VitrError, OSError, ValueError) as error:
+        if metadata_requested:
+            result = failure("check", "deterministic", error)
+            result.update(mode="metadata-only", context=context, valid=None, tests_executed=False,
+                          base=captured_base, commit=captured_commit, specs=[],
+                          message=("Metadata query is disallowed by policy" if isinstance(error, PolicyError)
+                                   else "Metadata range query failed"))
+            return result
         return failure("check", "deterministic", error)
     finally:
         if candidate is not None:

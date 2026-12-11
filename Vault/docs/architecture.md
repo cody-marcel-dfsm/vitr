@@ -100,6 +100,15 @@ each against its own commit's code. Retired entries retain immediate
 `replaced_by` evidence and no synthetic test result. A test step that does not complete makes the
 check `ERROR`. Uncommitted code paths are listed and change nothing.
 
+**check metadata projection.** The optional strict boolean metadata_only (CLI --metadata-only)
+returns after that same range/component validation and before runner lookup, own-commit grouping,
+candidate export or recording. The owning steps add roles, sealed comparison bases and ancestry
+facts against the captured candidate, reusing the bounded history ancestry when already loaded.
+It returns mode metadata-only, null verdict, structural valid and tests_executed:false; default
+check remains unchanged. No test/model/target validation/confinement/store/receipt is invoked.
+Consumers own stronger active-base policy. Operational/policy failures keep resolved-or-null
+identities with empty specs and fixed safe messages, as the design specifies.
+
 **review.**
 
 1. Verify the specification, resolve the commit, and compute the code digest and request identity.

@@ -137,7 +137,8 @@ def test_policy_and_unknown_base(project):
 def test_mcp_tool_matches_command_line(project, capsys):
     tool = next(t for t in mcp.TOOLS if t["name"] == "check")
     assert tool["inputSchema"]["required"] == ["base"]
-    assert set(tool["inputSchema"]["properties"]) == {"base", "commit", "context"}
+    assert set(tool["inputSchema"]["properties"]) == {"base", "commit", "context", "metadata_only"}
+    assert tool["inputSchema"]["properties"]["metadata_only"]["type"] == "boolean"
     base = head(project)
     propose(project)
     project.commit("spec")

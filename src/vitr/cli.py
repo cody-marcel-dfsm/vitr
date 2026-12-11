@@ -43,6 +43,7 @@ def _parser() -> argparse.ArgumentParser:
     check.add_argument("--base", required=True, help="the commit the range starts from")
     check.add_argument("--commit", default="HEAD", help="the commit the range ends at (default: HEAD)")
     check.add_argument("--context", default="implementation")
+    check.add_argument("--metadata-only", action="store_true", help="project authenticated structural roles without executing tests or models")
     review = model_step("review", "review a finished change; write a receipt on approval")
     review.add_argument("spec", type=Path)
     review.add_argument("--commit", default="HEAD", help="the candidate commit (default: HEAD)")
@@ -86,7 +87,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "test":
             result = steps.test(config, args.spec, args.context)
         elif args.command == "check":
-            result = steps.check(config, args.base, args.context, args.commit)
+            result = steps.check(config, args.base, args.context, args.commit, metadata_only=args.metadata_only)
         elif args.command == "review":
             result = steps.review(config, args.spec, args.commit, args.request, args.engine, args.context)
         elif args.command == "reindex":

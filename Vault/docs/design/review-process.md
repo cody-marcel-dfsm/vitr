@@ -238,6 +238,54 @@ Private `vitr-diagnostic/1` manifests bind execution, runner, target/hash, execu
 
 `test` is `APPROVED` or `REJECTED` for an executed active tip, and null for a verified retirement or an invalid component. The check approves only with no problems and every entry either carrying verified `replaced_by` evidence or passing its active-tip tests.
 
+### Metadata-only projection
+`vitr check --base <captured-base> --commit <captured-candidate> --context build --metadata-only`
+and MCP check `{base:<same>,commit:<same>,context:"build",metadata_only:true}` use the existing
+check path. metadata_only is a strict boolean, default false. Resolve both revisions once to full
+SHAs; live refs/uncommitted files cannot replace captured committed inputs. All current range,
+identity, seal, known-base, class/coverage, complete component/correspondence and bounded historical
+checks remain. The return occurs before runner lookup, own-commit grouping, candidate export,
+test/model execution, target validation, confinement, test recording or any store/receipt writes.
+Missing runners and confinement are irrelevant. No caller retirement flag can influence roles.
+
+Only this mode adds `mode:"metadata-only"`, requested `context`, `tests_executed:false`,
+`valid:boolean` and sorted `changed_spec_paths` (the exact added/modified committed JSON
+specification paths selected for this range). Top `verdict` is always null, every `test` is null.
+Valid means structural validity only: no top or entry problems. It provides no test or source
+approval. Existing base/commit/code_paths/specs/problems/uncommitted_code_paths and sorting remain.
+
+Every entry adds `role:active|retired|invalid`, `spec_base:string|null`,
+`base_is_ancestor:boolean|null`. Entry/component problems mean invalid role and null ancestry.
+Expose spec_base only for a declared40lowercasehex value; invalid-role fields remain untrusted.
+Otherwise role retired means existing verified replaced_by; active means no replaced_by.
+Valid spec_base is the exact sealed known commit. Its ancestry fact is equality or proper
+ancestor membership against captured candidate, using bounded native ancestry once (reusing
+history ancestry if available). Existing replaced_by, replacement_successors and historical_commit
+evidence is retained. All branch/duplicate/unknown/cycle/forgery failures retain native semantics.
+A forward-committed exact original at a distinct current spec path supplies an authentic current
+identity, with no fabricated historical_commit. Historical versions retain their actual evidence.
+
+Known-but-nonancestor retired bases remain structurally valid. Active ancestry:false also remains
+factual: native verification requires a known object, and consumers keep their stronger active-base
+ancestry gates. Structural valid true exits0; COMPLETE/valid:false exits1 with invalid components
+and independent valid roles preserved. No entry is called retired when its component is invalid.
+Metadata facts are recomputed fresh from the captured query, not from past approvals/results.
+
+On operational, bounded-history or invalid-boolean failure return ERROR/null verdict, mode,
+context, tests_executed:false, valid:null, captured resolved base/commit or null where unresolved,
+specs:[], fixed safe message "Metadata range query failed", exit3. Policy failure uses POLICY,
+the same envelope and "Metadata query is disallowed by policy", exit4. Raw Git stderr/source or
+exception text never enters that metadata failure response; no authoritative partial roles remain.
+Default check/error fields, messages and behavior stay unchanged.
+
+Consumers require an immutable published provider pin and their normal verified launcher/installed
+runtime closure. The previous6467d80 provider has no metadata flag. Invoke the supported native
+CLI/MCP fresh with literal captured IDs and verify mode/context/status COMPLETE/verdict:null/
+valid:true/tests_executed:false and exact full base+commit. Match current records by path+seal
+and distinguish historical_commit versions. Missing/unsupported/malformed/provider-mismatch
+responses fail closed; no internal imports, consumer lineage reconstruction or fallback executing
+ordinary check/tests/models is an admission mechanism. No new format/version/store/service is added.
+
 ## Request identity
 
 Request identity lets Vitr tell when it is asked the same thing twice.
@@ -514,7 +562,7 @@ Vitr discovers extensions through Python entry points:
 | `vitr propose <file> [--base <revision>] [--revise <original> --base-only] [--reconcile <source>]...` | Reviews a proposal and writes a sealed specification on approval. |
 | `vitr verify <spec>` | Checks a specification's shape, seal, coverage and base. Deterministic. |
 | `vitr test <spec>` | Runs the specification's tests on the code committed at `HEAD`, in a plain copy of the commit's files served by the project's one repository, and records the result against its code digest; uncommitted code paths are listed and never refuse the run. Deterministic. |
-| `vitr check --base <commit> [--commit <commit>]` | Checks the range from `base` to `--commit` (`HEAD` by default) for a build. Deterministic. See The range check. |
+| `vitr check --base <commit> [--commit <commit>] [--metadata-only]` | Checks the range from `base` to `--commit` (`HEAD` by default) for a build. Deterministic. See The range check. |
 | `vitr review` | Reviews the finished change and writes a receipt on approval. |
 | `vitr reindex [--index <name>]...` | Rebuilds every configured index, or the named ones, completely from the current sources, and publishes each new build atomically. Deterministic. See Indexes. |
 | `vitr status` | Shows the current series, open findings, coverage and each index's freshness. |

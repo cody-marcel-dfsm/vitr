@@ -1,0 +1,149 @@
+{
+  "acceptance": [
+    {
+      "criterion": "CLI `check --metadata-only` and MCP `check` with metadata_only true return identical JSON for the same base and commit.",
+      "id": "A1"
+    },
+    {
+      "criterion": "Default check (without metadata-only) returns the same fields, dispatch, validation and exit semantics as before; the metadata-only fields are absent.",
+      "id": "A2"
+    },
+    {
+      "criterion": "Metadata mode returns before runner lookup, model steps, target validation, confinement, candidate export, test execution, test recording and receipt stores, and writes no state.",
+      "id": "A3"
+    },
+    {
+      "criterion": "Metadata mode resolves base and commit once to full SHAs and is not affected by moving refs or uncommitted working-tree changes.",
+      "id": "A4"
+    },
+    {
+      "criterion": "Each participating specification entry carries role, spec_base and base_is_ancestor: invalid entries have role invalid and null ancestry; valid retired entries (with replaced_by) have role retired; valid active entries have role active; base_is_ancestor reflects equality or proper-ancestor membership and never gates the result.",
+      "id": "A5"
+    },
+    {
+      "criterion": "Structural invalidity returns COMPLETE with verdict null, valid false and exit 1, retaining all invalid component problems and independent valid roles; valid true returns exit 0 with tests_executed false and mode metadata-only.",
+      "id": "A6"
+    },
+    {
+      "criterion": "Operational, bounded-history and policy failures return the safe envelope (mode, context, tests_executed false, valid null, specs empty) with the fixed messages, and invalid metadata_only types return ERROR with the same safe envelope.",
+      "id": "A7"
+    },
+    {
+      "criterion": "Changed-spec paths, same-path historical predecessor resolution, forward-committed originals, multi-parent joins, forks, cycles, unknown and duplicate identities, and forged seals are validated by the same existing logic in metadata mode.",
+      "id": "A8"
+    }
+  ],
+  "base": "6467d80a4eb2b0a5396cf89205da2ea0d4759990",
+  "change_class": "feature",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract"
+    ]
+  },
+  "data_types": [
+    "CheckMetadataResult",
+    "CheckMetadataSpecEntry"
+  ],
+  "findings": [],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md#The range check",
+    "Vault/docs/design/review-process.md#Commands",
+    "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md",
+    "Vault/docs/decisions/0010-one-repository-per-project.md"
+  ],
+  "scope": [
+    "src/vitr/steps.py",
+    "src/vitr/cli.py",
+    "src/vitr/mcp.py",
+    "tests/test_check_metadata.py",
+    "tests/test_check.py",
+    "tests/test_cli.py",
+    "tests/test_mcp.py",
+    "tests/test_historical_replacements.py",
+    "tests/test_lineage_reconciliation.py",
+    "README.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/architecture.md"
+  ],
+  "seal": "eb824ae7fc343e739f9dc4c2eb781b15f18344882051b6904cfcd484218cec98",
+  "stamp": {
+    "engine": "claude",
+    "model": "claude-haiku-5-5",
+    "time": "2026-12-11T03:06:18Z",
+    "vitr": "0.0.1.dev0"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A8"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Proves metadata output, roles, ancestry facts, structural validity, no side effects and fixed range resolution on controlled fixtures.",
+      "target": "tests/test_check_metadata.py"
+    },
+    {
+      "covers": [
+        "A2",
+        "A3"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Proves default check output, dispatch and exit semantics are unchanged.",
+      "target": "tests/test_check.py"
+    },
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A7"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "Proves the CLI flag, its strict boolean handling and exit codes.",
+      "target": "tests/test_cli.py"
+    },
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A7"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "Proves MCP metadata_only parity with the CLI and safe error envelopes.",
+      "target": "tests/test_mcp.py"
+    },
+    {
+      "covers": [
+        "A5",
+        "A8"
+      ],
+      "id": "T5",
+      "layer": "unit",
+      "purpose": "Proves same-path historical resolution and retirement facts through metadata mode.",
+      "target": "tests/test_historical_replacements.py"
+    },
+    {
+      "covers": [
+        "A6",
+        "A8"
+      ],
+      "id": "T6",
+      "layer": "unit",
+      "purpose": "Proves multi-parent joins and fork handling are reported structurally in metadata mode.",
+      "target": "tests/test_lineage_reconciliation.py"
+    }
+  ],
+  "title": "Metadata-only projection of the native range check",
+  "verdict": "APPROVED"
+}

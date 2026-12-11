@@ -9,7 +9,8 @@ language model to apply that knowledge to change:
   scope, acceptance criteria and the tests that prove them.
 - `vitr test` runs exactly the specification's tests. `vitr verify` checks the seal. `vitr check`
   checks a commit range for a build: changed code needs a changed specification that verifies
-  and passes its tests.
+  and passes its tests. `vitr check --metadata-only` projects the same authenticated structural
+  roles without running tests or models; its null verdict grants no test or source approval.
 - `vitr review` reviews the finished change against the specification and the knowledge, reports
   every problem at once, blocks only on high risk, and re-examines only what changed.
 - `vitr reindex` rebuilds the project's named indexes (`[corpus.indexes.<name>]`) completely from
