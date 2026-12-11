@@ -228,3 +228,23 @@ def test_large_delivery_bootstrap_reads(tmp_path, count):
         assert 'future specification' not in shown_plan.prompt[:100]
         assert 'Future implementation, deletions, diffs and execution results need not already exist' in shown_plan.prompt
 
+
+
+def test_captured_authority_dedup_preserves_large_delivery_exactly(tmp_path):
+    from vitr.corpus import Context
+    authority = '# Topic\n' + ('captured knowledge 😀\n' * 7000)
+    cfg = SimpleNamespace(instructions=None, name='sample', root=tmp_path)
+    context = Context(authorities={'rules.md': authority}, sections={'rules.md#Topic': authority})
+    prompt = Prompt(cfg, 'ask')
+    private = context.private_texts()
+    prompt.corpus(cfg, context)
+    binding = delivery.materialize(prompt, tmp_path)
+    assert binding is not None and prompt.text().count(authority) == 1
+    request = EngineRequest(prompt=prompt.text(), schema={}, cwd=tmp_path, run_dir=tmp_path,
+                            timeout=7, delivery_sha256=binding)
+    manifest, shown = delivery.validate(request)
+    decoded = [''.join(json.loads(line) for chunk in item['chunks']
+                       for line in Path(chunk['path']).read_text()[:-1].split('\n')) for item in shown]
+    assert '\n\n'.join([manifest['prefix'], *decoded]) + '\n' == prompt.text()
+    assert 'topic section rules.md#Topic' in prompt.labels
+    assert context.private_texts() == private

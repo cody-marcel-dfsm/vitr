@@ -320,6 +320,10 @@ The corpus is the project's knowledge, organized for learning how the project be
 - **Document groups:** named sets of files selected by path globs, such as a folder of issue conclusions or the project's guides. A group is knowledge only an index holds: its files are never read or listed into a prompt and reach the reviewer only through retrieval, so a group may span thousands of documents.
 - **Indexes:** optional named vector indexes, each over the sources the project chooses. Every configured index is queried for every assessment. Index kinds are extensions (`vitr.retrievers`).
 
+Prompt rendering retains each captured authority verbatim and every selected topic reference. For a nonempty topic, it compares its exact UTF-8 bytes with the already-captured full authority whose key exactly equals the topic reference's source before `#`. Only exact containment and a strictly smaller rendered body permit replacing the duplicate text with fenced factual metadata: `{included_in_authority, utf8_start, utf8_bytes, sha256}`. The offset is the first exact byte occurrence, the size and lowercase SHA256 cover the captured topic bytes, and the original topic label/reference remain. Size compares the existing `Prompt.data` JSON rendering (`indent=2`, `ensure_ascii=False`, UTF-8) with the verbatim topic body; equal-size or shorter originals remain verbatim.
+
+Absent authorities, different captured contents or source keys, empty bodies, and Unicode/whitespace-normalized-only matches retain the original topic text. The renderer rereads no source and uses no stale cache. Captured sections, private-text collection, retrieved items, listings, project metadata and request/receipt identities remain unchanged. Pointer values remain data and confer no source, test or decision approval. Existing delivery binds and reconstructs the exact newly assembled prompt, retaining all knowledge bytes and named references without duplicate bodies.
+
 ### Indexes
 
 Vitr manages the whole life cycle of every index: where it is stored, how it is built and replaced, and when it is removed.

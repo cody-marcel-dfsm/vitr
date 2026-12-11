@@ -7,6 +7,7 @@ import secrets
 from importlib.resources import files
 from typing import Any
 
+from .canonical import sha256
 from .config import Config
 from .corpus import Context
 
@@ -47,7 +48,19 @@ class Prompt:
         for path, text in context.authorities.items():
             self.data(f"authority {path}", text)
         for ref, text in context.sections.items():
-            self.data(f"topic section {ref}", text)
+            body: str | dict[str, Any] = text
+            source = ref.split("#", 1)[0]
+            authority = context.authorities.get(source)
+            if text and authority is not None:
+                topic_bytes = text.encode("utf-8")
+                offset = authority.encode("utf-8").find(topic_bytes)
+                if offset >= 0:
+                    pointer = {"included_in_authority": source, "utf8_start": offset,
+                               "utf8_bytes": len(topic_bytes), "sha256": sha256(topic_bytes)}
+                    rendered = json.dumps(pointer, indent=2, ensure_ascii=False).encode("utf-8")
+                    if len(rendered) < len(topic_bytes):
+                        body = pointer
+            self.data(f"topic section {ref}", body)
         for item in context.retrieved:
             self.data(f"retrieved {item['index']} {item['source']}", item["text"])
         listings = {key: value for key, value in context.listings.items() if value}
