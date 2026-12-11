@@ -63,3 +63,18 @@ Pre-alpha. The design and its implementation are in [the review process design](
 ## License
 
 Apache License 2.0.
+
+
+### Strict native test actors
+
+On macOS, projects can declare optional `[tests.actors.<name>]` profiles for commands requiring a stricter scratch-only child than the ordinary candidate runner. Vitr creates an inherited local capability before native confinement; the child receives only configured captured/generated reads, its exact admitted runtime, broker-owned scratch and one existing readonly lease descriptor. The [actor contract](Vault/docs/design/review-process.md#candidate-bound-actors) defines configuration, framing, custody, limits, failures and cleanup; it provides a stdlib reference client for consumers. Linux and projects without profiles retain their existing test behavior.
+
+```toml
+[tests.actors.isolated]
+executables = ["@runner"]
+candidate_read = ["src", "tests"]
+generated_read = []
+environment = ["CI"]
+```
+
+`@runner` selects the configured test interpreter. Ordinary PATH command names select exact parent-resolved executables. Consumers use `VITR_ACTOR_FD`, writable synthetic inputs under `TMPDIR`, and broker-created direct-child scratch names under `VITR_ACTOR_SCRATCH`; they keep their original readonly descriptor lease through the returned reaped result.

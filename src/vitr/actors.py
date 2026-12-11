@@ -9,14 +9,12 @@ import array
 import contextlib
 import contextvars
 import ctypes
-import fcntl
 import hashlib
 import json
 import math
 import os
 from pathlib import Path
 import re
-import resource
 import select
 import selectors
 import shutil
@@ -31,6 +29,12 @@ import time
 from dataclasses import dataclass
 
 from .errors import VitrError
+
+try:
+    import fcntl
+    import resource
+except ImportError:  # Non-Unix hosts retain ordinary ask/review/configuration support.
+    fcntl = resource = None
 
 REQUEST_BYTES = 65536
 RESPONSE_BYTES = 1048576
@@ -156,6 +160,8 @@ def _receive(endpoint, limit, *, descriptors, wait_seconds=FRAME_SECONDS):
 
 
 def _descriptor(descriptor):
+    if fcntl is None:
+        raise _Refused("INVALID_DESCRIPTOR")
     info = os.fstat(descriptor)
     mode = fcntl.fcntl(descriptor, fcntl.F_GETFL) & os.O_ACCMODE
     if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or mode != os.O_RDONLY:
@@ -400,7 +406,7 @@ def _sandbox(executable, sources, generated, inputs, scratch):
     profile += paths("file-read-data", [*directories, *executable.directories, inputs, scratch,
                       Path('/System/Library'), Path('/usr/lib'), Path('/usr/share/zoneinfo'),
                       Path('/private/var/db/timezone')], [*files, executable.path, *executable.libraries,
-                      Path('/dev/null'), Path('/dev/random'), Path('/dev/urandom')])
+                      Path('/dev/null'), Path('/dev/random'), Path('/dev/urandom'), Path('/')])
     for excluded in executable.excluded:
         profile += f"(deny file-read-data (subpath {quoted(excluded)}))\n"
     profile += paths("file-write*", [scratch], [Path('/dev/null')])
@@ -454,6 +460,8 @@ def _execute(authority, value, descriptor, endpoint):
         reason = "LAUNCH_FAILED"
         try:
             os.setsid()
+            for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+                signal.signal(number, signal.SIG_DFL)
             setup = fcntl.fcntl(setup_write, fcntl.F_DUPFD_CLOEXEC, 10)
             null = os.open(os.devnull, os.O_RDONLY)
             os.dup2(null, 0)

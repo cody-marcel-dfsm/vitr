@@ -200,3 +200,10 @@ Extension groups, commands and packaging are defined in the design's
 [Packaging](design/review-process.md#packaging) sections. The built-in engines (`claude`,
 `codex`), runners (`pytest`, `node`) and retriever (`chroma`) are registered in `pyproject.toml` like any third-party
 extension.
+
+
+## Candidate-bound actors
+
+`actors.py` owns the optional Darwin execution-local capability, closed wire/reference client, original-configuration authority snapshot, exact executable/runtime admission, broker-owned output scratch, stricter pre-exec sandbox and owned process/descriptor cleanup. `config.py` owns the closed `[tests.actors.<name>]` declarations and configuration content provenance; it stores no runtime execution state. `steps._run_targets` creates and revokes the capability around the existing native confinement, and `gitio.confine` additionally makes its captured/runtime/generated inputs and broker output namespace readonly to the runner. `diagnostics.run` passes only the explicit current execution endpoint into the configured test subprocess and preserves its existing capture/privacy ownership.
+
+The complete public local contract is [Candidate-bound actors](design/review-process.md#candidate-bound-actors). Its scope is a candidate-owned unnamed socket and a single readonly descriptor capability; project-specific artifact preparation/readiness and original shared-lease admission remain with the consumer. No sibling source import, shared project repository, persistent daemon, shell or unconfined candidate callback is introduced. Existing Linux tests and public specification/receipt/test/check/diagnostic formats remain unchanged.
