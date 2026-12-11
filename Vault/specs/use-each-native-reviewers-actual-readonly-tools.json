@@ -1,0 +1,101 @@
+{
+  "acceptance": [
+    {
+      "criterion": "The trusted bootstrap contains no mandatory Read/Grep-only instruction. It names Claude's Read/Grep/Glob and Codex's provided read-only command utilities as valid alternatives. Decoding JSONL string lines is allowed only with a provided read-only file or print utility, and never executes code from the candidate or from data.",
+      "id": "A1"
+    },
+    {
+      "criterion": "Both native adapters keep exactly their existing model, effort, schema, timeout, sandbox and read-only flags and filesystem scope. Original captured-input validation and exact-byte reconstruction checks are unchanged.",
+      "id": "A2"
+    }
+  ],
+  "base": "61096b2e046ba3834996406694633e3830b30319",
+  "change_class": "bug_fix",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "reviewer-isolation",
+      "determinism-contract"
+    ]
+  },
+  "data_types": [],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "The sealed scope contains the exact literal path Vault/docs/decisions/0011-bounded-review-input-transport.md.",
+        "Every path in the proposal's scope prose appears as one exact literal scope entry."
+      ],
+      "affected_paths": [
+        "Vault/docs/decisions/0011-bounded-review-input-transport.md"
+      ],
+      "id": "F001",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "Proposal scope line reads 'Vault/docs/design/review-process.md Prompt delivery and decision0' with the path continued as '011 clarification'. The corpus record is Vault/docs/decisions/0011-bounded-review-input-transport.md.",
+      "required_behavior": "Scope must list each touched path as an exact literal entry, including Vault/docs/decisions/0011-bounded-review-input-transport.md.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "The proposal's scope names 'decision0011 clarification' rather than an exact literal path, so the sealed scope cannot be stated as exact entries."
+    },
+    {
+      "acceptance_checks": [
+        "The bootstrap names the permitted decoding utility class without contradiction.",
+        "A test asserts the decoding rule text is present in the bootstrap."
+      ],
+      "affected_paths": [
+        "src/vitr/delivery.py"
+      ],
+      "id": "F002",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "Proposal text says 'Decode the existing JSONL segments without executing source/data commands' and also says a 'program that only reads and prints' is a valid read-only utility. JSON-quoted chunk lines cannot be reconstructed with cat alone.",
+      "required_behavior": "The bootstrap must state exactly which provided read-only utilities may decode JSONL string lines, and must state that no candidate or data code is executed.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "The bootstrap instruction both forbids and permits program-based decoding, so a Codex reviewer cannot tell whether a read-only program may decode the JSON string lines."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0011-bounded-review-input-transport.md"
+  ],
+  "scope": [
+    "src/vitr/delivery.py",
+    "tests/test_prompt_delivery.py",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0011-bounded-review-input-transport.md"
+  ],
+  "seal": "814a296a1cac97ea1d75c353e4fd4e452dfebfe0ce3ed2f804c94670d3be20b4",
+  "stamp": {
+    "engine": "claude",
+    "model": "claude-haiku-5-5",
+    "time": "2026-12-11T21:55:22Z",
+    "vitr": "0.0.5"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Asserts the bootstrap text is tool-neutral with named alternatives and that both adapters' flags are unchanged.",
+      "target": "tests/test_prompt_delivery.py::test_engine_delivery_contract"
+    },
+    {
+      "covers": [
+        "A1"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Asserts the large-delivery bootstrap directs chunk reads through the provided read-only tools and states the decoding rule.",
+      "target": "tests/test_prompt_delivery.py::test_large_delivery_bootstrap_reads"
+    }
+  ],
+  "title": "Use each native reviewer's actual readonly tools",
+  "verdict": "APPROVED"
+}
