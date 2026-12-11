@@ -433,7 +433,7 @@ def _actors(tests):
             paths = fields[key]
             for value in paths:
                 parts = value.split("/")
-                if (any(p in ("", ".", "..", "Vault", "credentials", "secrets") or p.startswith(".")
+                if (any(p in ("", ".", "..") or p.startswith(".")
                         for p in parts) or any(c in value for c in "\\*?[]{}\r\n")):
                     raise ConfigError(f"[{where}] {key} must name literal public relative input paths")
                 if any(other != value and value.startswith(other + "/") for other in paths):

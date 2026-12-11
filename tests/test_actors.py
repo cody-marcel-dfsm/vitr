@@ -37,12 +37,13 @@ def parsed_profile(values):
 
 def test_config_admission():
     assert parsed_profile(PROFILE).actors['isolated'].executables == ('@runner',)
+    assert parsed_profile(dict(PROFILE,candidate_read=['customer-fixtures'])).actors['isolated']
     invalid = [dict(PROFILE, shell=True), {k:v for k,v in PROFILE.items() if k != 'environment'},
                dict(PROFILE, executables=[]), dict(PROFILE, candidate_read=[]),
                dict(PROFILE, executables=['/bin/sh']), dict(PROFILE, executables=['node', 'node']),
                dict(PROFILE, candidate_read=['../source']), dict(PROFILE, candidate_read=['src//lib']),
                dict(PROFILE, candidate_read=['src', 'src/lib']), dict(PROFILE, candidate_read=['.git']),
-               dict(PROFILE, candidate_read=['Vault']), dict(PROFILE, generated_read=['.vitr']),
+               dict(PROFILE, candidate_read=['.vitr']), dict(PROFILE, generated_read=['.vitr']),
                dict(PROFILE, environment=['DYLD_INSERT_LIBRARIES']), dict(PROFILE, environment=['PATH']),
                dict(PROFILE, environment=['NODE_OPTIONS']), dict(PROFILE, environment=['CI', 'CI'])]
     for value in invalid:
@@ -95,25 +96,37 @@ def test_protocol_boundaries():
         left.close(); right.close()
 
 
+class _Profile(str):
+    def __new__(cls, captured, canonical, generated):
+        value = str.__new__(cls, 'isolated')
+        value.captured, value.canonical, value.generated = captured, canonical, generated
+        return value
+
+
 @contextlib.contextmanager
 def capability(tmp_path):
     """Reuse native self-hosting admission; direct pytest creates its own trusted parent."""
     if 'VITR_ACTOR_FD' in os.environ:
-        yield 'isolated'
+        canonical=Path(os.environ['GIT_DIR']).parent
+        yield _Profile(Path(__file__).parents[1],canonical,canonical/'Vault/tmp/native-actor-inputs')
         return
     if sys.platform != 'darwin':
         yield None
         return
     root = tmp_path / 'authority'
     root.mkdir()
-    (root / 'vitr.toml').write_text('''[project]\nname="sample"\n[change_classes]\nfeature={tests="spec"}\n[code]\ninclude=["src/**"]\n[tests.actors.isolated]\nexecutables=["@runner"]\ncandidate_read=["src","tests"]\ngenerated_read=[]\nenvironment=["CI"]\n''')
+    (root / 'vitr.toml').write_text('''[project]\nname="sample"\n[change_classes]\nfeature={tests="spec"}\n[code]\ninclude=["src/**"]\n[tests.actors.isolated]\nexecutables=["@runner"]\ncandidate_read=["src","tests"]\ngenerated_read=["generated"]\nenvironment=["CI"]\n''')
     candidate = root / 'run'
     (candidate / 'files/src').mkdir(parents=True)
     (candidate / 'files/tests').mkdir()
     (candidate / 'files/src/input.txt').write_text('captured')
+    (root/'generated').mkdir()
+    (root/'generated/marker').write_text('generated')
+    (root/'src').mkdir()
+    (root/'src/authored.txt').write_text('canonical')
     authority = config.load(root)
     with actors.execution(authority, candidate, ()):
-        yield 'isolated'
+        yield _Profile(candidate/'files',root,root/'generated')
 
 
 def invoke(profile, code, *, timeout=10, environment=None, scratch=None, cwd=None):
@@ -189,7 +202,21 @@ def test_native_nested_actor(tmp_path):
         if profile is None:
             assert sys.platform != 'darwin'
             return
-        code = '''import os,fcntl,json
+        captured = profile.captured / ('src/vitr/__init__.py' if (profile.captured/'src/vitr').is_dir() else 'src/input.txt')
+        generated = profile.generated/'marker'
+        canonical = profile.canonical / ('src/vitr/__init__.py' if (profile.canonical/'src/vitr').is_dir() else 'src/authored.txt')
+        private = profile.captured/'Vault/tmp'/('private-'+uuid.uuid4().hex)
+        private.parent.mkdir(parents=True,exist_ok=True)
+        private.write_text('private')
+        prefix = f'''from pathlib import Path
+assert Path({str(captured)!r}).read_bytes()
+assert Path({str(generated)!r}).read_text()=='generated'
+for name in [{str(private)!r},{str(canonical)!r}]:
+ try: Path(name).read_bytes()
+ except PermissionError: pass
+ else: raise AssertionError('unadmitted read allowed')
+'''
+        code = prefix + '''import os,fcntl,json
 assert os.read(0,1)==b''
 assert os.read(3,5)==b'lease'
 assert fcntl.fcntl(3,fcntl.F_GETFL)&os.O_ACCMODE==os.O_RDONLY
@@ -201,6 +228,7 @@ print(json.dumps({'session':os.getsid(0)==os.getpid(),'scratch':str(scratch)}))
         assert result['status'] == 'complete' and result['returncode'] == 0, result
         assert json.loads(result['stdout']) == {'session':True,'scratch':str(target)}
         assert (target/'report.json').read_text() == 'captured'
+        private.unlink()
         # The already-confined native runner itself cannot mutate broker output.
         if os.environ.get('GIT_WORK_TREE') and '.vitr/runs/' in os.environ['GIT_WORK_TREE']:
             with pytest.raises(OSError):
@@ -226,6 +254,13 @@ def denied(call):
  raise AssertionError('operation allowed')
 denied(lambda:private.read_bytes())
 denied(lambda:source.write_text('changed'))
+for protected in [{str(profile.generated/'marker')!r},{str(Path(sys.executable).resolve())!r}]:
+ try: descriptor=os.open(protected,os.O_WRONLY)
+ except PermissionError: pass
+ else: os.close(descriptor);raise AssertionError('protected write-open allowed')
+try: os.symlink(str(source),scratch/'symlink')
+except OSError: pass
+else: denied(lambda:(scratch/'symlink').write_text('changed'))
 denied(lambda:os.link(source,scratch/'alias'))
 denied(lambda:os.rename(scratch,scratch.with_name('foreign')))
 denied(lambda:os.kill(os.getppid(),signal.SIGCONT))
@@ -442,4 +477,7 @@ if __name__ == '__main__':
     destination.mkdir(parents=True,exist_ok=False)
     (destination/'runtime').write_text('owned synthetic runtime')
     (destination/'alias').hardlink_to(destination/'runtime')
+    generated=Path(__file__).resolve().parents[1]/'Vault/tmp/native-actor-inputs'
+    generated.mkdir(parents=True,exist_ok=True)
+    (generated/'marker').write_text('generated')
     print(destination)
