@@ -532,3 +532,85 @@ if __name__ == '__main__':
     generated.mkdir(parents=True,exist_ok=True)
     (generated/'marker').write_text('generated')
     print(destination)
+
+
+def test_cwd_metadata_scope(tmp_path):
+    with capability(tmp_path) as profile:
+        if profile is None:
+            return
+        private = profile.captured/'cwd-private'
+        private.write_text('private')
+        code = f"""import os
+from pathlib import Path
+assert os.getcwd()=={str(profile.captured)!r}
+try: Path({str(private)!r}).read_bytes()
+except PermissionError: pass
+else: raise AssertionError('cwd granted file data')
+try: list(Path.cwd().iterdir())
+except PermissionError: pass
+else: raise AssertionError('cwd granted enumeration')
+"""
+        try:
+            result, _ = invoke(profile, code, cwd=profile.captured)
+            assert result['returncode']==0, result
+        finally:
+            private.unlink()
+
+
+def test_runtime_image_binding(tmp_path):
+    if sys.platform!='darwin':
+        return
+    if 'VITR_ACTOR_FD' in os.environ:
+        with capability(tmp_path) as profile:
+            result,_=invoke(profile,"import ctypes,os; b=ctypes.create_string_buffer(4096); l=ctypes.CDLL('/usr/lib/libproc.dylib'); assert l.proc_pidpath(os.getpid(),b,4096)>0; print(b.value.decode())")
+            assert result['returncode']==0 and result['stdout'].strip().startswith('/'),result
+        return
+    selected=Path(sys.executable).resolve()
+    directories,libraries,excluded,image=actors._runtime(selected,True)
+    assert image.is_absolute() and image.is_file()
+    assert all('site-packages' not in p.parts for p in directories)
+    assert all(p/'site-packages' in excluded for p in directories)
+    executable=actors._Executable(selected,actors._identity(selected),directories,libraries,excluded,
+        tuple((p,actors._identity(p)) for p in libraries),image,actors._identity(image))
+    executable.check()
+    from dataclasses import replace
+    with pytest.raises(actors._Refused):
+        replace(executable,image_identity=('changed',)).check()
+    script=tmp_path/'script'
+    script.write_text('#!/bin/sh\nexit 0\n')
+    with pytest.raises(Exception,match='native executable'):
+        actors._runtime(script,True)
+
+
+def test_namespace_ancestor_protection(tmp_path):
+    if sys.platform!='darwin':
+        return
+    # Standalone owned kernel namespace proves ancestor replacement denial.
+    if 'VITR_ACTOR_FD' not in os.environ:
+        run=tmp_path/'namespace'
+        source=run/'files/app/src'
+        source.mkdir(parents=True)
+        (source/'marker').write_text('captured')
+        inputs=run/'actor-inputs';inputs.mkdir()
+        replacement=run/'replacement';replacement.mkdir()
+        pid=os.fork()
+        if pid==0:
+            try:
+                gitio._darwin_confinement([source],run,writable_only=True,
+                    protected_directories=(run,run/'files',inputs))
+                for old in (source.parent,inputs,run/'files'):
+                    try: old.rename(run/('moved-'+old.name))
+                    except PermissionError: pass
+                    else: raise AssertionError('namespace mutation allowed')
+                (inputs/'created').write_text('allowed')
+                (run/'files/temp').mkdir()
+                os._exit(0)
+            except BaseException:
+                os._exit(1)
+        assert os.waitpid(pid,0)[1]==0
+    with capability(tmp_path) as profile:
+        if os.environ.get('GIT_WORK_TREE'):
+            for root in (profile.captured,Path(os.environ['TMPDIR']),Path(os.environ['VITR_ACTOR_SCRATCH'])):
+                with pytest.raises(PermissionError):
+                    root.rename(root.with_name(root.name+'-replaced'))
+            (Path(os.environ['TMPDIR'])/('allowed-'+uuid.uuid4().hex)).mkdir()

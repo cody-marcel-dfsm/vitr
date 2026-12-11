@@ -428,7 +428,7 @@ def repository_paths(root: Path) -> list[Path]:
     return sorted({path for path in paths if path.exists()})
 
 
-def confine(root: Path, writable: Path, call: Callable[[], Any], *, additional_read_only=(), writable_only=False) -> Any:
+def confine(root: Path, writable: Path, call: Callable[[], Any], *, additional_read_only=(), writable_only=False, protected_directories=()) -> Any:
     """Run `call` in a forked child where the project's repository can only be read.
 
     The project's root, Git directory, common directory and object directories are read-only in
@@ -442,7 +442,7 @@ def confine(root: Path, writable: Path, call: Callable[[], Any], *, additional_r
     if sys.platform.startswith("linux"):
         apply = _linux_confinement
     elif sys.platform == "darwin":
-        apply = (lambda paths, run: _darwin_confinement(paths, run, writable_only=True)) if writable_only else _darwin_confinement
+        apply = (lambda paths, run: _darwin_confinement(paths, run, writable_only=True, protected_directories=protected_directories)) if writable_only else _darwin_confinement
     else:
         raise VitrError(f"Candidate tests need a confinement Vitr supports (Linux or macOS), not {sys.platform}")
     reader, writer = os.pipe()
@@ -556,7 +556,7 @@ def _sandbox_path(path: Path) -> str:
     return '"' + os.path.realpath(path).replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def _darwin_confinement(read_only: list[Path], writable: Path, *, writable_only=False) -> None:
+def _darwin_confinement(read_only: list[Path], writable: Path, *, writable_only=False, protected_directories=()) -> None:
     profile = ("(version 1)\n(allow default)\n(deny file-write* "
                + " ".join(f"(subpath {_sandbox_path(path)})" for path in read_only)
                + f")\n(allow file-write* (subpath {_sandbox_path(writable)}))\n")
@@ -569,6 +569,13 @@ def _darwin_confinement(read_only: list[Path], writable: Path, *, writable_only=
         if nested:
             profile += ("(deny file-write* "
                 + " ".join(f"(subpath {_sandbox_path(path)})" for path in nested) + ")\n")
+    if writable_only:
+        protected = {writable, *map(Path, protected_directories)}
+        for root in read_only:
+            if writable in root.parents:
+                protected.update(p for p in root.parents if p == writable or writable in p.parents)
+        profile += ("(deny file-write-unlink file-write-mode file-write-owner file-write-flags "
+            + " ".join(f"(literal {_sandbox_path(p)})" for p in sorted(protected)) + ")\n")
     library = ctypes.CDLL("/usr/lib/libSystem.B.dylib", use_errno=True)
     library.sandbox_init.argtypes = (ctypes.c_char_p, ctypes.c_uint64, ctypes.POINTER(ctypes.c_char_p))
     error = ctypes.c_char_p()

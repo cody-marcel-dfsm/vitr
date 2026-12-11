@@ -379,25 +379,62 @@ class _Executable:
     libraries: tuple[Path, ...]
     excluded: tuple[Path, ...]
     library_identities: tuple = ()
+    image: Path | None = None
+    image_identity: tuple = ()
 
     def check(self):
         if self.path.resolve() != self.path or _identity(self.path) != self.identity:
+            raise _Refused("INPUT_CHANGED")
+        if self.image is not None and (self.image.resolve() != self.image or _identity(self.image) != self.image_identity):
             raise _Refused("INPUT_CHANGED")
         for library, identity in self.library_identities:
             if library.resolve() != library or _identity(library) != identity:
                 raise _Refused("INPUT_CHANGED")
 
 
+def _native_image(path):
+    # Reject scripts before any unconfined runtime metadata invocation.
+    with path.open("rb") as stream:
+        magic = stream.read(4)
+    if magic not in (b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf",
+                     b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca",
+                     b"\xca\xfe\xba\xbf", b"\xbf\xba\xfe\xca"):
+        raise VitrError("Actor runtime must be a native executable")
+
+
 def _runtime(path, interpreter):
-    directories, excluded = (), ()
+    directories, excluded, image = (), (), path
+    _native_image(path)
     roots = [path]
     if interpreter:
-        command = [str(path), "-I", "-S", "-c", "import json,sys;print(json.dumps(sys.path))"]
-        result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, env={"PATH": "/usr/bin:/bin"}, timeout=10, check=True)
-        entries = json.loads(result.stdout)
-        directories = tuple(dict.fromkeys(Path(p).resolve() for p in entries if Path(p).is_dir()))
-        excluded = tuple(p / "site-packages" for p in directories if (p / "site-packages").exists())
+        code = ("import ctypes,json,os,sys; b=ctypes.create_string_buffer(4096); "
+                "l=ctypes.CDLL('/usr/lib/libproc.dylib'); n=l.proc_pidpath(os.getpid(),b,4096); "
+                "assert n>0; print(json.dumps({'image':b.value.decode(),'paths':sys.path}))")
+        command = [str(path), "-I", "-S", "-c", code]
+        def metadata(executable):
+            result = subprocess.run(command, executable=executable, stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, env={"PATH": "/usr/bin:/bin"},
+                timeout=10, check=True)
+            value = json.loads(result.stdout)
+            if (not isinstance(value, dict) or set(value) != {"image", "paths"}
+                    or not isinstance(value["image"], str) or not Path(value["image"]).is_absolute()
+                    or not isinstance(value["paths"], list)
+                    or any(not isinstance(p, str) or not p or not Path(p).is_absolute() for p in value["paths"])):
+                raise VitrError("Actor runtime metadata is invalid")
+            return value
+        first = metadata(path)
+        image = Path(first["image"]).resolve(strict=True)
+        _native_image(image)
+        if not os.access(image, os.X_OK) or image.stat().st_mode & 0o022:
+            raise VitrError("Actor runtime image is not protected and executable")
+        second = metadata(image)
+        if first != second:
+            raise VitrError("Actor runtime direct image metadata changed")
+        entries = first["paths"] + second["paths"]
+        directories = tuple(dict.fromkeys(Path(p).resolve() for p in entries
+            if "site-packages" not in Path(p).resolve().parts and Path(p).is_dir()))
+        excluded = tuple(p / "site-packages" for p in directories)
+        roots.append(image)
         for directory in directories:
             roots.extend(directory.glob("*.so"))
     libraries, pending, visited = set(), list(roots), set()
@@ -435,7 +472,7 @@ def _runtime(path, interpreter):
                 _identity(library)
                 libraries.add(library)
                 pending.append(library)
-    return directories, tuple(sorted(libraries)), excluded
+    return directories, tuple(sorted(libraries)), excluded, image
 
 
 class Authority:
@@ -478,14 +515,34 @@ class Authority:
                     raise VitrError("Actor executable is not protected and executable")
                 if path not in runtime_cache:
                     runtime_cache[path] = _runtime(path, selector == "@runner")
-                directories, libraries, excluded = runtime_cache[path]
+                directories, libraries, excluded, image = runtime_cache[path]
                 executable = _Executable(path, identity, directories, libraries, excluded,
-                    tuple((library, _identity(library)) for library in libraries))
+                    tuple((library, _identity(library)) for library in libraries), image, _identity(image))
                 executables[str(path)] = executable
-                self.read_only.extend((path, *directories, *libraries))
+                self.read_only.extend((path, image, *directories, *libraries))
             self.profiles[name] = (sources, generated, executables, frozenset(profile.environment))
             self.read_only.extend((*sources, *generated))
         self.read_only = tuple(dict.fromkeys(self.read_only))
+        protected = {candidate.resolve(), self.candidate, self.inputs, self.outputs}
+        for root in self.read_only:
+            if _inside(root, candidate.resolve()):
+                protected.update(p for p in root.parents if _inside(p, candidate.resolve()))
+                if root.is_dir():
+                    protected.add(root)
+        self.protected_directories = tuple(sorted(protected))
+        self.namespace_identities = tuple((p, self._directory_identity(p)) for p in self.protected_directories)
+
+    @staticmethod
+    def _directory_identity(path):
+        info = path.lstat()
+        if not stat.S_ISDIR(info.st_mode) or path.resolve() != path:
+            raise _Refused("INPUT_CHANGED")
+        return info.st_dev, info.st_ino, stat.S_IFMT(info.st_mode), info.st_uid
+
+    def check_namespaces(self):
+        for path, identity in self.namespace_identities:
+            if self._directory_identity(path) != identity:
+                raise _Refused("INPUT_CHANGED")
 
     def check_config(self):
         if hashlib.sha256(self.config_path.read_bytes()).hexdigest() != self.configuration_sha256:
@@ -495,6 +552,7 @@ class Authority:
         _request(value)
         _descriptor(descriptor)
         self.check_config()
+        self.check_namespaces()
         if value["profile"] not in self.profiles:
             raise _Refused("AUTHORITY_DENIED")
         sources, generated, executables, environment = self.profiles[value["profile"]]
@@ -503,7 +561,7 @@ class Authority:
             raise _Refused("AUTHORITY_DENIED")
         executable.check()
         cwd = Path(value["cwd"])
-        if not any(_inside(cwd, root) for root in (*sources, self.inputs)):
+        if not any(_inside(cwd, root) for root in (self.candidate, self.inputs)):
             raise _Refused("AUTHORITY_DENIED")
         _literal(cwd, self.inputs if _inside(cwd, self.inputs) else self.candidate)
         if not cwd.is_dir():
@@ -538,7 +596,7 @@ def _sandbox(executable, sources, generated, inputs, scratch):
     profile = "(version 1)\n(allow default)\n(deny file-read-data)\n(deny file-write*)\n"
     profile += paths("file-read-data", [*directories, *executable.directories, inputs, scratch,
                       Path('/System/Library'), Path('/usr/lib'), Path('/usr/share/zoneinfo'),
-                      Path('/private/var/db/timezone')], [*files, executable.path, *executable.libraries,
+                      Path('/private/var/db/timezone')], [*files, executable.path, executable.image or executable.path, *executable.libraries,
                       Path('/dev/null'), Path('/dev/random'), Path('/dev/urandom'), Path('/')])
     for excluded in executable.excluded:
         profile += f"(deny file-read-data (subpath {quoted(excluded)}))\n"
@@ -546,7 +604,7 @@ def _sandbox(executable, sources, generated, inputs, scratch):
     profile += f"(deny file-write* (literal {quoted(scratch)}))\n"
     profile += "(deny file-link file-mount file-write-owner file-write-flags)\n"
     profile += "(deny network*)\n(deny process-fork)\n(deny process-exec)\n"
-    profile += f"(allow process-exec (literal {quoted(executable.path)}))\n"
+    profile += f"(allow process-exec (literal {quoted(executable.image or executable.path)}))\n"
     profile += "(deny signal)\n(allow signal (target self))\n"
     library = ctypes.CDLL('/usr/lib/libSystem.B.dylib', use_errno=True)
     library.sandbox_init.argtypes = (ctypes.c_char_p, ctypes.c_uint64, ctypes.POINTER(ctypes.c_char_p))
@@ -627,11 +685,12 @@ def _execute_locked(authority, value, descriptor, endpoint, admission):
                 if _descriptor(3) != descriptor_identity:
                     raise _Refused("INVALID_DESCRIPTOR")
                 executable.check()
+                authority.check_namespaces()
                 os.chdir(value["cwd"])
                 _sandbox(executable, sources, generated, authority.inputs, scratch)
                 environment = {"PATH": str(executable.path.parent) + ":/usr/bin:/bin", "HOME": str(scratch),
                                "TMPDIR": str(scratch), "LANG": "C.UTF-8", **value["env"]}
-                os.execve(executable.path, value["argv"], environment)
+                os.execve(executable.image or executable.path, value["argv"], environment)
             except BaseException as error:
                 if isinstance(error, _Refused):
                     reason = error.reason

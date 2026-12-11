@@ -1,0 +1,172 @@
+{
+  "acceptance": [
+    {
+      "criterion": "A captured CWD that is the parent of narrow readable sources succeeds; unadmitted regular files under it, including canonical authored and private files, remain denied.",
+      "id": "A1"
+    },
+    {
+      "criterion": "A parent-resolved configured interpreter launcher dispatches its actual kernel image directly with unchanged logical argv semantics and the exact runtime closure under real native outer and strict child confinement, with no process-fork grant and no broad prefix.",
+      "id": "A2"
+    },
+    {
+      "criterion": "A readonly source cannot be replaced through ancestor rename; actor-inputs, captured and output roots cannot be retargeted; captured temporary descendants still permit normal creation.",
+      "id": "A3"
+    },
+    {
+      "criterion": "A changed or foreign image and a changed namespace identity fail before requested code runs; the existing one-FD lease, fork/network/signal denial, output bounds, timeout and cleanup remain passing.",
+      "id": "A4"
+    },
+    {
+      "criterion": "No-profile and Linux behavior and existing JSON and API version shapes remain unchanged, and the package version is deterministically 0.0.3.",
+      "id": "A5"
+    }
+  ],
+  "base": "3764986c9a656bfdea1f612a7834f137122f0711",
+  "change_class": "bug_fix",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract",
+      "reviewer-isolation",
+      "determinism-contract"
+    ]
+  },
+  "data_types": [
+    "ExecutionAuthoritySnapshot (extended with readonly namespace identities)",
+    "selected and effective runtime image identities"
+  ],
+  "findings": [],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md#candidate-bound-actors",
+    "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md",
+    "Vault/docs/decisions/0010-one-repository-per-project.md"
+  ],
+  "replaces": "f7e148dc6c3e3c67e3761f22a0eea82e98f9b0ab10838f9bfa437c29b3c97517",
+  "scope": [
+    "src/vitr/actors.py",
+    "src/vitr/gitio.py",
+    "src/vitr/steps.py",
+    "src/vitr/__init__.py",
+    "tests/test_actors.py",
+    "README.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/architecture.md"
+  ],
+  "seal": "839abf0a3f9c494527955ce1c87dd05dfd94f553561753407361cb5f672d3cf8",
+  "stamp": {
+    "engine": "claude",
+    "model": "claude-haiku-5-5",
+    "time": "2026-12-11T20:34:19Z",
+    "vitr": "0.0.2"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A4"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Captured CWD metadata admission succeeds for narrow readable sources and denies unadmitted regular files and changed directory identities.",
+      "target": "tests/test_actors.py::test_cwd_metadata_scope"
+    },
+    {
+      "covers": [
+        "A2",
+        "A4"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "The configured launcher dispatches its parent-observed image directly with unchanged argv and rejects a changed or foreign image before requested code runs.",
+      "target": "tests/test_actors.py::test_runtime_image_binding"
+    },
+    {
+      "covers": [
+        "A3",
+        "A4"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "Ancestor rename, root retargeting and namespace identity substitution are denied while captured temporary descendants stay writable.",
+      "target": "tests/test_actors.py::test_namespace_ancestor_protection"
+    },
+    {
+      "covers": [
+        "A4"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "Existing authority admission rules still hold under the corrected admission.",
+      "target": "tests/test_actors.py::test_authority_admission"
+    },
+    {
+      "covers": [
+        "A2",
+        "A4"
+      ],
+      "id": "T5",
+      "layer": "unit",
+      "purpose": "Nested actor execution under the native confinement still runs and cleans up.",
+      "target": "tests/test_actors.py::test_native_nested_actor"
+    },
+    {
+      "covers": [
+        "A4"
+      ],
+      "id": "T6",
+      "layer": "unit",
+      "purpose": "Fork, network and signal denials remain enforced.",
+      "target": "tests/test_actors.py::test_kernel_denials"
+    },
+    {
+      "covers": [
+        "A4"
+      ],
+      "id": "T7",
+      "layer": "unit",
+      "purpose": "Owned process and descriptor cleanup remains complete on all exits.",
+      "target": "tests/test_actors.py::test_owned_cleanup"
+    },
+    {
+      "covers": [
+        "A4"
+      ],
+      "id": "T8",
+      "layer": "unit",
+      "purpose": "The single-FD shared lease custody and its release remain unchanged.",
+      "target": "tests/test_actors.py::test_lease_custody"
+    },
+    {
+      "covers": [
+        "A4"
+      ],
+      "id": "T9",
+      "layer": "unit",
+      "purpose": "Runtime alias protection continues to reject aliased runtime inputs.",
+      "target": "tests/test_actors.py::test_runtime_alias_protection"
+    },
+    {
+      "covers": [
+        "A4"
+      ],
+      "id": "T10",
+      "layer": "unit",
+      "purpose": "Controller and parent cleanup barrier behavior is unchanged.",
+      "target": "tests/test_actors.py::test_controller_cleanup"
+    },
+    {
+      "covers": [
+        "A5"
+      ],
+      "id": "T11",
+      "layer": "unit",
+      "purpose": "No-profile and Linux behavior, JSON shapes and the 0.0.3 version remain unchanged.",
+      "target": "tests/test_actors.py::test_runner_compatibility"
+    }
+  ],
+  "title": "Correct captured working directories and configured interpreter images",
+  "verdict": "APPROVED"
+}

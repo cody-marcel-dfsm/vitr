@@ -646,3 +646,6 @@ The strict child additionally reads four fixed OS runtime resource subtrees: `/S
 
 
 The parent additionally supplies `VITR_ACTOR_SOURCE_ROOT` as immutable original-configuration source-root metadata to its ordinary runner. It is produced by the execution context and masked/restored with the public endpoint metadata; it is neither a caller authority selector nor passed to the actor environment. Native fixture consumers can resolve their declared original profile roots without inferring filesystem roots from Git-directory layout. The closed request/response schema and inherited descriptor count remain unchanged.
+
+
+Configured interpreter launchers bind both selected file and observed native process image. Fixed isolated parent metadata confirms direct-image execution with unchanged logical argv0 and stdlib paths; site-packages remains excluded. The child executes only that exact image with fork denial intact. Captured working directories are metadata addresses independent of narrow content-read roots; unadmitted file data and directory enumeration remain denied. Owned run/candidate/input/output directory identities and readonly-root ancestors are checked before launch and protected against replacement, while writable temporary descendants remain available.
