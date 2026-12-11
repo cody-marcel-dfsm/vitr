@@ -161,7 +161,7 @@ def prepared(request):
         "size, SHA256 and reconstruction against the original input and will verify again before accepting "
         "your answer. Use the existing read-only Read/Grep tools to read the chunks in order, including all "
         "required authorities, specification, findings, diff and request. Each chunk is JSONL: every line "
-        "is a JSON string with at most256 original Unicode characters. Read complete chunk files and "
+        "is a JSON string with at most 256 original Unicode characters. Read complete chunk files and "
         "concatenate their decoded strings in order. Short display lines preserve long source lines "
         "without truncation. Inspect the captured candidate and dependencies as required by the original task. "
         "Retain all scope and coverage. If any required input cannot be read or assessment cannot finish, "

@@ -41,7 +41,7 @@ def test_large_delivery_roundtrip(tmp_path):
     long=Prompt(SimpleNamespace(instructions=None),'ask');long.data('long line', ('x\"\t😀\u2028\u0085\u2029'*20000))
     directory=tmp_path/'long';directory.mkdir();binding=delivery.materialize(long,directory)
     _,entries=delivery.validate(replace(request,run_dir=directory,prompt=long.text(),delivery_sha256=binding))
-    assert all(len(line)<=1538 for section in entries for chunk in section['chunks'] for line in Path(chunk['path']).read_text().splitlines())
+    assert all(len(line)<=1538 for section in entries for chunk in section['chunks'] for line in Path(chunk['path']).read_text().split('\n'))
     assert all(p.stat().st_mode & 0o777 == 0o400 for p in (request.run_dir/'delivery').iterdir())
     with delivery.prepared(request) as actual:
         assert 'DATA_SENTINEL' not in actual.prompt
