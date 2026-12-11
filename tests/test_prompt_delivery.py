@@ -158,26 +158,34 @@ def test_large_delivery_bootstrap_reads(tmp_path):
         manifest,shown=delivery.validate(request)
         assert all(Path(c['path']).read_bytes() for s in shown for c in s['chunks'])
         # Run the exact fixed recipe, one bounded page at a time; no source/data code is executed.
-        decoded=[]
+        index,page,packets=0,0,[]
+        while index is not None:
+            completed=subprocess.run([sys.executable,'-I','-S','-B','-c',delivery._READ_PAGE_PROGRAM,
+                str(request.run_dir/'delivery/manifest.json'),str(index),str(page),'2'],
+                capture_output=True,check=True,timeout=10)
+            cursor=json.loads(completed.stderr)
+            assert len(completed.stdout)<=2*delivery.PAGE_BYTES
+            assert cursor['bytes']==len(completed.stdout) and 1<=cursor['pages_read']<=2
+            packets.append(completed.stdout)
+            index,page=cursor['next_index'],cursor['next_page']
+        combined=b''.join(packets);offset=0;decoded=[]
         for section in shown:
-            section_text=[]
+            text=[]
             for chunk in section['chunks']:
-                pages=[]
-                for page in range(chunk['pages']):
-                    completed=subprocess.run([sys.executable,'-I','-S','-B','-c',delivery._READ_PAGE_PROGRAM,
-                        str(request.run_dir/'delivery/manifest.json'),str(chunk['index']),str(page)],
-                        capture_output=True,check=True,timeout=10)
-                    assert len(completed.stdout)<=delivery.PAGE_BYTES
-                    pages.append(completed.stdout)
-                raw=b''.join(pages)
+                raw=combined[offset:offset+chunk['bytes']];offset+=chunk['bytes']
                 assert raw==Path(chunk['path']).read_bytes()
-                section_text.append(''.join(json.loads(line) for line in raw.decode()[:-1].split('\n')))
-            decoded.append(''.join(section_text))
+                text.append(''.join(json.loads(line) for line in raw.decode()[:-1].split('\n')))
+            decoded.append(''.join(text))
+        assert offset==len(combined)
         assert '\n\n'.join([manifest['prefix'],*decoded])+'\n'==request.prompt
+        assert len(packets)<sum(c['pages'] for s in shown for c in s['chunks'])
         assert 'do not rehash each transport' in actual.prompt
         assert 'rg --hidden --no-ignore' in actual.prompt and "glob='**/*'" in actual.prompt
         assert 'page_ranges offset/limit' in actual.prompt
         assert 'known positive source file' in actual.prompt
+        assert 'PROPOSE assesses a planned change' in actual.prompt
+        assert 'future implementation, diffs and execution outputs need not already exist' in actual.prompt
+        assert 'readonly reviewer need not rerun' in actual.prompt
         # Native page line ranges are an exact alternative for Claude's existing Read tool.
         for section in shown:
             for chunk in section['chunks']:
