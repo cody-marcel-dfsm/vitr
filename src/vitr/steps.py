@@ -726,7 +726,7 @@ def _run_targets(config: Config, commit: str, candidate: Path, targets: list[str
                     outcomes = gitio.confine(config.root, candidate, run_all)
                 else:
                     outcomes = gitio.confine(config.root, candidate, run_all,
-                        additional_read_only=capability.read_only)
+                        additional_read_only=capability.read_only, writable_only=True)
         except Exception as error:
             evidence = execution.publish()
             if evidence:

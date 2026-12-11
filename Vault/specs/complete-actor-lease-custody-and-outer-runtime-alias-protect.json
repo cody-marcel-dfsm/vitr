@@ -1,0 +1,221 @@
+{
+  "acceptance": [
+    {
+      "criterion": "Closed configuration and transport reject unknown fields, wrong types, traversal, symlink/hardlink scope confusion, foreign roots, arbitrary executable/shell/hooks/streams and loader injection before launch.",
+      "id": "A1"
+    },
+    {
+      "criterion": "On macOS, outer native confinement plus the broker child succeeds with exactly one child sandbox, captured source reads, admitted generated artifact reads, FD3 read-only identity and owned scratch output; unauthorized source writes, generated/runtime writes, canonical authored or private reads, network, child fork and other scratch writes are denied.",
+      "id": "A2"
+    },
+    {
+      "criterion": "Dynamic synthetic trees created after the test runner starts qualify only under owned temporary state; stale or foreign descriptor or runtime identity fails closed without launch.",
+      "id": "A3"
+    },
+    {
+      "criterion": "Timeout, malformed requests, output saturation, disconnect, confinement failure and outer cleanup reap the owned child or group, hold descriptor custody through reaping, and leave no listener or daemon.",
+      "id": "A4"
+    },
+    {
+      "criterion": "Existing no-profile runners, public test/check/receipt/specification/diagnostic formats and Linux confinement remain compatible, and the native project tests pass.",
+      "id": "A5"
+    },
+    {
+      "criterion": "The stricter child runs through the installed native Vitr test path using the self-hosting isolated profile in this repository.",
+      "id": "A6"
+    },
+    {
+      "criterion": "The standard-library core, optional no-profile and Linux compatibility, existing public result shapes, diagnostic privacy and the full native self-hosted test path remain intact.",
+      "id": "A7"
+    },
+    {
+      "criterion": "The broker-owned POSIX shared lock on the received descriptor blocks the existing exclusive BSD-flock writer through actor unlock attempts (flock and lockf), caller close, caller SIGKILL, alias close, cancellation and owned reaping; broker or parent single-failure cleanup targets only the owned creation identity and never fabricates EOF.",
+      "id": "A8"
+    },
+    {
+      "criterion": "Activated outer confinement denies writes through preexisting writable runtime aliases and new links into the protected runtime, rejects preexisting regular hardlinks (nlink greater than 1) in the fresh native run, permits exact captured files, Vault/tmp inside the run and ordinary synthetic writes, and leaves no-profile and Linux behavior unchanged.",
+      "id": "A9"
+    }
+  ],
+  "base": "b1df03c38f318db8bdea12ade0b89e257390e0a0",
+  "change_class": "feature",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract",
+      "reviewer-isolation",
+      "determinism-contract"
+    ]
+  },
+  "data_types": [
+    "LocalActorProfile",
+    "LocalActorRequest",
+    "LocalActorResult",
+    "ExecutionAuthoritySnapshot",
+    "ControllerActorIdentity"
+  ],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "The stated version is the single value src/vitr/__init__.py sets",
+        "The stated version is a last-component increment of 0.0.1.dev0 or the proposal states the release line that makes 0.0.2 a valid increment"
+      ],
+      "affected_paths": [
+        "src/vitr/__init__.py",
+        "Vault/docs/design/review-process.md"
+      ],
+      "id": "F001",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "Proposal: 'Package stays 0.0.x; this is an amendment of the same unreleased implementation version 0.0.2.' Sealed specification stamp vitr 0.0.1.dev0; Vault/docs/design/review-process.md status 'implemented in 0.0.1.dev0'. Constitution governance rule 4 and the design's Packaging section require the package version to advance only its last component.",
+      "required_behavior": "The proposal or Vault/docs/design/review-process.md states the exact package version src/vitr/__init__.py sets for this change and shows it is a last-component increment of the current version.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "The proposal states the change is an amendment of the same unreleased implementation version 0.0.2, but the sealed specification stamp and the design status record 0.0.1.dev0, and the proposal does not state which package version src/vitr/__init__.py must set."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md#Running the committed candidate",
+    "Vault/docs/design/review-process.md#Candidate-bound actors",
+    "Vault/docs/design/review-process.md#Packaging",
+    "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md",
+    "Vault/docs/decisions/0010-one-repository-per-project.md"
+  ],
+  "replaces": "f25e223660e243ba840a4098186b120d3e38ae47220f3a10efdcb3ce1c71870e",
+  "scope": [
+    "src/vitr/actors.py",
+    "src/vitr/config.py",
+    "src/vitr/gitio.py",
+    "src/vitr/steps.py",
+    "src/vitr/diagnostics.py",
+    "src/vitr/__init__.py",
+    "vitr.toml",
+    "tests/test_actors.py",
+    "tests/test_failed_diagnostics.py",
+    "README.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/architecture.md"
+  ],
+  "seal": "e2510953e492fe21af4f6436c73faec3cb6b5b13f58ed1006b63236114d27dd0",
+  "stamp": {
+    "engine": "claude",
+    "model": "claude-haiku-5-5",
+    "time": "2026-12-11T18:43:00Z",
+    "vitr": "0.0.1.dev0"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Profile grammar, duplicates, unknown keys, path overlap, private or generated authored inputs and immutable original snapshot.",
+      "target": "tests/test_actors.py::test_config_admission"
+    },
+    {
+      "covers": [
+        "A1",
+        "A4"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Framing, UTF-8, JSON duplicates, size and count bounds, descriptor identity, access, count and truncation, partial and concurrent failures, disconnect and closed response validation.",
+      "target": "tests/test_actors.py::test_protocol_boundaries"
+    },
+    {
+      "covers": [
+        "A1",
+        "A3"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "Parent-derived roots, executable, PATH and runtime content identity, env injection, symlink, hardlink, replacement and root substitution, rejection of caller options and foreign streams, dynamic synthetic trees under owned temporary state only, same-inode validation, and stale or foreign descriptor or runtime identity failing before launch.",
+      "target": "tests/test_actors.py::test_authority_admission"
+    },
+    {
+      "covers": [
+        "A2",
+        "A6"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "Real Darwin outer sandbox with broker child: exact source, generated and runtime reads succeed, private and canonical authored reads are denied, FD3 identity, DEVNULL stdin, owned scratch output, no direct fallback, and the self-hosting isolated profile through the native path.",
+      "target": "tests/test_actors.py::test_native_nested_actor"
+    },
+    {
+      "covers": [
+        "A2"
+      ],
+      "id": "T5",
+      "layer": "unit",
+      "purpose": "Denial of file content, write, link, rename, root, mount, fork, foreign exec, network, runtime or generated mutation and scratch race.",
+      "target": "tests/test_actors.py::test_kernel_denials"
+    },
+    {
+      "covers": [
+        "A4"
+      ],
+      "id": "T6",
+      "layer": "unit",
+      "purpose": "Success, failure, timeout, output limit, confinement, launch, disconnect and parent-death cleanup, lease retention through reaping, and no foreign process signalling.",
+      "target": "tests/test_actors.py::test_owned_cleanup"
+    },
+    {
+      "covers": [
+        "A5",
+        "A7",
+        "A9"
+      ],
+      "id": "T7",
+      "layer": "unit",
+      "purpose": "Endpoint inheritance through diagnostics.run, unchanged no-profile and Linux behavior, unchanged public result shapes, no private actor-output publication, and no-profile and Linux outer policy unchanged.",
+      "target": "tests/test_actors.py::test_runner_compatibility"
+    },
+    {
+      "covers": [
+        "A5",
+        "A7"
+      ],
+      "id": "T8",
+      "layer": "unit",
+      "purpose": "Existing failed-diagnostic output, privacy, quota and retention behavior still passes.",
+      "target": "tests/test_failed_diagnostics.py"
+    },
+    {
+      "covers": [
+        "A4",
+        "A8"
+      ],
+      "id": "T9",
+      "layer": "unit",
+      "purpose": "Actual Darwin locks and owned processes: broker POSIX shared lock blocks the exclusive BSD-flock writer through actor flock and lockf unlocks, caller close, caller SIGKILL, alias close, cancellation and owned reaping, and the writer acquires only after broker descriptor close.",
+      "target": "tests/test_actors.py::test_lease_custody"
+    },
+    {
+      "covers": [
+        "A2",
+        "A9"
+      ],
+      "id": "T10",
+      "layer": "unit",
+      "purpose": "Owned synthetic inodes only, never real installed-library mutation: preexisting writable runtime alias writes denied, new links into protected runtime denied, preexisting RUN hardlinks rejected before launch, exact captured files and Vault/tmp inside RUN writable, ordinary synthetic writes permitted.",
+      "target": "tests/test_actors.py::test_runtime_alias_protection"
+    },
+    {
+      "covers": [
+        "A4",
+        "A8"
+      ],
+      "id": "T11",
+      "layer": "unit",
+      "purpose": "Process death, creation identity, private control channel, cancellation and finite bounded owned cleanup; a single broker or parent failure signals only the owned creation identity and never fabricates EOF.",
+      "target": "tests/test_actors.py::test_controller_cleanup"
+    }
+  ],
+  "title": "Complete actor lease custody and outer runtime alias protection",
+  "verdict": "APPROVED"
+}

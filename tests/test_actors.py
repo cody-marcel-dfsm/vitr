@@ -271,3 +271,152 @@ def test_runner_compatibility(tmp_path, monkeypatch):
         assert os.environ.get('VITR_ACTOR_FD') == saved
     finally:
         p.close()
+
+
+def test_lease_custody(tmp_path):
+    """The actual actor unlocks both lock types; broker retains process-owned SH."""
+    with capability(tmp_path) as profile:
+        if profile is None:
+            assert sys.platform != 'darwin'
+            return
+        inputs = Path(os.environ['TMPDIR'])
+        path = inputs / ('custody-' + uuid.uuid4().hex)
+        path.write_text('lease')
+        descriptor = os.open(path, os.O_RDONLY)
+        fcntl.flock(descriptor, fcntl.LOCK_SH)
+        scratch = Path(os.environ['VITR_ACTOR_SCRATCH']) / uuid.uuid4().hex
+        code = '''import os,fcntl,time,json
+from pathlib import Path
+fcntl.flock(3,fcntl.LOCK_UN)
+fcntl.lockf(3,fcntl.LOCK_UN,0,0,os.SEEK_SET)
+(Path(os.environ['TMPDIR'])/'alive').write_text(json.dumps({'pid':os.getpid()}))
+time.sleep(20)
+'''
+        consumer = os.fork()
+        if consumer == 0:
+            try:
+                actors.run([str(Path(sys.executable).resolve()), '-I', '-S', '-c', code],
+                    profile=profile,cwd=inputs,scratch=scratch,env={},timeout=25,descriptor=descriptor)
+            finally:
+                os._exit(0)
+        os.close(descriptor)
+        actor = None
+        writer = None
+        try:
+            deadline = time.monotonic() + 10
+            while not (scratch/'alive').exists() and time.monotonic() < deadline:
+                time.sleep(.01)
+            assert (scratch/'alive').exists()
+            actor = json.loads((scratch/'alive').read_text())['pid']
+            os.kill(consumer, signal.SIGKILL)
+            os.waitpid(consumer, 0)
+            consumer = None
+            writer = os.open(path, os.O_RDWR)
+            with pytest.raises(BlockingIOError):
+                fcntl.flock(writer, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            os.kill(actor, signal.SIGTERM)
+            # Child client died; parent drains the same serialized endpoint response.
+            with socket.fromfd(int(os.environ['VITR_ACTOR_FD']), socket.AF_UNIX, socket.SOCK_STREAM) as endpoint:
+                response, _ = actors._receive(endpoint, actors.RESPONSE_BYTES, descriptors=False)
+            assert response['status'] == 'complete' and response['returncode'] == -signal.SIGTERM
+            actor = None
+            fcntl.flock(writer, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        finally:
+            if actor is not None:
+                try: os.kill(actor, signal.SIGKILL)
+                except ProcessLookupError: pass
+            if consumer is not None:
+                try: os.kill(consumer, signal.SIGKILL)
+                except ProcessLookupError: pass
+                os.waitpid(consumer, 0)
+            if writer is not None:
+                os.close(writer)
+            path.unlink()
+
+
+def test_runtime_alias_protection(tmp_path):
+    """Owned synthetic inodes only: preexisting alias, new alias, RUN temp/source."""
+    if sys.platform != 'darwin':
+        assert sys.platform != 'darwin'
+        return
+    supplied = os.environ.get('VITR_TEST_RUNTIME_ALIAS_ROOT')
+    native = 'VITR_ACTOR_FD' in os.environ
+    if native:
+        assert supplied, 'Native validation prepares the owned alias fixture before confinement'
+        root = Path(supplied)
+        runtime, alias = root/'runtime', root/'alias'
+        run = Path(os.environ['TMPDIR']).parent
+        captured = Path(__file__).parents[1]
+    else:
+        root = tmp_path/'alias-proof';root.mkdir()
+        runtime = root/'runtime';runtime.write_text('runtime')
+        alias = root/'alias';alias.hardlink_to(runtime)
+        run = root/'run';(run/'files/src').mkdir(parents=True)
+        captured = run/'files'
+        (captured/'src/protected').write_text('source')
+    def exercise():
+        if not native:
+            gitio._darwin_confinement([runtime, captured/'src'], run, writable_only=True)
+        for target in (runtime, alias):
+            try:
+                fd = os.open(target, os.O_WRONLY)
+            except PermissionError:
+                pass
+            else:
+                os.close(fd);raise AssertionError('runtime alias writable')
+        destination = Path(os.environ['TMPDIR'])/'new-runtime-alias' if native else run/'new-runtime-alias'
+        try: os.link(runtime,destination)
+        except PermissionError: pass
+        else: raise AssertionError('new runtime alias allowed')
+        temp = captured/'Vault/tmp'/('actor-check-'+uuid.uuid4().hex)
+        temp.mkdir(parents=True)
+        (temp/'allowed').write_text('ok')
+        assert temp.is_relative_to(run)
+        protected = Path(__file__) if native else captured/'src/protected'
+        with pytest.raises(PermissionError):
+            os.open(protected, os.O_WRONLY)
+        return True
+    if native:
+        assert exercise()
+    else:
+        read,write=os.pipe();pid=os.fork()
+        if pid==0:
+            os.close(read)
+            try:os.write(write,b'pass' if exercise() else b'fail')
+            except BaseException as e:os.write(write,repr(e).encode())
+            os._exit(0)
+        os.close(write);result=os.read(read,65536);os.close(read);os.waitpid(pid,0)
+        assert result==b'pass',result
+        assert runtime.read_text()=='runtime'
+
+
+def test_controller_cleanup(tmp_path):
+    """Broker death cannot produce EOF before exact-owned actor cleanup."""
+    if sys.platform != 'darwin':
+        assert sys.platform != 'darwin'
+        return
+    server,client=socket.socketpair()
+    status_read,status_write=os.pipe()
+    broker=os.fork()
+    if broker==0:
+        client.close();os.close(status_read)
+        actor=os.fork()
+        if actor==0:
+            os.close(status_write);server.close()
+            time.sleep(20);os._exit(0)
+        identity=actors._process_identity(actor)[0]
+        os.write(status_write,json.dumps(['active',actor,identity]).encode()+b'\n')
+        time.sleep(20);os.waitpid(actor,0);os._exit(0)
+    os.close(status_write)
+    result={'wait_lock':threading.Lock()}
+    monitor=threading.Thread(target=actors._controller,args=(broker,status_read,server,result))
+    monitor.start()
+    # Allow the fixed broker fixture to announce its actual owned child.
+    time.sleep(.1)
+    with result['wait_lock']:
+        os.kill(broker,signal.SIGKILL)
+    client.settimeout(5)
+    assert client.recv(1)==b''
+    monitor.join(5)
+    client.close()
+    assert not monitor.is_alive() and not result.get('error'),result

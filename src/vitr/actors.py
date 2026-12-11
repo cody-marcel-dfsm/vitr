@@ -49,6 +49,121 @@ _REASONS = {"TIMEOUT", "OUTPUT_LIMIT", "INVALID_REQUEST", "AUTHORITY_DENIED", "I
 _VARIABLES = ("VITR_ACTOR_FD", "VITR_ACTOR_SCRATCH", "TMPDIR")
 _ENDPOINT = contextvars.ContextVar("vitr_actor_endpoint", default=None)
 _CLIENT_LOCK = threading.Lock()
+_STATUS_FD = None
+_CONTROLLER_FDS = set()
+
+
+def _after_fork():
+    # The confined runner inherits the public client endpoint only.
+    for descriptor in tuple(_CONTROLLER_FDS):
+        os.close(descriptor)
+    _CONTROLLER_FDS.clear()
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_after_fork)
+
+
+class _BSDInfo(ctypes.Structure):
+    # Darwin SDK sys/proc_info.h: PROC_PIDTBSDINFO, available since macOS10.5.
+    _fields_ = [("head", ctypes.c_uint32 * 12), ("comm", ctypes.c_char * 16),
+                ("name", ctypes.c_char * 32), ("tail", ctypes.c_uint32 * 6),
+                ("seconds", ctypes.c_uint64), ("microseconds", ctypes.c_uint64)]
+
+
+def _process_identity(pid):
+    info = _BSDInfo()
+    library = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+    library.proc_pidinfo.argtypes = (ctypes.c_int, ctypes.c_int, ctypes.c_uint64,
+                                    ctypes.c_void_p, ctypes.c_int)
+    count = library.proc_pidinfo(pid, 3, 0, ctypes.byref(info), ctypes.sizeof(info))
+    if count != ctypes.sizeof(info):
+        return None
+    return (int(info.head[3]), int(info.seconds), int(info.microseconds)), int(info.head[1])
+
+
+def _status(kind, pid, identity=None):
+    if _STATUS_FD is not None:
+        os.write(_STATUS_FD, json.dumps([kind, pid, identity], separators=(",", ":")).encode() + b"\n")
+
+
+def _orphan_cleanup(identity):
+    pid = identity[0]
+    current = _process_identity(pid)
+    if current is None or current[0] != tuple(identity):
+        return
+    # The recorded actor cannot fork; exact birth identity prevents PID reuse.
+    if current[1] != 5:  # SZOMB: already nonexecuting, awaiting init's reap.
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    deadline = time.monotonic() + 2
+    while time.monotonic() < deadline:
+        current = _process_identity(pid)
+        if current is None or current[0] != tuple(identity):
+            return
+        time.sleep(.01)
+    if current[1] != 5:
+        raise VitrError("Owned actor cleanup could not be established")
+
+
+def _controller(pid, status, guard, result):
+    active, pending = None, bytearray()
+    os.set_blocking(status, False)
+    try:
+        while True:
+            if select.select([status], [], [], .02)[0]:
+                data = os.read(status, 4096)
+                pending.extend(data)
+                if len(pending) > 4096:
+                    raise VitrError("Actor lifecycle channel overflow")
+                while b"\n" in pending:
+                    line, _, rest = pending.partition(b"\n")
+                    pending = bytearray(rest)
+                    kind, actor, identity = json.loads(line)
+                    if kind == "active":
+                        active = tuple(identity)
+                        if active[0] != actor:
+                            raise VitrError("Actor lifecycle identity mismatch")
+                    elif kind == "done" and active is not None and actor == active[0]:
+                        active = None
+                    else:
+                        raise VitrError("Actor lifecycle ordering failed")
+            with result["wait_lock"]:
+                found, wait_status = os.waitpid(pid, os.WNOHANG)
+                if found:
+                    result["wait_status"] = wait_status
+            if found:
+                # Broker writes DONE before exit; drain its final complete status.
+                while True:
+                    try:
+                        data = os.read(status, 4096)
+                    except BlockingIOError:
+                        break
+                    if not data:
+                        break
+                    pending.extend(data)
+                for line in pending.splitlines():
+                    kind, actor, identity = json.loads(line)
+                    if kind == "active":
+                        active = tuple(identity)
+                    elif kind == "done" and active is not None and actor == active[0]:
+                        active = None
+                result["wait_status"] = wait_status
+                break
+        if active is not None:
+            _orphan_cleanup(active)
+    except BaseException as error:
+        result["error"] = type(error).__name__
+        if active is not None:
+            _orphan_cleanup(active)
+    finally:
+        # EOF is withheld until the recorded actor is nonexecuting/reaped.
+        _CONTROLLER_FDS.difference_update((guard.fileno(), status))
+        guard.close()
+        os.close(status)
+
 
 
 class ActorUnavailable(VitrError):
@@ -234,7 +349,7 @@ def run(argv, *, profile, cwd, scratch, env, timeout, descriptor):
             # A half-close signals cancellation; EOF arrives only after broker reaping.
             try:
                 endpoint.shutdown(socket.SHUT_WR)
-                endpoint.settimeout(2)
+                endpoint.settimeout(FRAME_SECONDS)
                 while endpoint.recv(4096):
                     pass
             except OSError:
@@ -317,6 +432,10 @@ class Authority:
         self.candidate = (candidate / "files").resolve()
         self.inputs = (candidate / "actor-inputs").resolve()
         self.outputs = (candidate / "actor-outputs").resolve()
+        for existing in candidate.rglob("*"):
+            if existing.is_file() and not existing.is_symlink() and existing.stat().st_nlink != 1:
+                raise VitrError("A fresh native actor run must contain no hardlinks")
+        _process_identity(os.getpid())
         self.inputs.mkdir(mode=0o700)
         self.outputs.mkdir(mode=0o700)
         self.profiles, self.allocated = {}, {}
@@ -450,55 +569,79 @@ def _kill(pid):
 
 
 def _execute(authority, value, descriptor, endpoint):
-    executable, sources, generated, scratch = authority.admit(value, descriptor)
+    admission = authority.admit(value, descriptor)
+    # No further broker file opens/closes for this inode before actor reaping.
+    try:
+        fcntl.lockf(descriptor, fcntl.LOCK_SH | fcntl.LOCK_NB, 0, 0, os.SEEK_SET)
+    except OSError as error:
+        raise _Refused("AUTHORITY_DENIED") from error
+    try:
+        return _execute_locked(authority, value, descriptor, endpoint, admission)
+    finally:
+        fcntl.lockf(descriptor, fcntl.LOCK_UN, 0, 0, os.SEEK_SET)
+
+
+def _execute_locked(authority, value, descriptor, endpoint, admission):
+    executable, sources, generated, scratch = admission
     descriptor_identity = _descriptor(descriptor)
-    output_read, output_write = os.pipe()
-    error_read, error_write = os.pipe()
-    setup_read, setup_write = os.pipe()
-    pid = os.fork()
-    if pid == 0:
-        reason = "LAUNCH_FAILED"
-        try:
-            os.setsid()
-            for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
-                signal.signal(number, signal.SIG_DFL)
-            setup = fcntl.fcntl(setup_write, fcntl.F_DUPFD_CLOEXEC, 10)
-            null = os.open(os.devnull, os.O_RDONLY)
-            os.dup2(null, 0)
-            os.dup2(output_write, 1)
-            os.dup2(error_write, 2)
-            os.dup2(descriptor, 3, inheritable=True)
-            os.closerange(4, setup)
-            os.closerange(setup + 1, min(resource.getrlimit(resource.RLIMIT_NOFILE)[0], 1048576))
-            if _descriptor(3) != descriptor_identity:
-                raise _Refused("INVALID_DESCRIPTOR")
-            executable.check()
-            os.chdir(value["cwd"])
-            _sandbox(executable, sources, generated, authority.inputs, scratch)
-            environment = {"PATH": str(executable.path.parent) + ":/usr/bin:/bin", "HOME": str(scratch),
-                           "TMPDIR": str(scratch), "LANG": "C.UTF-8", **value["env"]}
-            os.execve(executable.path, value["argv"], environment)
-        except BaseException as error:
-            if isinstance(error, _Refused):
-                reason = error.reason
-            try:
-                os.write(setup if 'setup' in locals() else setup_write, reason.encode())
-            except OSError:
-                pass
-        os._exit(70)
-    os.close(output_write)
-    os.close(error_write)
-    os.close(setup_write)
+    pipes = [os.pipe() for _ in range(4)]
+    (output_read, output_write), (error_read, error_write), (setup_read, setup_write), (gate_read, gate_write) = pipes
+    pid, reaped, announced, selector = None, False, False, None
     streams = {output_read: bytearray(), error_read: bytearray(), setup_read: bytearray()}
     observed = {output_read: 0, error_read: 0}
-    selector = selectors.DefaultSelector()
-    for descriptor_pipe in streams:
-        os.set_blocking(descriptor_pipe, False)
-        selector.register(descriptor_pipe, selectors.EVENT_READ)
-    selector.register(endpoint, selectors.EVENT_READ)
-    deadline = time.monotonic() + value["timeout"]
-    status, reason, code, reaped = "complete", None, None, False
     try:
+        pid = os.fork()
+        if pid == 0:
+            reason = "LAUNCH_FAILED"
+            try:
+                os.close(gate_write)
+                if _STATUS_FD is not None:
+                    os.close(_STATUS_FD)
+                os.setsid()
+                for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+                    signal.signal(number, signal.SIG_DFL)
+                if os.read(gate_read, 2) != b"go":
+                    os._exit(70)
+                setup = fcntl.fcntl(setup_write, fcntl.F_DUPFD_CLOEXEC, 10)
+                null = os.open(os.devnull, os.O_RDONLY)
+                os.dup2(null, 0)
+                os.dup2(output_write, 1)
+                os.dup2(error_write, 2)
+                os.dup2(descriptor, 3, inheritable=True)
+                os.closerange(4, setup)
+                os.closerange(setup + 1, min(resource.getrlimit(resource.RLIMIT_NOFILE)[0], 1048576))
+                if _descriptor(3) != descriptor_identity:
+                    raise _Refused("INVALID_DESCRIPTOR")
+                executable.check()
+                os.chdir(value["cwd"])
+                _sandbox(executable, sources, generated, authority.inputs, scratch)
+                environment = {"PATH": str(executable.path.parent) + ":/usr/bin:/bin", "HOME": str(scratch),
+                               "TMPDIR": str(scratch), "LANG": "C.UTF-8", **value["env"]}
+                os.execve(executable.path, value["argv"], environment)
+            except BaseException as error:
+                if isinstance(error, _Refused):
+                    reason = error.reason
+                try:
+                    os.write(setup if 'setup' in locals() else setup_write, reason.encode())
+                except OSError:
+                    pass
+            os._exit(70)
+        identity = _process_identity(pid)
+        if identity is None:
+            raise _Refused("LAUNCH_FAILED")
+        _status("active", pid, identity[0])
+        announced = True
+        os.write(gate_write, b"go")
+        for descriptor_pipe in (output_write, error_write, setup_write, gate_read, gate_write):
+            os.close(descriptor_pipe)
+        pipes = [(output_read,), (error_read,), (setup_read,)]
+        selector = selectors.DefaultSelector()
+        for descriptor_pipe in streams:
+            os.set_blocking(descriptor_pipe, False)
+            selector.register(descriptor_pipe, selectors.EVENT_READ)
+        selector.register(endpoint, selectors.EVENT_READ)
+        deadline = time.monotonic() + value["timeout"]
+        status, reason, code = "complete", None, None
         while True:
             if os.getppid() == 1:
                 raise ActorUnavailable("TRANSPORT_FAILED")
@@ -526,7 +669,6 @@ def _execute(authority, value, descriptor, endpoint):
             found, wait_status = os.waitpid(pid, os.WNOHANG)
             if found:
                 code, reaped = os.waitstatus_to_exitcode(wait_status), True
-                # All actor FDs close at exit; drain remaining finite pipe bytes.
                 for descriptor_pipe in streams:
                     while True:
                         try:
@@ -548,16 +690,24 @@ def _execute(authority, value, descriptor, endpoint):
             status, reason = "error", setup_reason if setup_reason in _REASONS else "LAUNCH_FAILED"
         if any(count > OUTPUT_BYTES for count in observed.values()):
             status, reason = "error", "OUTPUT_LIMIT"
+        # Child is already reaped: same-inode opens can no longer shorten its lease.
         executable.check()
         authority.check_config()
         return _result(status, code, bytes(streams[output_read]).decode("utf-8", errors="replace"),
                        bytes(streams[error_read]).decode("utf-8", errors="replace"), reason)
     finally:
-        if not reaped:
+        if pid is not None and not reaped:
             _kill(pid)
-        selector.close()
-        for descriptor_pipe in streams:
-            os.close(descriptor_pipe)
+        if announced:
+            _status("done", pid)
+        if selector is not None:
+            selector.close()
+        for pair in pipes:
+            for descriptor_pipe in pair:
+                try:
+                    os.close(descriptor_pipe)
+                except OSError:
+                    pass
 
 
 def _serve(authority, endpoint, parent):
@@ -594,7 +744,8 @@ def execution(config, candidate, tracked):
     for key in _VARIABLES[:2]:
         os.environ.pop(key, None)
     token = _ENDPOINT.set(None)
-    endpoint, pid = None, None
+    endpoint, pid, monitor = None, None, None
+    lifecycle = {"wait_lock": threading.Lock()}
     try:
         if sys.platform != "darwin" or not config.actors:
             yield None
@@ -604,33 +755,53 @@ def execution(config, candidate, tracked):
         except (_Refused, OSError, subprocess.SubprocessError) as error:
             raise VitrError("Actor authority is unavailable before candidate execution") from error
         server, endpoint = socket.socketpair()
+        status_read, status_write = os.pipe()
         parent = os.getpid()
         pid = os.fork()
         if pid == 0:
+            global _STATUS_FD
             endpoint.close()
+            os.close(status_read)
+            _STATUS_FD = status_write
             _serve(authority, server, parent)
+            os.close(status_write)
             os._exit(0)
-        server.close()
+        os.close(status_write)
+        authority.broker_pid = pid
+        _CONTROLLER_FDS.update((server.fileno(), status_read))
+        monitor = threading.Thread(target=_controller, args=(pid, status_read, server, lifecycle), daemon=True)
+        monitor.start()
         os.environ.update(VITR_ACTOR_FD=str(endpoint.fileno()), VITR_ACTOR_SCRATCH=str(authority.outputs),
                           TMPDIR=str(authority.inputs))
         _ENDPOINT.set(endpoint.fileno())
         yield authority
     finally:
-        if endpoint is not None:
-            try:
-                endpoint.shutdown(socket.SHUT_WR)
-            except OSError:
-                pass
-            endpoint.close()
-        if pid is not None:
-            try:
-                os.kill(pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-            os.waitpid(pid, 0)
-        _ENDPOINT.reset(token)
-        for key, value in saved.items():
-            if value is None:
-                os.environ.pop(key, None)
-            else:
-                os.environ[key] = value
+        cleanup_error = None
+        try:
+            if endpoint is not None:
+                try:
+                    endpoint.shutdown(socket.SHUT_WR)
+                except OSError:
+                    pass
+                endpoint.close()
+            if pid is not None:
+                with lifecycle["wait_lock"]:
+                    if "wait_status" not in lifecycle:
+                        try:
+                            os.kill(pid, signal.SIGTERM)
+                        except ProcessLookupError:
+                            pass
+                if monitor is not None:
+                    monitor.join(5)
+                    if monitor.is_alive() or lifecycle.get("error"):
+                        cleanup_error = VitrError("Actor controller cleanup failed")
+        finally:
+            _CONTROLLER_FDS.clear()
+            _ENDPOINT.reset(token)
+            for key, value in saved.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+        if cleanup_error is not None:
+            raise cleanup_error
