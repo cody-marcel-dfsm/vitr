@@ -1,0 +1,197 @@
+{
+  "acceptance": [
+    {
+      "criterion": "Closed configuration and transport reject unknown fields, wrong types, traversal, symlink/hardlink scope confusion, foreign roots, arbitrary executable/shell/hooks/streams and loader injection before launch.",
+      "id": "A1"
+    },
+    {
+      "criterion": "On macOS, outer native confinement plus the broker child succeeds with exactly one child sandbox, captured source reads, admitted generated artifact reads, FD3 read-only identity and owned scratch output; unauthorized source writes, generated/runtime writes, canonical authored or private reads, network, child fork and other scratch writes are denied.",
+      "id": "A2"
+    },
+    {
+      "criterion": "Dynamic synthetic trees created after the test runner starts qualify only under owned temporary state; stale or foreign descriptor or runtime identity fails closed without launch.",
+      "id": "A3"
+    },
+    {
+      "criterion": "Timeout, malformed requests, output saturation, disconnect, confinement failure and outer cleanup reap the owned child or group, hold descriptor custody through reaping, and leave no listener or daemon.",
+      "id": "A4"
+    },
+    {
+      "criterion": "Existing no-profile runners, public test/check/receipt/specification/diagnostic formats and Linux confinement remain compatible, and the native project tests pass.",
+      "id": "A5"
+    },
+    {
+      "criterion": "The stricter child runs through the installed native Vitr test path using the self-hosting isolated profile.",
+      "id": "A6"
+    },
+    {
+      "criterion": "The standard-library core, optional no-profile and Linux compatibility, existing public result shapes, diagnostic privacy and the full native self-hosted test path remain intact.",
+      "id": "A7"
+    }
+  ],
+  "base": "a6577c6889f0d428efc7557e1034034d31e288ca",
+  "change_class": "feature",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract",
+      "reviewer-isolation",
+      "determinism-contract"
+    ]
+  },
+  "data_types": [
+    "LocalActorProfile",
+    "LocalActorRequest",
+    "LocalActorResult",
+    "ExecutionAuthoritySnapshot"
+  ],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "A3 is covered by a named test",
+        "A stale descriptor and a foreign runtime identity each fail before any launch in that test"
+      ],
+      "affected_paths": [
+        "tests/test_actors.py"
+      ],
+      "id": "F001",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "Search the prospective test purposes in the proposal for synthetic-tree or stale-descriptor coverage: none is named. Only the broader authority and scratch-race purposes exist.",
+      "required_behavior": "Name dynamic synthetic-tree qualification and stale or foreign descriptor and runtime identity rejection in the purpose of tests/test_actors.py::test_authority_admission, as the specification's T3 does.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "Acceptance A3 (dynamic synthetic trees qualify only under owned temporary state; stale or foreign descriptor or runtime identity fails closed) is not named in any test purpose. test_authority_admission and test_kernel_denials do not mention synthetic trees."
+    },
+    {
+      "acceptance_checks": [
+        "A6 is covered by T4 in the native run",
+        "The consumer's own matrix is not the only coverage"
+      ],
+      "affected_paths": [
+        "tests/test_actors.py",
+        "vitr.toml"
+      ],
+      "id": "F002",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "The proposal states integration against the installed public package belongs to the adopting consumer, while the self-hosting section says native tests prove the installed native path.",
+      "required_behavior": "Cover A6 in this repository through tests/test_actors.py::test_native_nested_actor using the isolated self-hosting profile. The consumer matrix remains a separate external check.",
+      "risk": "low",
+      "state": "open",
+      "summary": "A6 names an installed-consumer validation that lives outside this repository, so this project's tests cannot cover it alone."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md#Running the committed candidate",
+    "Vault/docs/design/review-process.md#Failed diagnostic evidence",
+    "Vault/docs/design/review-process.md#Extension points",
+    "Vault/docs/decisions/0010-one-repository-per-project.md",
+    "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md"
+  ],
+  "scope": [
+    "src/vitr/actors.py",
+    "src/vitr/config.py",
+    "src/vitr/gitio.py",
+    "src/vitr/steps.py",
+    "src/vitr/diagnostics.py",
+    "src/vitr/__init__.py",
+    "vitr.toml",
+    "tests/test_actors.py",
+    "tests/test_failed_diagnostics.py",
+    "README.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/architecture.md"
+  ],
+  "seal": "f25e223660e243ba840a4098186b120d3e38ae47220f3a10efdcb3ce1c71870e",
+  "stamp": {
+    "engine": "claude",
+    "model": "claude-haiku-5-5",
+    "time": "2026-12-11T18:05:28Z",
+    "vitr": "0.0.1.dev0"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Profile grammar, duplicates, unknown keys, path overlap, private or generated authored inputs and immutable original snapshot.",
+      "target": "tests/test_actors.py::test_config_admission"
+    },
+    {
+      "covers": [
+        "A1",
+        "A4"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Framing, UTF-8, JSON duplicates, size and count bounds, descriptor identity, access, count and truncation, partial and concurrent failures, disconnect and closed response validation.",
+      "target": "tests/test_actors.py::test_protocol_boundaries"
+    },
+    {
+      "covers": [
+        "A1",
+        "A3"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "Parent-derived roots, executable and PATH and runtime content identity, env injection, symlink, hardlink, replacement and root substitution, rejection of caller options and foreign streams, dynamic synthetic trees under owned temporary state only, and stale or foreign descriptor or runtime identity failing before launch.",
+      "target": "tests/test_actors.py::test_authority_admission"
+    },
+    {
+      "covers": [
+        "A2",
+        "A6"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "Real Darwin outer sandbox with broker child: exact source, generated and runtime reads succeed, private and canonical authored reads are denied, FD3 identity, DEVNULL stdin, owned scratch output, no direct fallback, and the self-hosting isolated profile through the native path.",
+      "target": "tests/test_actors.py::test_native_nested_actor"
+    },
+    {
+      "covers": [
+        "A2"
+      ],
+      "id": "T5",
+      "layer": "unit",
+      "purpose": "Denial of file content, write, link, rename, root, mount, fork, foreign exec, network, runtime or generated mutation and scratch race.",
+      "target": "tests/test_actors.py::test_kernel_denials"
+    },
+    {
+      "covers": [
+        "A4"
+      ],
+      "id": "T6",
+      "layer": "unit",
+      "purpose": "Success, failure, timeout, output limit, confinement, launch, disconnect and parent-death cleanup, lease retention through reaping, and no foreign process signalling.",
+      "target": "tests/test_actors.py::test_owned_cleanup"
+    },
+    {
+      "covers": [
+        "A5",
+        "A7"
+      ],
+      "id": "T7",
+      "layer": "unit",
+      "purpose": "Endpoint inheritance through diagnostics.run, unchanged no-profile and Linux behavior, unchanged public result shapes and no private actor-output publication.",
+      "target": "tests/test_actors.py::test_runner_compatibility"
+    },
+    {
+      "covers": [
+        "A5",
+        "A7"
+      ],
+      "id": "T8",
+      "layer": "unit",
+      "purpose": "Existing failed-diagnostic output, privacy, quota and retention behavior still passes.",
+      "target": "tests/test_failed_diagnostics.py"
+    }
+  ],
+  "title": "Candidate-bound confined actor launches",
+  "verdict": "APPROVED"
+}
