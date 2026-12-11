@@ -367,18 +367,76 @@ def _base_only_binding(config: Config, revise: Path, proposal_commit: str, base:
         raise VitrError("A base-only original must be inside the project") from None
     try:
         original = read_json(path)
-        problems = specs.verify(original, config)
+        raw = gitio.show(config.root, proposal_commit, relative)
+        committed = json.loads(raw)
+        problems = specs.verify(committed, config)
         if problems:
             raise VitrError("Invalid base-only original: " + "; ".join(problems))
-        committed = json.loads(gitio.show(config.root, proposal_commit, relative))
         if canonical(committed) != canonical(original):
             raise VitrError("The base-only original differs from the captured committed specification")
     except (OSError, ValueError, TypeError, AttributeError) as error:
         raise VitrError(f"Cannot read or verify base-only original: {error}") from error
-    candidate = copy.deepcopy({key: value for key, value in committed.items()
+    return committed, _fixed_base_only_candidate(committed, base), {"path": relative,
+                                                                  "git_bytes_sha256": sha256(raw)}
+
+
+def _fixed_base_only_candidate(original, base):
+    candidate = copy.deepcopy({key: value for key, value in original.items()
                                if key not in ("seal", "stamp", "findings", "reconciles", "reconciliation")})
-    candidate.update(base=base, replaces=committed["seal"])
-    return committed, candidate
+    candidate.update(base=base, replaces=original["seal"])
+    return candidate
+
+
+def _base_only_facts(original, candidate, identity, proposal_commit, base):
+    return {
+        "original": {**identity, "commit": proposal_commit, "seal": original["seal"],
+                     "canonical_sha256": sha256(canonical(original))},
+        "selected_base": {"commit": base, "ancestor_of": proposal_commit, "publication": "caller-owned"},
+        "candidate_sha256": sha256(canonical(candidate)),
+        "obligations": [{"field": field, "original_sha256": sha256(canonical(original.get(field, {}))),
+                         "candidate_sha256": sha256(canonical(candidate.get(field, {}))),
+                         "equal": canonical(original.get(field, {})) == canonical(candidate.get(field, {}))}
+                        for field in specs.OBLIGATIONS],
+        "retained_tests": {"count": len(original["tests"]),
+                           "declarations": [{key: test[key] for key in ("id", "layer", "target")}
+                                            for test in original["tests"]]},
+        "effect": {"sealed_successor_only": True, "tests_executed": False, "source_receipt_created": False}}
+
+
+def _check_base_only_facts(inputs, record):
+    """Check the captured closed facts before applying any schema-valid reviewer answer."""
+    keys = ("base_only_binding", "base_only_binding_sha256")
+    if not any(key in inputs for key in keys) and keys[1] not in record:
+        return  # Runs captured before factual bindings retain their existing semantics.
+    try:
+        facts = inputs[keys[0]]
+        digest = sha256(canonical(facts))
+        if inputs.get("base_only") is not True or record.get("base_only") is not True:
+            raise ValueError("mode")
+        if digest != inputs[keys[1]] or digest != record[keys[1]]:
+            raise ValueError("digest")
+        original, base, commit = inputs["replaced"], inputs["base"], inputs["proposal_commit"]
+        if base != record["base"] or commit != record["proposal_commit"]:
+            raise ValueError("captured commits")
+        identity = {key: facts["original"][key] for key in ("path", "git_bytes_sha256")}
+        path = identity["path"]
+        if (not isinstance(path, str) or not path or Path(path).is_absolute()
+                or Path(path).as_posix() != path or any(part in ("", ".", "..") for part in path.split("/"))):
+            raise ValueError("path")
+        for value, size in ((base, 40), (commit, 40), (identity["git_bytes_sha256"], 64),
+                            (original["seal"], 64)):
+            if not isinstance(value, str) or len(value) != size or any(c not in "0123456789abcdef" for c in value):
+                raise ValueError("identity")
+        if specs.seal(original) != original["seal"]:
+            raise ValueError("original seal")
+        candidate = _fixed_base_only_candidate(original, base)
+        expected = _base_only_facts(original, candidate, identity, commit, base)
+        if (canonical(inputs["bound_candidate"]) != canonical(candidate)
+                or canonical(facts) != canonical(expected)
+                or not all(item["equal"] for item in expected["obligations"])):
+            raise ValueError("facts")
+    except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
+        raise VitrError("Base-only factual binding integrity check failed") from None
 
 
 def _bound_propose_answer(answer, candidate):
@@ -404,7 +462,7 @@ def _reconciliation_binding(config, sources, proposal_commit, base, out):
             raise VitrError("Reconciliation sources must be inside the configured specs directory") from None
         if not relative.endswith(".json"):
             raise VitrError("Reconciliation sources must be JSON specification paths")
-        original, _ = _base_only_binding(config, path, proposal_commit, base)
+        original, _, _identity = _base_only_binding(config, path, proposal_commit, base)
         originals.append(original)
         source_paths.append(relative)
     seals = [document["seal"] for document in originals]
@@ -501,8 +559,11 @@ def assemble_propose(config: Config, proposal: str, revise: Path | None = None,
         if base != proposal_commit and base not in gitio.ancestor_commits(config.root, proposal_commit):
             raise VitrError(f"Proposal base {base} is not an ancestor of captured proposal commit {proposal_commit}")
         bound_candidate = None
+        binding = None
         if base_only:
-            replaced, bound_candidate = _base_only_binding(config, revise, proposal_commit, base)
+            replaced, bound_candidate, identity = _base_only_binding(config, revise, proposal_commit, base)
+            binding = _base_only_facts(replaced, bound_candidate, identity, proposal_commit, base)
+            record["base_only_binding_sha256"] = sha256(canonical(binding))
             write_json(store.run_dir(run_id) / "base-only-candidate.json", bound_candidate)
             record["preserved_from"] = replaced["seal"]
         else:
@@ -511,7 +572,7 @@ def assemble_propose(config: Config, proposal: str, revise: Path | None = None,
         if reconcile is not None:
             originals, closure, protected_paths = _reconciliation_binding(config, reconcile, proposal_commit, base, out)
         knowledge = corpus.gather(config, proposal)
-        prompt = Prompt(config, "propose")
+        prompt = Prompt(config, "propose", base_only_digest=record.get("base_only_binding_sha256"))
         prompt.corpus(config, knowledge)
         prompt.data("project rules", {
             "change_classes": {n: {"tests": c.tests, "layers": list(c.layers)} for n, c in config.change_classes.items()},
@@ -521,6 +582,7 @@ def assemble_propose(config: Config, proposal: str, revise: Path | None = None,
         if replaced:
             prompt.data("specification being revised", replaced)
         if base_only:
+            prompt.data("native base-only binding facts", binding)
             prompt.data("native revision mode", {"revision_mode": "base-only", "preserved_from": replaced["seal"]})
             prompt.data("fixed base-only candidate", bound_candidate)
         if originals:
@@ -534,6 +596,8 @@ def assemble_propose(config: Config, proposal: str, revise: Path | None = None,
             "out": str(_rooted(config, out)) if out else None,
             "base": base, "proposal_commit": proposal_commit, "requested_base": requested_base, "replaced": replaced,
             "base_only": base_only, "bound_candidate": bound_candidate,
+            **({"base_only_binding": binding, "base_only_binding_sha256": record["base_only_binding_sha256"]}
+               if binding is not None else {}),
             "reconciliation_sources": originals, "reconciliation_paths": protected_paths,
             "private_texts": knowledge.private_texts()}}, [(None, prompt)])
     except VitrError as error:
@@ -563,6 +627,10 @@ def complete_propose(config: Config, run: str, answer: dict[str, Any],
     if problems:
         raise InvalidAnswer("The answer is not a valid propose answer: " + "; ".join(problems))
     write_json(store.run_dir(run) / "answer.json", answer)
+    try:
+        _check_base_only_facts(inputs, record)
+    except VitrError as error:
+        return _cli_failure(store, "propose", run, record.get("engine", "caller"), error)
     if inputs.get("base_only"):
         answer = _bound_propose_answer(answer, inputs["bound_candidate"])
     policy = config.policy(record["context"])

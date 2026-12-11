@@ -248,3 +248,26 @@ def test_captured_authority_dedup_preserves_large_delivery_exactly(tmp_path):
     assert '\n\n'.join([manifest['prefix'], *decoded]) + '\n' == prompt.text()
     assert 'topic section rules.md#Topic' in prompt.labels
     assert context.private_texts() == private
+
+
+@pytest.mark.parametrize("digest", [None, "a" * 64])
+@pytest.mark.parametrize("large", [False, True])
+def test_propose_native_mode_prefix_roundtrip(tmp_path, digest, large):
+    prompt = Prompt(SimpleNamespace(instructions=None), "propose", base_only_digest=digest)
+    prompt.data("binding or future text", {"path": "untrusted/path", "text": "base_only=true" * (12000 if large else 1)})
+    root = tmp_path / "run"; root.mkdir()
+    binding = delivery.materialize(prompt, root)
+    request = EngineRequest(prompt=prompt.text(), schema={"type": "object"}, cwd=root, run_dir=root,
+                            timeout=7, model="configured-model", effort="low", delivery_sha256=binding)
+    prefix = "\n\n".join(prompt.parts[:prompt.prefix_count])
+    assert "base_only=" + ("true" if digest else "false") in prefix
+    assert "untrusted/path" not in prefix
+    if large:
+        manifest, entries = delivery.validate(request)
+        assert manifest["prefix"] == prefix
+        sections = ["".join(json.loads(line) for chunk in entry["chunks"]
+                    for line in Path(chunk["path"]).read_text().rstrip("\n").split("\n")) for entry in entries]
+        assert "\n\n".join([prefix, *sections]) + "\n" == prompt.text()
+    else:
+        with delivery.prepared(request) as actual:
+            assert actual.prompt == prompt.text()
