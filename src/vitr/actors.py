@@ -214,6 +214,18 @@ def _literal(path, root, *, exists=True):
     return path
 
 
+def _unaliased(root):
+    """A generated subtree must not silently expose an external hardlink inode."""
+    def entries():
+        yield root
+        if root.is_dir():
+            yield from root.rglob("*")
+    for path in entries():
+        info = path.lstat()
+        if stat.S_ISREG(info.st_mode) and info.st_nlink != 1:
+            raise VitrError("Actor read inputs contain a hardlinked regular file")
+
+
 def _decode(raw):
     def unique(pairs):
         result = {}
@@ -449,6 +461,8 @@ class Authority:
         for name, profile in config.actors.items():
             sources = tuple(_literal(self.candidate / p, self.candidate) for p in profile.candidate_read)
             generated = tuple(_literal(config.root / p, config.root) for p in profile.generated_read)
+            for admitted_root in (*sources, *generated):
+                _unaliased(admitted_root)
             for root in profile.generated_read:
                 if any(path == root or path.startswith(root + "/") for path in tracked):
                     raise VitrError("Actor generated inputs contain tracked authored files")

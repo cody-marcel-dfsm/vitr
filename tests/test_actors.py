@@ -97,9 +97,10 @@ def test_protocol_boundaries():
 
 
 class _Profile(str):
-    def __new__(cls, captured, canonical, generated):
+    def __new__(cls, captured, canonical, generated, sources=("src", "tests")):
         value = str.__new__(cls, 'isolated')
         value.captured, value.canonical, value.generated = captured, canonical, generated
+        value.sources = sources
         return value
 
 
@@ -107,8 +108,10 @@ class _Profile(str):
 def capability(tmp_path):
     """Reuse native self-hosting admission; direct pytest creates its own trusted parent."""
     if 'VITR_ACTOR_FD' in os.environ:
-        canonical=Path(os.environ['GIT_DIR']).parent
-        yield _Profile(Path(__file__).parents[1],canonical,canonical/'Vault/tmp/native-actor-inputs')
+        canonical=Path(os.environ['VITR_TEST_PROJECT_ROOT']).resolve()
+        declared=config.load(canonical).actors['isolated']
+        assert len(declared.generated_read)==1
+        yield _Profile(Path(__file__).parents[1],canonical,canonical/declared.generated_read[0],declared.candidate_read)
         return
     if sys.platform != 'darwin':
         yield None
@@ -187,6 +190,15 @@ def test_authority_admission(tmp_path):
         from vitr.errors import VitrError
         with pytest.raises(VitrError, match='hardlinks'):
             actors.Authority(config.load(fresh),fresh/'run',())
+        generated_case=inputs/uuid.uuid4().hex
+        (generated_case/'run/files/src').mkdir(parents=True)
+        (generated_case/'generated').mkdir()
+        (generated_case/'src').mkdir()
+        (generated_case/'src/private').write_text('private owned fixture')
+        (generated_case/'generated/alias').hardlink_to(generated_case/'src/private')
+        (generated_case/'vitr.toml').write_text('[project]\nname="sample"\n[change_classes]\nfeature={tests="spec"}\n[code]\ninclude=["src/**"]\n[tests.actors.isolated]\nexecutables=["@runner"]\ncandidate_read=["src"]\ngenerated_read=["generated"]\nenvironment=[]\n')
+        with pytest.raises(VitrError,match='hardlinked regular file'):
+            actors.Authority(config.load(generated_case),generated_case/'run',())
         writable = inputs / uuid.uuid4().hex
         writable.write_text('data')
         descriptor = os.open(writable, os.O_RDWR)
@@ -202,10 +214,12 @@ def test_native_nested_actor(tmp_path):
         if profile is None:
             assert sys.platform != 'darwin'
             return
-        captured = profile.captured / ('src/vitr/__init__.py' if (profile.captured/'src/vitr').is_dir() else 'src/input.txt')
+        def selected_file(root):
+            return root if root.is_file() else next(p for p in sorted(root.rglob('*')) if p.is_file() and not p.is_symlink())
+        captured = selected_file(profile.captured/profile.sources[0])
         generated = profile.generated/'marker'
-        canonical = profile.canonical / ('src/vitr/__init__.py' if (profile.canonical/'src/vitr').is_dir() else 'src/authored.txt')
-        private = profile.captured/'Vault/tmp'/('private-'+uuid.uuid4().hex)
+        canonical = selected_file(profile.canonical/profile.sources[0])
+        private = profile.captured/'temporary-output'/('private-'+uuid.uuid4().hex)
         private.parent.mkdir(parents=True,exist_ok=True)
         private.write_text('private')
         prefix = f'''from pathlib import Path
@@ -367,6 +381,16 @@ time.sleep(20)
             assert response['status'] == 'complete' and response['returncode'] == -signal.SIGTERM
             actor = None
             fcntl.flock(writer, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            denied_scratch=Path(os.environ['VITR_ACTOR_SCRATCH'])/uuid.uuid4().hex
+            readonly=os.open(path,os.O_RDONLY)
+            try:
+                response=actors.run([str(Path(sys.executable).resolve()),'-I','-S','-c',
+                    "import os;from pathlib import Path;(Path(os.environ['TMPDIR'])/'executed').write_text('bad')"],
+                    profile=profile,cwd=inputs,scratch=denied_scratch,env={},timeout=2,descriptor=readonly)
+                assert response['status']=='error' and response['reason']=='AUTHORITY_DENIED',response
+                assert not (denied_scratch/'executed').exists()
+            finally:
+                os.close(readonly)
         finally:
             if actor is not None:
                 try: os.kill(actor, signal.SIGKILL)
@@ -414,7 +438,7 @@ def test_runtime_alias_protection(tmp_path):
         try: os.link(runtime,destination)
         except PermissionError: pass
         else: raise AssertionError('new runtime alias allowed')
-        temp = captured/'Vault/tmp'/('actor-check-'+uuid.uuid4().hex)
+        temp = captured/'temporary-output'/('actor-check-'+uuid.uuid4().hex)
         temp.mkdir(parents=True)
         (temp/'allowed').write_text('ok')
         assert temp.is_relative_to(run)
@@ -479,7 +503,10 @@ if __name__ == '__main__':
     destination.mkdir(parents=True,exist_ok=False)
     (destination/'runtime').write_text('owned synthetic runtime')
     (destination/'alias').hardlink_to(destination/'runtime')
-    generated=Path(__file__).resolve().parents[1]/'Vault/tmp/native-actor-inputs'
+    project_root=config.find_root(Path(__file__).resolve().parent)
+    declared=config.load(project_root).actors['isolated']
+    assert len(declared.generated_read)==1
+    generated=project_root/declared.generated_read[0]
     generated.mkdir(parents=True,exist_ok=True)
     (generated/'marker').write_text('generated')
     print(destination)
