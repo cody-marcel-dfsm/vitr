@@ -546,13 +546,16 @@ assert os.getcwd()=={str(profile.captured)!r}
 try: Path({str(private)!r}).read_bytes()
 except PermissionError: pass
 else: raise AssertionError('cwd granted file data')
-try: list(Path.cwd().iterdir())
-except PermissionError: pass
-else: raise AssertionError('cwd granted enumeration')
+assert 'cwd-private' in [p.name for p in Path.cwd().iterdir()]
 """
         try:
             result, _ = invoke(profile, code, cwd=profile.captured)
             assert result['returncode']==0, result
+            unrelated=profile.captured/'unrelated-cwd';unrelated.mkdir(exist_ok=True)
+            result,_=invoke(profile,'raise AssertionError()',cwd=unrelated)
+            assert result['reason']=='AUTHORITY_DENIED',result
+            result,_=invoke(profile,'raise AssertionError()',cwd=profile.canonical)
+            assert result['reason']=='AUTHORITY_DENIED',result
         finally:
             private.unlink()
 

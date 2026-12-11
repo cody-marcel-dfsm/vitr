@@ -561,7 +561,7 @@ class Authority:
             raise _Refused("AUTHORITY_DENIED")
         executable.check()
         cwd = Path(value["cwd"])
-        if not any(_inside(cwd, root) for root in (self.candidate, self.inputs)):
+        if not (_inside(cwd, self.inputs) or any(_inside(cwd, root) or (_inside(cwd, self.candidate) and _inside(root, cwd)) for root in sources)):
             raise _Refused("AUTHORITY_DENIED")
         _literal(cwd, self.inputs if _inside(cwd, self.inputs) else self.candidate)
         if not cwd.is_dir():
@@ -584,7 +584,7 @@ class Authority:
         return executable, sources, generated, scratch
 
 
-def _sandbox(executable, sources, generated, inputs, scratch):
+def _sandbox(executable, sources, generated, inputs, scratch, cwd=None):
     def quoted(path):
         return json.dumps(str(path), ensure_ascii=False)
     def paths(operation, directories=(), files=()):
@@ -598,6 +598,8 @@ def _sandbox(executable, sources, generated, inputs, scratch):
                       Path('/System/Library'), Path('/usr/lib'), Path('/usr/share/zoneinfo'),
                       Path('/private/var/db/timezone')], [*files, executable.path, executable.image or executable.path, *executable.libraries,
                       Path('/dev/null'), Path('/dev/random'), Path('/dev/urandom'), Path('/')])
+    if cwd is not None:
+        profile += f"(allow file-read-data (require-all (literal {quoted(cwd)}) (vnode-type DIRECTORY)))\n"
     for excluded in executable.excluded:
         profile += f"(deny file-read-data (subpath {quoted(excluded)}))\n"
     profile += paths("file-write*", [scratch], [Path('/dev/null')])
@@ -687,7 +689,7 @@ def _execute_locked(authority, value, descriptor, endpoint, admission):
                 executable.check()
                 authority.check_namespaces()
                 os.chdir(value["cwd"])
-                _sandbox(executable, sources, generated, authority.inputs, scratch)
+                _sandbox(executable, sources, generated, authority.inputs, scratch, Path(value["cwd"]))
                 environment = {"PATH": str(executable.path.parent) + ":/usr/bin:/bin", "HOME": str(scratch),
                                "TMPDIR": str(scratch), "LANG": "C.UTF-8", **value["env"]}
                 os.execve(executable.image or executable.path, value["argv"], environment)

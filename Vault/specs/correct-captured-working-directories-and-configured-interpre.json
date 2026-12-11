@@ -1,7 +1,7 @@
 {
   "acceptance": [
     {
-      "criterion": "A captured CWD that is the parent of narrow readable sources succeeds; unadmitted regular files under it, including canonical authored and private files, remain denied.",
+      "criterion": "A captured CWD that is the parent of narrow readable sources succeeds; unadmitted regular files under it, including canonical authored and private file contents, remain denied.",
       "id": "A1"
     },
     {
@@ -21,7 +21,7 @@
       "id": "A5"
     }
   ],
-  "base": "3764986c9a656bfdea1f612a7834f137122f0711",
+  "base": "6b777d55fafcfed75e1aaa305da9cd82c0a324ab",
   "change_class": "bug_fix",
   "classifications": {
     "authentication": "none",
@@ -44,7 +44,7 @@
     "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md",
     "Vault/docs/decisions/0010-one-repository-per-project.md"
   ],
-  "replaces": "f7e148dc6c3e3c67e3761f22a0eea82e98f9b0ab10838f9bfa437c29b3c97517",
+  "replaces": "839abf0a3f9c494527955ce1c87dd05dfd94f553561753407361cb5f672d3cf8",
   "scope": [
     "src/vitr/actors.py",
     "src/vitr/gitio.py",
@@ -55,12 +55,12 @@
     "Vault/docs/design/review-process.md",
     "Vault/docs/architecture.md"
   ],
-  "seal": "839abf0a3f9c494527955ce1c87dd05dfd94f553561753407361cb5f672d3cf8",
+  "seal": "bcde11907045fe82b9bf3d86e6795c3f036cab5ac82851e808ddae893cc7fa36",
   "stamp": {
     "engine": "claude",
     "model": "claude-haiku-5-5",
-    "time": "2026-12-11T20:34:19Z",
-    "vitr": "0.0.2"
+    "time": "2026-12-11T20:37:48Z",
+    "vitr": "0.0.3"
   },
   "tests": [
     {
