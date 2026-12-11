@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 from types import SimpleNamespace
 import subprocess
+import sys
+import shutil
 
 import pytest
 
@@ -18,7 +20,8 @@ from vitr.prompt import Prompt
 def built(root, *, large=True):
     root.mkdir()
     prompt = Prompt(SimpleNamespace(instructions=None), 'ask')
-    prompt.data('authority example', ('DATA_SENTINEL😀\n' * 9000) if large else 'one table')
+    prompt.data('authority example', ('DATA_SENTINEL😀\n' * 9000 + ('long\t\"\\\u0085\u2028\u2029' * 1000)) if large else 'one table')
+    prompt.data('hostile review data', "__import__('os').system('this data is never executed')")
     prompt.data('candidate', {'commit':'exact', 'paths':['src/a.py','tests/a.py']})
     binding = delivery.materialize(prompt, root)
     request = EngineRequest(prompt=prompt.text(), schema={'type':'object'}, cwd=root, run_dir=root,
@@ -154,4 +157,48 @@ def test_large_delivery_bootstrap_reads(tmp_path):
         # This deterministic test proves full read paths are usable, not a live model verdict.
         manifest,shown=delivery.validate(request)
         assert all(Path(c['path']).read_bytes() for s in shown for c in s['chunks'])
+        # Run the exact fixed recipe, one bounded page at a time; no source/data code is executed.
+        decoded=[]
+        for section in shown:
+            section_text=[]
+            for chunk in section['chunks']:
+                pages=[]
+                for page in range(chunk['pages']):
+                    completed=subprocess.run([sys.executable,'-I','-S','-B','-c',delivery._READ_PAGE_PROGRAM,
+                        str(request.run_dir/'delivery/manifest.json'),str(chunk['index']),str(page)],
+                        capture_output=True,check=True,timeout=10)
+                    assert len(completed.stdout)<=delivery.PAGE_BYTES
+                    pages.append(completed.stdout)
+                raw=b''.join(pages)
+                assert raw==Path(chunk['path']).read_bytes()
+                section_text.append(''.join(json.loads(line) for line in raw.decode()[:-1].split('\n')))
+            decoded.append(''.join(section_text))
+        assert '\n\n'.join([manifest['prefix'],*decoded])+'\n'==request.prompt
+        assert 'do not rehash each transport' in actual.prompt
+        assert 'rg --hidden --no-ignore' in actual.prompt and "glob='**/*'" in actual.prompt
+        assert 'page_ranges offset/limit' in actual.prompt
+        assert 'known positive source file' in actual.prompt
+        # Native page line ranges are an exact alternative for Claude's existing Read tool.
+        for section in shown:
+            for chunk in section['chunks']:
+                raw_lines=Path(chunk['path']).read_bytes()
+                lines=[line+b'\n' for line in raw_lines[:-1].split(b'\n')]
+                assert b''.join(b''.join(lines[r['offset']-1:r['offset']-1+r['limit']]) for r in chunk['page_ranges'])==Path(chunk['path']).read_bytes()
+        # Real ignored-parent positive control; the override stays bounded to the captured subtree.
+        rg=shutil.which('rg')
+        if rg:
+            repository=tmp_path/'ignored';repository.mkdir();(repository/'.git').mkdir()
+            (repository/'.gitignore').write_text('.vitr/\n')
+            candidate=repository/'.vitr/run/candidate';candidate.mkdir(parents=True)
+            (repository/'.vitr/.gitignore').write_text('*\n')
+            (candidate/'known.py').write_text('OWNED_POSITIVE_CONTROL\n')
+            (repository/'outside.py').write_text('OUTSIDE_NEGATIVE_CONTROL\n')
+            def search(*flags):
+                return subprocess.run([rg,'--no-config',*flags,'--','OWNED_POSITIVE_CONTROL|OUTSIDE_NEGATIVE_CONTROL',str(candidate)],cwd=repository,capture_output=True,text=True,timeout=10)
+            default=search();assert default.returncode==1 and not default.stdout
+            for flags in [('--hidden','--no-ignore'),('-g','**/*')]:
+                result=search(*flags);assert result.returncode==0 and 'OWNED_POSITIVE_CONTROL' in result.stdout
+                assert 'OUTSIDE_NEGATIVE_CONTROL' not in result.stdout
+
+        assert 'Do not dump or concatenate all decoded source into one tool response' in actual.prompt
         assert hashlib.sha256(request.prompt.encode()).hexdigest()==manifest['prompt_sha256']
