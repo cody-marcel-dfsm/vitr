@@ -127,7 +127,9 @@ def validate(request):
                 if len(data) != chunk["bytes"] or _sha(data) != chunk["sha256"] or len(decoded) > CHUNK_CHARS:
                     raise EngineError("Reviewer delivery chunk changed")
                 segments = []
-                for line in decoded.splitlines():
+                if not decoded.endswith("\n"):
+                    raise EngineError("Incomplete reviewer delivery text chunk")
+                for line in decoded[:-1].split("\n"):
                     segment = json.loads(line)
                     if not isinstance(segment, str) or not 0 < len(segment) <= SEGMENT_CHARS or len(line) > SEGMENT_CHARS * 6 + 2:
                         raise EngineError("Invalid reviewer delivery text segment")

@@ -34,11 +34,11 @@ def test_large_delivery_roundtrip(tmp_path):
         parts = [Path(c['path']).read_bytes() for c in entry['chunks']]
         assert all(0 < len(p) <= 65536 for p in parts)
         assert all(len(p.decode('utf-8')) <= 16384 for p in parts)
-        sections.append(''.join(json.loads(line) for part in parts for line in part.decode('utf-8').splitlines()))
+        sections.append(''.join(json.loads(line) for part in parts for line in part.decode('utf-8')[:-1].split('\n')))
     assert '\n\n'.join([manifest['prefix'],*sections])+'\n' == prompt.text()
     assert manifest['prefix'] == '\n\n'.join(prompt.parts[:prompt.prefix_count])
     # Long single lines, escaping and multibyte characters stay below line-reader truncation.
-    long=Prompt(SimpleNamespace(instructions=None),'ask');long.data('long line', ('x\"\t😀'*20000))
+    long=Prompt(SimpleNamespace(instructions=None),'ask');long.data('long line', ('x\"\t😀\u2028\u0085\u2029'*20000))
     directory=tmp_path/'long';directory.mkdir();binding=delivery.materialize(long,directory)
     _,entries=delivery.validate(replace(request,run_dir=directory,prompt=long.text(),delivery_sha256=binding))
     assert all(len(line)<=1538 for section in entries for chunk in section['chunks'] for line in Path(chunk['path']).read_text().splitlines())
