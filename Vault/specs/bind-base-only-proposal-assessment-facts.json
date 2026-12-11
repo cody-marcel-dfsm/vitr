@@ -1,0 +1,133 @@
+{
+  "acceptance": [
+    {
+      "criterion": "Base-only admission captures the committed original once, confirms canonical equality and its seal, and accepts only the selected captured HEAD or a known ancestor of it; later ref or checkout movement cannot change the captured facts.",
+      "id": "A1"
+    },
+    {
+      "criterion": "The private binding record has the specified closed structure and canonical digest; completion verifies the run and input digests, reconstructs the fixed candidate and recomputes all eight obligation facts, retained test declarations, and effects. Unknown, missing, partial, or tampered records fail with ERROR and produce no specification; existing pending records with neither new binding field retain their prior semantics.",
+      "id": "A2"
+    },
+    {
+      "criterion": "Native proposal mode is stated through package-generated fixed true/false context. Only admitted base-only mode adds the fixed resource and validated digest to trusted instructions; proposal or corpus text cannot activate mode or binding. Non-propose prompt prefixes and reconciliation behavior remain within their existing contracts.",
+      "id": "A3"
+    },
+    {
+      "criterion": "Completion preserves current policy, schema, required-field, target, project-check, privacy, sealing, reviewer rejection, and incomplete handling. Successful base-only approval emits only a sealed successor and creates no test record or source-review receipt.",
+      "id": "A4"
+    },
+    {
+      "criterion": "Small and large native prompt delivery preserve the assembled trusted prefix and complete data, including fixed mode and digest context, with existing integrity checks and unchanged public schemas.",
+      "id": "A5"
+    },
+    {
+      "criterion": "The owning design, architecture, and decision record specify the binding lifecycle, trust boundary, delivery relationship, and successor-only effect without changing public format versions.",
+      "id": "A6"
+    },
+    {
+      "criterion": "Package version advances from 0.0.7 to 0.0.8 and the installed wheel contains the new base-only reviewer resource with bytes matching its committed source.",
+      "id": "A7"
+    },
+    {
+      "criterion": "Inherited scope paths, including deleted paths, are treated as history; actual current unsafe or undeclared missing test targets continue to fail normal target validation.",
+      "id": "A8"
+    }
+  ],
+  "base": "cbd21869f2dd3a5170ed1ebddaf8aee6789c204b",
+  "change_class": "feature",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "reviewer-isolation",
+      "json-contract",
+      "determinism-contract"
+    ]
+  },
+  "data_types": [
+    "Private base-only binding record: original identity and hashes, selected base identity/publication fact, fixed candidate digest, eight obligation equality records, retained test declarations, and successor-only effect flags."
+  ],
+  "findings": [],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0001-model-steps-governed-by-policy.md",
+    "Vault/docs/decisions/0003-reviews-bind-to-code.md",
+    "Vault/docs/decisions/0004-clean-open-source-design.md",
+    "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md",
+    "Vault/docs/decisions/0011-bounded-review-input-transport.md"
+  ],
+  "scope": [
+    "src/vitr/steps.py",
+    "src/vitr/prompt.py",
+    "src/vitr/reviewer/propose.md",
+    "src/vitr/reviewer/propose-base-only.md",
+    "tests/test_base_only_binding_facts.py",
+    "tests/test_proposal_base.py",
+    "tests/test_prompt_delivery.py",
+    "tests/test_version.py",
+    "src/vitr/__init__.py",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/decisions/0011-bounded-review-input-transport.md"
+  ],
+  "seal": "21cf1436c32a477dd597194908cbabc71301871437bb84337c90fde1dd9ec9eb",
+  "stamp": {
+    "engine": "codex",
+    "model": "gpt-6-luna",
+    "time": "2026-12-11T23:47:27Z",
+    "vitr": "0.0.7"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A6",
+        "A7",
+        "A8"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Exercise admitted and rejected capture, exact record/digest reconstruction, tampering and legacy pending cases, fixed mode context and spoof resistance, independent outcome authority, effects, packaging metadata, retained test declarations, Unicode/optional fields/order, and inherited scope versus actual current target failures.",
+      "target": "tests/test_base_only_binding_facts.py"
+    },
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A8"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Preserve proposal-base and current admission, target, and outcome contracts.",
+      "target": "tests/test_proposal_base.py"
+    },
+    {
+      "covers": [
+        "A3",
+        "A5"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "Verify true/false prompt contexts and exact small/large delivery integrity, including existing mutation checks.",
+      "target": "tests/test_prompt_delivery.py"
+    },
+    {
+      "covers": [
+        "A7"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "Verify the package-version invariant and patch advancement behavior.",
+      "target": "tests/test_version.py"
+    }
+  ],
+  "title": "Bind Base-Only Proposal Assessment Facts",
+  "verdict": "APPROVED"
+}
