@@ -1,0 +1,153 @@
+{
+  "acceptance": [
+    {
+      "criterion": "A large original prompt is reconstructed byte-identically with every authority, framing delimiter, cohort path, finding, specification and review request retained; chunk limits are deterministic for non-ASCII and long lines.",
+      "id": "A1"
+    },
+    {
+      "criterion": "The trusted prefix stays inline and no untrusted section content enters the trusted bootstrap; fixed native filenames and closed validation deny path, manifest, identity and mutation attacks.",
+      "id": "A2"
+    },
+    {
+      "criterion": "Both native engines can read only the added delivery directory with their original read-only tools, receive unchanged model, schema and timeouts, and fail closed before any answer or receipt if the data changes before or during execution.",
+      "id": "A3"
+    },
+    {
+      "criterion": "Below-threshold input remains byte-identical stdin, and native MCP and public result, request and receipt shapes are unchanged.",
+      "id": "A4"
+    },
+    {
+      "criterion": "An installed large-input review proceeds past the original prompt-too-long rejection and either completes an independent decision with actual source reads or reports a truthful INCOMPLETE or ERROR; it never invents an approval.",
+      "id": "A5"
+    }
+  ],
+  "base": "22d9f198e0614dd751049f1c6cad626a45e8bc32",
+  "change_class": "bug_fix",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract",
+      "reviewer-isolation",
+      "determinism-contract"
+    ]
+  },
+  "data_types": [
+    "PromptDeliverySnapshot"
+  ],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "Scope lists every steps.py function the binding passes through, and no other steps.py code path is in scope.",
+        "The binding path from pending input to EngineRequest is stated in the spec."
+      ],
+      "affected_paths": [
+        "src/vitr/steps.py"
+      ],
+      "id": "F001",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "Proposal Scope line lists 'src/vitr/steps.py (_save_pending only)'; the Native CLI step execution paragraph requires the binding to pass 'through _run_engine into EngineRequest'. _run_engine is defined in src/vitr/steps.py.",
+      "required_behavior": "Scope names _run_engine and the native CLI step call sites in src/vitr/steps.py as in-scope, or the proposal states how the binding reaches EngineRequest without those edits.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "The scope restricts steps.py to _save_pending only, but the proposal requires passing the expected manifest binding from the captured pending input through _run_engine into EngineRequest, which changes _run_engine and its native CLI call sites."
+    },
+    {
+      "acceptance_checks": [
+        "The spec separates the deterministic test covering A5's bootstrap from the live evidence required for A5.",
+        "The live evidence artifact is referenced by path or run id, not inferred from test success."
+      ],
+      "affected_paths": [
+        "tests/test_prompt_delivery.py"
+      ],
+      "id": "F002",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "A5 is covered only by tests/test_prompt_delivery.py::test_large_delivery_bootstrap_reads; the live CLI smoke and consumer review are named as acceptance evidence outside the test list.",
+      "required_behavior": "Acceptance evidence for A5 is recorded as a separate artifact that names the commit, the engine and model, and the observed outcome, and the spec does not claim the unit test proves it.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "Acceptance A5 requires an installed large-input review that completes or reports truthfully, but its covering test only checks the bootstrap text and cannot prove the live outcome."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md",
+    "Vault/docs/decisions/0010-one-repository-per-project.md"
+  ],
+  "scope": [
+    "src/vitr/prompt.py",
+    "src/vitr/steps.py",
+    "src/vitr/engines/__init__.py",
+    "src/vitr/engines/claude.py",
+    "src/vitr/engines/codex.py",
+    "src/vitr/__init__.py",
+    "tests/test_prompt_delivery.py",
+    "tests/test_engines.py",
+    "README.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0011-bounded-review-input-transport.md"
+  ],
+  "seal": "ad7981c87db41605fb12d2c1c6de3b073b735b2887cebbacb58698d9f4e2fc2c",
+  "stamp": {
+    "engine": "claude",
+    "model": "claude-haiku-5-5",
+    "time": "2026-12-11T21:12:46Z",
+    "vitr": "0.0.4"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Reconstructs a large prompt byte-identically and checks chunk limits on non-ASCII and long-line input.",
+      "target": "tests/test_prompt_delivery.py::test_large_delivery_roundtrip"
+    },
+    {
+      "covers": [
+        "A2",
+        "A3"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Shows forged, mutated, foreign or path-escaping manifests and changed data are rejected before launch and after return.",
+      "target": "tests/test_prompt_delivery.py::test_delivery_rejects_tampering"
+    },
+    {
+      "covers": [
+        "A3",
+        "A4"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "Checks both native engines get only the delivery directory added and unchanged model, schema, timeout and tools.",
+      "target": "tests/test_prompt_delivery.py::test_engine_delivery_contract"
+    },
+    {
+      "covers": [
+        "A4"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "Shows small input and MCP result, request and receipt shapes are unchanged.",
+      "target": "tests/test_prompt_delivery.py::test_small_and_mcp_input_unchanged"
+    },
+    {
+      "covers": [
+        "A5"
+      ],
+      "id": "T5",
+      "layer": "unit",
+      "purpose": "Checks the bootstrap carries the prefix, the untrusted-data instruction and the ordered manifest, and that a model that cannot finish yields INCOMPLETE. Live-consumer evidence for A5 is recorded separately and is not proven by this test.",
+      "target": "tests/test_prompt_delivery.py::test_large_delivery_bootstrap_reads"
+    }
+  ],
+  "title": "Bounded review input transport for large prompts (0.0.5)",
+  "verdict": "APPROVED"
+}
