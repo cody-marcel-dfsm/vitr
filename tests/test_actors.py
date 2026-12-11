@@ -165,6 +165,15 @@ def test_authority_admission(tmp_path):
         with pytest.raises(actors._Refused):
             actors._literal(value, inputs)
         value.unlink()
+        fresh = inputs / uuid.uuid4().hex
+        (fresh/'run/files/src').mkdir(parents=True)
+        (fresh/'vitr.toml').write_text('[project]\nname="sample"\n[change_classes]\nfeature={tests="spec"}\n[code]\ninclude=["src/**"]\n')
+        hardlink = fresh/'run/files/src/data'
+        hardlink.write_text('owned')
+        (fresh/'run/files/alias').hardlink_to(hardlink)
+        from vitr.errors import VitrError
+        with pytest.raises(VitrError, match='hardlinks'):
+            actors.Authority(config.load(fresh),fresh/'run',())
         writable = inputs / uuid.uuid4().hex
         writable.write_text('data')
         descriptor = os.open(writable, os.O_RDWR)
@@ -420,3 +429,17 @@ def test_controller_cleanup(tmp_path):
     monitor.join(5)
     client.close()
     assert not monitor.is_alive() and not result.get('error'),result
+
+
+if __name__ == '__main__':
+    # Explicit developer fixture preparation, outside native confinement. It creates
+    # two tiny owned synthetic hardlinks; it never touches installed runtime bytes.
+    import argparse
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--prepare-native-fixture',type=Path,required=True)
+    arguments=parser.parse_args()
+    destination=arguments.prepare_native_fixture.resolve()
+    destination.mkdir(parents=True,exist_ok=False)
+    (destination/'runtime').write_text('owned synthetic runtime')
+    (destination/'alias').hardlink_to(destination/'runtime')
+    print(destination)

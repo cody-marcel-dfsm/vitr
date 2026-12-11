@@ -78,3 +78,5 @@ environment = ["CI"]
 ```
 
 `@runner` selects the configured test interpreter. Ordinary PATH command names select exact parent-resolved executables. Consumers use `VITR_ACTOR_FD`, writable synthetic inputs under `TMPDIR`, and broker-created direct-child scratch names under `VITR_ACTOR_SCRATCH`; they keep their original readonly descriptor lease through the returned reaped result.
+
+For local validation, run `python -m pytest tests/`. The native self-hosted alias test uses two tiny owned hardlinks prepared before confinement, in an owned temporary location outside this checkout: `python tests/test_actors.py --prepare-native-fixture /absolute/owned/fixture`. Set `VITR_TEST_RUNTIME_ALIAS_ROOT` to that location for `vitr test` or `vitr review`, and remove the fixture after validation. This validates the installed native outer write boundary without modifying installed libraries.
