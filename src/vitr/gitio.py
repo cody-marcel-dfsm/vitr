@@ -561,10 +561,14 @@ def _darwin_confinement(read_only: list[Path], writable: Path, *, writable_only=
                + " ".join(f"(subpath {_sandbox_path(path)})" for path in read_only)
                + f")\n(allow file-write* (subpath {_sandbox_path(writable)}))\n")
     if writable_only:
+        # The global rule already protects repository/runtime paths outside RUN.
+        # Repeating a repository ancestor after the RUN allow would deny RUN too.
+        nested = [path for path in read_only if path == writable or writable in path.parents]
         profile = ("(version 1)\n(allow default)\n(deny file-write*)\n"
-            + f"(allow file-write* (subpath {_sandbox_path(writable)}))\n"
-            + "(deny file-write* "
-            + " ".join(f"(subpath {_sandbox_path(path)})" for path in read_only) + ")\n")
+            + f"(allow file-write* (subpath {_sandbox_path(writable)}))\n")
+        if nested:
+            profile += ("(deny file-write* "
+                + " ".join(f"(subpath {_sandbox_path(path)})" for path in nested) + ")\n")
     library = ctypes.CDLL("/usr/lib/libSystem.B.dylib", use_errno=True)
     library.sandbox_init.argtypes = (ctypes.c_char_p, ctypes.c_uint64, ctypes.POINTER(ctypes.c_char_p))
     error = ctypes.c_char_p()
