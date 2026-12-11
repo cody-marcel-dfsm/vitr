@@ -34,15 +34,21 @@ def test_large_delivery_roundtrip(tmp_path):
         parts = [Path(c['path']).read_bytes() for c in entry['chunks']]
         assert all(0 < len(p) <= 65536 for p in parts)
         assert all(len(p.decode('utf-8')) <= 16384 for p in parts)
-        sections.append(b''.join(parts).decode('utf-8'))
+        sections.append(''.join(json.loads(line) for part in parts for line in part.decode('utf-8').splitlines()))
     assert '\n\n'.join([manifest['prefix'],*sections])+'\n' == prompt.text()
     assert manifest['prefix'] == '\n\n'.join(prompt.parts[:prompt.prefix_count])
+    # Long single lines, escaping and multibyte characters stay below line-reader truncation.
+    long=Prompt(SimpleNamespace(instructions=None),'ask');long.data('long line', ('x\"\t😀'*20000))
+    directory=tmp_path/'long';directory.mkdir();binding=delivery.materialize(long,directory)
+    _,entries=delivery.validate(replace(request,run_dir=directory,prompt=long.text(),delivery_sha256=binding))
+    assert all(len(line)<=1538 for section in entries for chunk in section['chunks'] for line in Path(chunk['path']).read_text().splitlines())
     assert all(p.stat().st_mode & 0o777 == 0o400 for p in (request.run_dir/'delivery').iterdir())
     with delivery.prepared(request) as actual:
         assert 'DATA_SENTINEL' not in actual.prompt
         assert manifest['prefix'] in actual.prompt
         assert str(request.run_dir/'delivery') in actual.prompt
         assert len(actual.prompt.encode()) < delivery.INLINE_BYTES
+        assert 'Every chunk' not in actual.prompt or 'JSONL' in actual.prompt
         assert actual.schema is request.schema and actual.model == request.model and actual.timeout == 7
 
 
@@ -53,7 +59,7 @@ def rewrite(path, raw):
 
 
 def test_delivery_rejects_tampering(tmp_path):
-    cases = ('bytes','mode','symlink','manifest','unknown','missing','traversal','absolute','bool','order','directory')
+    cases = ('bytes','mode','symlink','manifest','unknown','missing','traversal','absolute','bool','order','directory','hardlink')
     for case in cases:
         _, request = built(tmp_path/case)
         root=request.run_dir/'delivery';file=root/'section-0000-chunk-0000.txt'
@@ -62,6 +68,7 @@ def test_delivery_rejects_tampering(tmp_path):
         elif case=='symlink':
             target=request.run_dir/'foreign';target.write_text('outside');file.unlink();file.symlink_to(target)
         elif case=='directory': root.chmod(0o755)
+        elif case=='hardlink': os.link(file,request.run_dir/'alias')
         else:
             path=root/'manifest.json';manifest=json.loads(path.read_text())
             if case=='manifest': manifest['prefix']+='changed'
@@ -110,6 +117,12 @@ def test_small_and_mcp_input_unchanged(tmp_path):
     assert request.delivery_sha256 is None
     with delivery.prepared(request) as actual:
         assert actual is request and actual.prompt == prompt.text()
+    # Symlinked ancestors retain normal caller compatibility; a final delivery symlink remains forbidden.
+    _,large_request=built(tmp_path/'real')
+    alias=tmp_path/'alias';alias.symlink_to(tmp_path/'real',target_is_directory=True)
+    delivery.validate(replace(large_request,run_dir=alias))
+    link_parent=tmp_path/'link-parent';link_parent.mkdir();(link_parent/'delivery').symlink_to(tmp_path/'real/delivery',target_is_directory=True)
+    with pytest.raises(EngineError): delivery.validate(replace(large_request,run_dir=link_parent))
     # Assembly's public prompt remains the original complete string; only private pending metadata grows.
     class Store:
         def run_dir(self, run): return tmp_path/run
