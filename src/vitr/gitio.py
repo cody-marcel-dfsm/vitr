@@ -565,7 +565,7 @@ def _darwin_confinement(read_only: list[Path], writable: Path, *, writable_only=
         # Repeating a repository ancestor after the RUN allow would deny RUN too.
         nested = [path for path in read_only if path == writable or writable in path.parents]
         profile = ("(version 1)\n(allow default)\n(deny file-write*)\n"
-            + f"(allow file-write* (subpath {_sandbox_path(writable)}))\n")
+            + f"(allow file-write* (subpath {_sandbox_path(writable)}) (literal \"/dev/null\"))\n")
         if nested:
             profile += ("(deny file-write* "
                 + " ".join(f"(subpath {_sandbox_path(path)})" for path in nested) + ")\n")
