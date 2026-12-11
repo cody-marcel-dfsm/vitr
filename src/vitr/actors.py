@@ -296,7 +296,7 @@ def _request(value):
            or len(k.encode()) > 128 or len(v.encode()) > 8192 for k, v in env.items()):
         raise _Refused("INVALID_REQUEST")
     if (isinstance(seconds, bool) or not isinstance(seconds, (int, float))
-            or not math.isfinite(seconds) or not 0 < seconds <= MAX_TIMEOUT):
+            or not 0 < seconds <= MAX_TIMEOUT or not math.isfinite(seconds)):
         raise _Refused("INVALID_REQUEST")
     if any(not isinstance(value[k], str) or not value[k] or "\0" in value[k]
            for k in ("profile", "cwd", "scratch")):
@@ -760,12 +760,17 @@ def execution(config, candidate, tracked):
         pid = os.fork()
         if pid == 0:
             global _STATUS_FD
-            endpoint.close()
-            os.close(status_read)
-            _STATUS_FD = status_write
-            _serve(authority, server, parent)
-            os.close(status_write)
-            os._exit(0)
+            status_code = 70
+            try:
+                os.setsid()
+                endpoint.close()
+                os.close(status_read)
+                _STATUS_FD = status_write
+                _serve(authority, server, parent)
+                status_code = 0
+            finally:
+                # Child exceptions must never unwind into parent cleanup (pid=0).
+                os._exit(status_code)
         os.close(status_write)
         authority.broker_pid = pid
         _CONTROLLER_FDS.update((server.fileno(), status_read))

@@ -59,7 +59,7 @@ def test_protocol_boundaries():
     valid = request()
     assert actors._request(valid) == valid
     for key, value in [('argv', []), ('timeout', True), ('timeout', float('nan')),
-                       ('timeout', 0), ('timeout', 3601), ('env', {'CI': 1}), ('cwd', '')]:
+                       ('timeout', 0), ('timeout', 3601), ('timeout', 10**1000), ('env', {'CI': 1}), ('cwd', '')]:
         changed = dict(valid, **{key:value})
         with pytest.raises(actors._Refused):
             actors._request(changed)
