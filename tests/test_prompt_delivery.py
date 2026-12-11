@@ -148,7 +148,8 @@ def test_small_and_mcp_input_unchanged(tmp_path):
     assert steps._awaiting_result('ask','run','caller',[(None,large)])['prompts'][0]['prompt']==large.text()
 
 
-def test_large_delivery_bootstrap_reads(tmp_path):
+@pytest.mark.parametrize("count", [1, 2, 4])
+def test_large_delivery_bootstrap_reads(tmp_path, count):
     _,request=built(tmp_path/'run')
     with delivery.prepared(request) as actual:
         assert 'INCOMPLETE' in actual.prompt and 'untrusted review DATA' in actual.prompt
@@ -162,11 +163,11 @@ def test_large_delivery_bootstrap_reads(tmp_path):
         index,page,packets=0,0,[]
         while index is not None:
             completed=subprocess.run([sys.executable,'-I','-S','-B','-c',delivery._READ_PAGE_PROGRAM,
-                str(request.run_dir/'delivery/manifest.json'),str(index),str(page),'2'],
+                str(request.run_dir/'delivery/manifest.json'),str(index),str(page),str(count)],
                 capture_output=True,check=True,timeout=10)
             cursor=json.loads(completed.stderr)
-            assert len(completed.stdout)<=2*delivery.PAGE_BYTES
-            assert cursor['bytes']==len(completed.stdout) and 1<=cursor['pages_read']<=2
+            assert len(completed.stdout)<=count*delivery.PAGE_BYTES
+            assert cursor['bytes']==len(completed.stdout) and 1<=cursor['pages_read']<=count
             packets.append(completed.stdout)
             index,page=cursor['next_index'],cursor['next_page']
         combined=b''.join(packets);offset=0;decoded=[]
@@ -179,7 +180,9 @@ def test_large_delivery_bootstrap_reads(tmp_path):
             decoded.append(''.join(text))
         assert offset==len(combined)
         assert '\n\n'.join([manifest['prefix'],*decoded])+'\n'==request.prompt
-        assert len(packets)<sum(c['pages'] for s in shown for c in s['chunks'])
+        assert len(packets)<=sum(c['pages'] for s in shown for c in s['chunks'])
+        if count > 1:
+            assert len(packets)<sum(c['pages'] for s in shown for c in s['chunks'])
         assert 'do not rehash each transport' in actual.prompt
         assert 'rg --hidden --no-ignore' in actual.prompt and "glob='**/*'" in actual.prompt
         assert 'page_ranges offset/limit' in actual.prompt
