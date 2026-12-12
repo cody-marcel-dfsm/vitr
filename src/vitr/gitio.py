@@ -99,7 +99,7 @@ def _log_records(output: str) -> list[tuple[str, str, list[str]]]:
     return records
 
 
-def parse_own_commits(output: str, path: str, include: tuple[str, ...], exclude: tuple[str, ...],
+def parse_own_commits(output: str, path: str | None, include: tuple[str, ...], exclude: tuple[str, ...],
                       ignore: tuple[str, ...]) -> list[tuple[str, list[str]]]:
     """A specification's own commits from `SPECIFICATION_LOG` output, oldest first, each with every
     code path it changes: the commits with a `Spec:` line naming `path` that change a code path
@@ -108,15 +108,26 @@ def parse_own_commits(output: str, path: str, include: tuple[str, ...], exclude:
     own = []
     for commit, message, changed in _log_records(output):
         code = sorted(p for p in changed if matches(p, include) and not matches(p, exclude))
-        if any(not matches(p, ignore) for p in code) and path in spec_lines(message):
-            own.append((commit, code))
+        trailers = spec_lines(message)
+        if any(not matches(p, ignore) for p in code) and trailers:
+            if path is None:
+                # Metadata discovery only. Callers must authenticate each actual committed
+                # document before treating a trailer as source ownership.
+                own.append((commit, code, trailers))
+            elif path in trailers:
+                own.append((commit, code))
     return own[::-1]
 
 
-def own_commits(root: Path, base: str, commit: str, path: str, include: tuple[str, ...], exclude: tuple[str, ...],
+def own_commits(root: Path, base: str | None, commit: str, path: str | None, include: tuple[str, ...], exclude: tuple[str, ...],
                 ignore: tuple[str, ...]) -> list[tuple[str, list[str]]]:
     """A specification's own commits in `base..commit`, oldest first, read with one `git log`."""
-    return parse_own_commits(git(root, *SPECIFICATION_LOG, f"{base}..{commit}"), path, include, exclude, ignore)
+    revision = f"{base}..{commit}" if base is not None else commit
+    output = _historical_git(root, *SPECIFICATION_LOG, revision, limit=HISTORY_GRAPH_BYTES).decode("utf-8")
+    rows = parse_own_commits(output, path, include, exclude, ignore)
+    if len(rows) > HISTORY_COMMITS:
+        raise VitrError("Historical source commit count exceeded its limit")
+    return rows
 
 
 def specification_commits(root: Path, base: str, commit: str, paths: list[str], include: tuple[str, ...],
@@ -230,6 +241,8 @@ def historical_blob(root: Path, commit: str, path: str) -> str | None:
         if len(entries) != 1:
             raise ValueError("multiple path entries")
         mode, kind, blob, name = entries[0]
+        if mode == "120000":
+            return None
         if name != path or kind != "blob" or not HEX40.fullmatch(blob) or not re.fullmatch("[0-7]{6}", mode):
             raise ValueError("invalid path entry")
         return blob

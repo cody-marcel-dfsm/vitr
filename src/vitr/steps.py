@@ -1098,12 +1098,103 @@ def _merge(config: Config, series: dict[str, Any], answer: dict[str, Any], chang
                                           "state": "open", "found_in": run_id, "revisions": []}
 
 
-def _own_commits(config: Config, path: Path, base: str, commit: str) -> list[tuple[str, list[str]]]:
-    """The specification's own commits in `base..commit`, oldest first, with their code paths."""
-    relative = Path(path).resolve().relative_to(config.root.resolve()).as_posix()
+def _source_selection(config: Config, path: Path, document, commit: str):
+    """Resolve committed source authorization, independently of current path spelling."""
     directory = config.path(config.specs).resolve().relative_to(config.root.resolve()).as_posix()
     ignore = ("**/*.json",) if directory == "." else (directory + "/**",)
-    return gitio.own_commits(config.root, base, commit, relative, config.code_include, config.code_exclude, ignore)
+    catalog, bodies, indexed, current_paths, conflicts = {}, {}, set(), {}, set()
+
+    def in_directory(name):
+        return (isinstance(name, str) and name.endswith(".json") and not name.startswith("/")
+                and "\\" not in name and "\0" not in name and ".." not in Path(name).parts
+                and str(Path(name)) == name and (directory == "." or name.startswith(directory + "/")))
+
+    def body(at, name):
+        blob = gitio.historical_blob(config.root, at, name)
+        if blob is None:
+            return None, None
+        if blob not in bodies:
+            try:
+                bodies[blob] = json.loads(gitio.historical_content(config.root, blob))
+            except (ValueError, UnicodeError):
+                bodies[blob] = None
+        return blob, bodies[blob]
+
+    def index(at):
+        if at in indexed:
+            return
+        indexed.add(at)
+        for name in sorted(gitio.tree(config.root, at)):
+            if not in_directory(name):
+                continue
+            _blob, value = body(at, name)
+            if isinstance(value, dict) and isinstance(value.get("seal"), str):
+                identity = value["seal"]
+                previous = catalog.get(identity)
+                if previous is not None and canonical(previous) != canonical(value):
+                    conflicts.add(identity)
+                else:
+                    catalog[identity] = value
+                if at == commit:
+                    current_paths.setdefault(identity, set()).add(name)
+
+    def lookup(identity):
+        if identity not in catalog:
+            for at in gitio.ancestor_commits(config.root, commit, bounded=True):
+                index(at)
+                if identity in catalog:
+                    break
+        if identity in conflicts:
+            raise ValueError("conflicting historical documents for one source seal")
+        if len(current_paths.get(identity, ())) > 1:
+            raise ValueError("duplicate current source specification seal")
+        return catalog.get(identity)
+
+    try:
+        index(commit)
+        lookup(document["seal"])
+        closure = specs.source_lineage(document, config, lookup)
+        roots = [value for value in closure.values() if not specs.parent_seals(value)]
+        # Start at the nearest common ancestor of the original authorization boundaries.
+        # A later successor base cannot hide the original implementation commits.
+        ancestors = gitio.ancestor_commits(config.root, commit, bounded=True)
+        common = set(ancestors) | {commit}
+        for value in roots:
+            base = value["base"]
+            if not gitio.exists(config.root, base):
+                common.clear()
+                break
+            common &= set(gitio.ancestor_commits(config.root, base, bounded=True)) | {base}
+        start = next((at for at in [commit, *ancestors] if at in common), None)
+        rows = gitio.own_commits(config.root, start, commit, None,
+                                config.code_include, config.code_exclude, ignore)
+        owned, proofs = {}, []
+        for at, changes, trailers in rows:
+            for name in sorted(set(trailers)):
+                if not in_directory(name):
+                    continue
+                blob, value = body(at, name)
+                if not isinstance(value, dict) or value.get("seal") not in closure:
+                    continue
+                original = closure[value["seal"]]
+                if canonical(value) != canonical(original):
+                    raise ValueError("owner commit document does not match its source seal")
+                owned.setdefault(at, set()).update(changes)
+                proofs.append({"commit": at, "spec_path": name, "spec_blob": blob,
+                               "spec_seal": value["seal"], "changed_code_paths": changes})
+        ordered = [(at, sorted(owned[at])) for at, _changes, _trailers in rows if at in owned]
+        # One commit can name multiple selected seals. Its patch is still emitted once.
+        ordered = list(dict(ordered).items())
+        return {"mode": "lineage" if ordered else ("declared_scope" if specs.parent_seals(document) else "legacy"),
+                "rows": ordered, "proofs": proofs, "seals": sorted(closure)}
+    except (VitrError, OSError, ValueError, TypeError, KeyError, AttributeError) as error:
+        # A failed historical resolution never masquerades as a proven narrow/empty set.
+        return {"mode": "conservative", "rows": [], "proofs": [], "seals": [],
+                "reason": str(error)}
+
+
+def _own_commits(config: Config, path: Path, base: str, commit: str) -> list[tuple[str, list[str]]]:
+    return _source_selection(config, path, read_json(path), commit)["rows"]
 
 
 def assemble_review(config: Config, path: Path, commit: str = "HEAD", request: str = "",
@@ -1142,10 +1233,21 @@ def assemble_review(config: Config, path: Path, commit: str = "HEAD", request: s
         rounds = series["rounds"]
         since = rounds[-1]["commit"] if rounds else document["base"]
         # Sessions interleave commits: an owned specification is reviewed over its own commits only.
-        owned = _own_commits(config, path, document["base"], commit)
-        own = (_own_commits(config, path, since, commit) if rounds else owned) if owned else []
+        selection = _source_selection(config, path, document, commit)
+        owned = selection["rows"]
+        own = owned
+        if rounds and owned:
+            previous_ancestors = set(gitio.ancestor_commits(config.root, since, bounded=True)) | {since}
+            own = [(at, paths) for at, paths in owned if at not in previous_ancestors]
         if owned:
             changed = sorted({p for _, paths in own for p in paths})
+        elif selection["mode"] == "conservative":
+            changed = sorted(set(code) | set(_candidate_code(config, document["base"])))
+        elif selection["mode"] == "declared_scope":
+            candidates = set(code) | set(_candidate_code(config, document["base"]))
+            changed = sorted(p for p in candidates if any(
+                gitio.matches(p, (pattern,)) or p.startswith(pattern.rstrip("/") + "/")
+                for pattern in document["scope"]))
         elif rounds:
             previous = rounds[-1]["code"]
             changed = sorted(p for p in set(code) | set(previous) if code.get(p) != previous.get(p))
@@ -1168,6 +1270,7 @@ def assemble_review(config: Config, path: Path, commit: str = "HEAD", request: s
             prompt.data("specification", document)
             candidate = {"commit": commit, "round": len(rounds) + 1, "changed_code_paths": paths,
                          "unchanged_code_paths_carried_forward": len(code) - len([p for p in changed if p in code])}
+            candidate["source_selection"] = {key: value for key, value in selection.items() if key != "rows"}
             if rounds:
                 # The diff below runs from this commit: the code a later finding is present in or not.
                 candidate["previous_round_commit"] = since
@@ -1179,7 +1282,7 @@ def assemble_review(config: Config, path: Path, commit: str = "HEAD", request: s
                 candidate["own_commits"] = [sha for sha, _ in own]
                 candidate["interleaved_commits"] = (
                     "Other sessions' commits interleave on this line. changed_code_paths and the diff are this "
-                    "specification's own commits (those whose `Spec:` line names it). Review these changes, the "
+                    "selected directed lineage's authenticated commits (actual committed Spec blobs/seals). Review these changes, the "
                     "code they rely on and the downstream consumers they affect, in the whole candidate, and "
                     "every open finding; report no defect that only another commit's change introduced.")
             prompt.data("candidate", candidate)
@@ -1214,6 +1317,7 @@ def assemble_review(config: Config, path: Path, commit: str = "HEAD", request: s
             "document": document, "commit": commit, "code_sha256": code_sha,
             "request_sha256": request_sha, "decides": deciding, "changed": changed,
             "cohorts": [{"name": name, "paths": paths} for name, paths in cohorts.items()],
+            "source_selection": {key: value for key, value in selection.items() if key != "rows"},
             "split": split}}, list(prompts.items()))
     except (VitrError, OSError, ValueError) as error:
         if candidate_dir is not None:
@@ -1300,7 +1404,9 @@ def complete_review(config: Config, run: str, outcomes: dict[str | None, dict[st
                           classifications=answer["classifications"], repair_plan=answer.get("repair_plan"),
                           summary=answer.get("summary"))
             code = _candidate_code(config, commit)
-            rounds.append({"run": run, "commit": commit, "code_sha256": code_sha, "code": code, "verdict": verdict})
+            rounds.append({"run": run, "commit": commit, "code_sha256": code_sha, "code": code, "verdict": verdict,
+                           "source_selection": {**inputs.get("source_selection", {}),
+                                                "first_paths": changed, "first_review_commit": commit}})
             store.save_series(series)
             if verdict == "APPROVED":
                 receipt = {"kind": "vitr-receipt/1", "spec": document["seal"], "commit": commit,

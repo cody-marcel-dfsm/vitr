@@ -215,6 +215,43 @@ def parent_seals(document):
     return list(dict.fromkeys(values))
 
 
+def source_lineage(document, config, lookup):
+    """Authenticate only the selected directed source ancestry, without executing retirees.
+
+    A retired base is historical metadata here. The selected document's ordinary admission
+    retains its existing known-base check in assemble_review.
+    """
+    found, active = {}, set()
+
+    def visit(value):
+        identity = value.get("seal") if isinstance(value, dict) else None
+        if identity in active:
+            raise ValueError("replacement cycle in source lineage")
+        if identity in found:
+            if canonical(found[identity]) != canonical(value):
+                raise ValueError("conflicting source documents for one seal")
+            return
+        problems = verify(value, config, check_base=False)
+        if problems:
+            raise ValueError("invalid source specification: " + "; ".join(problems))
+        active.add(identity)
+        parents = {}
+        for parent in parent_seals(value):
+            original = lookup(parent)
+            if original is None:
+                raise ValueError("missing source predecessor " + parent)
+            visit(original)
+            parents[parent] = original
+        problems = reconciliation_problems(value, parents)
+        if problems:
+            raise ValueError("invalid source reconciliation: " + "; ".join(problems))
+        active.remove(identity)
+        found[identity] = value
+
+    visit(document)
+    return found
+
+
 def reconciliation_shape(document):
     present = "reconciles" in document
     if not present:

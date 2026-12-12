@@ -269,6 +269,15 @@ def prepared(request):
         "subtree from this task: Codex may use rg --hidden --no-ignore; Claude Grep may use glob='**/*'. "
         "Verify a known positive source file by direct Read or an explicit-file search before concluding "
         "a symbol is absent. This grants no additional root or permission.\n\n")
+    instruction += ("Source context: in REVIEW the working directory is the committed source candidate; "
+        "corpus_root supplies governing knowledge, and delivery files supply input transport. "
+        "Use the actual current source files and provided captured evidence. Prior ignored Vault/tmp "
+        "or .vitr delivery artifacts are separate records; no extra native-context source checkout "
+        "is required. Search named source files/subtrees for implementation symbols. In PROPOSE, "
+        "existing source grounds a future plan and prospective files may be absent; a historical "
+        "comparison baseline does not require another checkout. Report genuinely missing inputs "
+        "or unfinished semantic assessment precisely; completed transport reads alone prove no "
+        "source coverage or approval.\n\n")
     recipe = shlex.join([sys.executable, "-I", "-S", "-B", "-c", _READ_PAGE_PROGRAM,
                          str((request.run_dir / "delivery" / "manifest.json").resolve())])
     instruction += ("Codex readonly recipe (Claude uses Read page_ranges; start INDEX0 PAGE0 COUNT4, follow the "

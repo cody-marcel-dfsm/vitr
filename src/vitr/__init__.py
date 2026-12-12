@@ -1,6 +1,6 @@
 """Vitr: model-driven architecture review against each project's own knowledge."""
 
-__version__ = "0.0.9"
+__version__ = "0.0.10"
 
 
 def main() -> None:

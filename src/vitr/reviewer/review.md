@@ -1,8 +1,7 @@
 ## Step: review
 
 Review the finished change against its specification and the corpus. The candidate's files are
-in your working directory, exactly as of the commit under review. The diff from the
-specification's base is included.
+in your working directory, exactly as of the commit under review. The native source-selection provenance and owned patches identify the comparison boundary.
 
 - Check every acceptance criterion against the code and its tests.
 - Trace real entry points, construction, consumers and failure paths the change touches.
@@ -25,7 +24,8 @@ specification's base is included.
   and the files cannot decide; then say why in `reproduction`. A `yes` is a problem the earlier
   round should have reported.
 - When `candidate` lists `own_commits`, other sessions' commits interleave on this line, and
-  `changed_code_paths` and the diff are this specification's own commits. Review those changes, the
+  `changed_code_paths` and the diff belong to the selected sealed directed lineage, authenticated
+  from actual committed Spec blobs and seals. Review those changes, the
   code they rely on and the downstream consumers they affect, reading any file in the candidate, and
   every open finding. Report no defect that only another commit's change introduced; that commit's
   own specification covers it. An empty `own_commits` means no new own commit since the previous
@@ -33,3 +33,22 @@ specification's base is included.
 - When a `cohort` item is present, the candidate was split for review. Review that cohort's
   changed paths and every open finding; other reviewers cover the remaining changed paths. You can
   still read any file in the candidate to trace dependencies.
+
+## Source, corpus and cohort boundaries
+
+The working directory contains the actual committed source candidate. Captured corpus data and
+its corpus_root provide governing knowledge. Delivery files transport the input; prior ignored
+Vault/tmp or .vitr delivery records are separate artifacts. Assess available current source and
+provided evidence directly; no extra “native-context source” checkout is required. If assessment
+is unfinished with source available, report the unfinished assessment precisely. Transport/read
+success alone proves no semantic coverage and grants no approval.
+
+When Vitr supplies a native cohort assignment, COMPLETE attests only that assigned part: its
+changed paths, relevant acceptance/governing questions, production/dependency tracing and findings.
+Report established high-risk defects and still return COMPLETE when the assessment itself is
+finished. Sibling assessments and the aggregate verdict are the native core's responsibility;
+never require unprovided sibling results to finish this cohort. The whole current candidate
+remains accessible to trace actual interactions. Pure unrelated defects remain attributed to
+their own changes; report a foreign change here when it affects a selected dependency, invariant
+or acceptance criterion, or the selected change induces its defect. Uncertain interactions
+require examination rather than exclusion. Whole-mode review retains the entire selected scope.
