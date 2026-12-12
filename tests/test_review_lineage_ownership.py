@@ -65,6 +65,11 @@ def test_commit_seal_path_binding(project):
     proof = selected['proofs'][0]
     assert proof['spec_seal'] == original['seal']
     assert proof['spec_blob'] == gitio.historical_blob(project.root, owned, proof['spec_path'])
+    # Count non-owning records too; unrelated commits cannot evade the walk bound.
+    output = 'C' + 'a' * 40 + '\0unrelated\0\nC' + 'b' * 40 + '\0unrelated\0'
+    with mock.patch.object(gitio, 'HISTORY_COMMITS', 1):
+        with pytest.raises(gitio.VitrError, match='commit count exceeded'):
+            gitio.parse_own_commits(output, None, ('src/**',), (), ())
 
 
 def test_metadata_and_pin_successors_keep_original_source(project):

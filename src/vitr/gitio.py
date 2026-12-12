@@ -108,8 +108,11 @@ def parse_own_commits(output: str, path: str | None, include: tuple[str, ...], e
     code path it changes: the commits with a `Spec:` line naming `path` that change a code path
     outside the `ignore` patterns (the specifications directory). `ignore` decides only whether a
     commit qualifies; a qualifying commit's code paths are all kept for its diff."""
+    records = _log_records(output)
+    if len(records) > HISTORY_COMMITS:
+        raise VitrError("Historical source commit count exceeded its limit")
     own = []
-    for commit, message, changed in _log_records(output):
+    for commit, message, changed in records:
         code = sorted(p for p in changed if matches(p, include) and not matches(p, exclude))
         trailers = spec_lines(message)
         if any(not matches(p, ignore) for p in code) and trailers:
@@ -127,10 +130,7 @@ def own_commits(root: Path, base: str | None, commit: str, path: str | None, inc
     """A specification's own commits in `base..commit`, oldest first, read with one `git log`."""
     revision = f"{base}..{commit}" if base is not None else commit
     output = git(root, *SPECIFICATION_LOG, revision)
-    rows = parse_own_commits(output, path, include, exclude, ignore)
-    if len(rows) > HISTORY_COMMITS:
-        raise VitrError("Historical source commit count exceeded its limit")
-    return rows
+    return parse_own_commits(output, path, include, exclude, ignore)
 
 
 def specification_commits(root: Path, base: str, commit: str, paths: list[str], include: tuple[str, ...],
