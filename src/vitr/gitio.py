@@ -25,6 +25,9 @@ HEX40 = re.compile(r"^[0-9a-f]{40}$")
 
 
 def git(root: Path, *args: str, binary: bool = False) -> str | bytes:
+    if args[:len(SPECIFICATION_LOG)] == SPECIFICATION_LOG:
+        output = _historical_git(root, *args, limit=HISTORY_GRAPH_BYTES)
+        return output if binary else output.decode("utf-8")
     done = subprocess.run(["git", "-C", str(root), *args], capture_output=True)
     if done.returncode != 0:
         raise VitrError(f"git {' '.join(args)} failed: {done.stderr.decode(errors='replace').strip()}")
@@ -123,7 +126,7 @@ def own_commits(root: Path, base: str | None, commit: str, path: str | None, inc
                 ignore: tuple[str, ...]) -> list[tuple[str, list[str]] | tuple[str, list[str], list[str]]]:
     """A specification's own commits in `base..commit`, oldest first, read with one `git log`."""
     revision = f"{base}..{commit}" if base is not None else commit
-    output = _historical_git(root, *SPECIFICATION_LOG, revision, limit=HISTORY_GRAPH_BYTES).decode("utf-8")
+    output = git(root, *SPECIFICATION_LOG, revision)
     rows = parse_own_commits(output, path, include, exclude, ignore)
     if len(rows) > HISTORY_COMMITS:
         raise VitrError("Historical source commit count exceeded its limit")
@@ -241,10 +244,10 @@ def historical_blob(root: Path, commit: str, path: str) -> str | None:
         if len(entries) != 1:
             raise ValueError("multiple path entries")
         mode, kind, blob, name = entries[0]
-        if mode not in ("100644", "100755"):
-            return None
         if name != path or kind != "blob" or not HEX40.fullmatch(blob) or not re.fullmatch("[0-7]{6}", mode):
             raise ValueError("invalid path entry")
+        if mode not in ("100644", "100755"):
+            return None
         return blob
     except (ValueError, UnicodeError) as error:
         raise VitrError("Invalid historical path metadata") from error

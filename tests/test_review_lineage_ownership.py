@@ -1,56 +1,19 @@
-"""Real owned Git histories exercise sealed source attribution, never customer systems."""
+"""Owned in-process histories follow the one-repository corral; live probes stay readonly."""
 import copy
 import json
-import os
-import subprocess
 from pathlib import Path
 
 import pytest
 
-from helpers import CONFIG, ScriptedEngine, proposal_answer, review_answer, finding
+from helpers import Project, ScriptedEngine, proposal_answer, review_answer, finding
 from vitr import config, gitio, spec, steps
 from vitr.canonical import canonical, read_json, write_json
 from vitr.records import Store
+from unittest import mock
+from fakegit import _REAL, blob_id
 
 
-class RealProject:
-    def __init__(self, root):
-        self.root = root
-        root.mkdir()
-        self.run('init', '-b', 'main')
-        self.run('config', 'user.name', 'Owned fixture')
-        self.run('config', 'user.email', 'fixture@example.invalid')
-        self.write('vitr.toml', CONFIG)
-        self.write('docs/architecture.md', '# Architecture\n\n## Storage\nOne table.\n')
-        self.write('docs/decisions/0001.md', '# Owned decision\nUse one table.\n')
-        self.write('docs/topics.toml', '[topics]\nstorage = ["docs/architecture.md#Storage"]\n')
-        self.write('src/app.py', 'def add(a, b): return a + b\n')
-        self.write('tests/test_app.py', 'def test_add(): assert True\n')
-        self.commit('initial fixture')
-
-    def run(self, *args, input=None, extra=None):
-        env = {**os.environ, 'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull, **(extra or {})}
-        result = subprocess.run(['git', '-c', 'core.hooksPath=' + os.devnull, '-C', str(self.root), *args],
-            input=input, capture_output=True, text=True, env=env)
-        assert result.returncode == 0, result.stderr[:1500]
-        return result.stdout.strip()
-
-    def write(self, path, value):
-        p = self.root / path
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(value)
-
-    def commit(self, message):
-        self.run('add', '-A')
-        self.run('commit', '-m', message)
-        return self.head()
-
-    def head(self):
-        return self.run('rev-parse', 'HEAD')
-
-    def config(self):
-        return config.load(self.root)
-
+class OwnedProject(Project):
     def original(self, title='Original', scope=None, revise=None, out=None):
         answer = proposal_answer(title=title, scope=scope or ['src/app.py'])
         with ScriptedEngine(answer).patch():
@@ -69,12 +32,10 @@ class RealProject:
 
 
 @pytest.fixture
-def project(tmp_path, monkeypatch):
-    # These are independent owned synthetic repositories, not the captured checkout.
-    # Keep native kernel confinement; remove only inherited Git repository redirects.
-    for key in gitio.GIT_REDIRECTS:
-        monkeypatch.delenv(key, raising=False)
-    return RealProject(tmp_path / 'repo')
+def project():
+    value = OwnedProject()
+    yield value
+    value.close()
 
 
 def paths(selection):
@@ -154,7 +115,10 @@ def test_archived_reused_and_missing_spec_paths(project):
     selected = project.selection(b)
     assert [r[0] for r in selected['rows']] == [owned]
     assert all(p['commit'] not in (wrong, absent, linked) for p in selected['proofs'])
-    assert gitio.historical_blob(project.root, linked, 'specs/link.json') is None
+    # Exercise the production metadata parser; the corral itself models blobs in memory.
+    raw = b'120000 blob ' + b'a' * 40 + b'\tspecs/link.json\0'
+    with mock.patch.object(gitio, '_historical_git', return_value=raw):
+        assert _REAL['historical_blob'](project.root, linked, 'specs/link.json') is None
     assert original['seal'] in selected['seals']
 
 
@@ -219,24 +183,38 @@ def test_historical_first_parent_merges(project):
     b, doc = project.original('Child before branches', revise=a)
     base = project.head()
     first = project.tagged(a)
-    env = {'GIT_INDEX_FILE': str(project.root / '.git/fixture-index')}
-    project.run('read-tree', base, extra=env)
-    blob = project.run('hash-object', '-w', '--stdin', input='OTHER = 8\n')
-    project.run('update-index', '--add', '--cacheinfo', '100644,' + blob + ',src/other.py', extra=env)
-    tree = project.run('write-tree', extra=env)
-    tag = a.relative_to(project.root).as_posix()
-    second = project.run('commit-tree', tree, '-p', base, '-m', 'Second parent\n\nSpec: ' + tag)
-    project.run('read-tree', first, extra=env)
-    project.run('update-index', '--add', '--cacheinfo', '100644,' + blob + ',src/other.py', extra=env)
-    tree = project.run('write-tree', extra=env)
-    merge = project.run('commit-tree', tree, '-p', first, '-p', second, '-m',
-        'Historical fixture\n\nSpec: ' + tag + '\nSpec: ' + b.relative_to(project.root).as_posix())
-    selected = project.selection(b, doc, merge)
+    repository = project.repository
+    project.write('src/app.py', repository.files(base)['src/app.py'][1].decode())
+    second = project.tagged(a, 'src/other.py', 'OTHER = 8\n')
+    repository.parents[second] = [base]
+    project.write('src/app.py', repository.files(first)['src/app.py'][1].decode())
+    merge = project.commit('Historical fixture\n\nSpec: ' + a.relative_to(project.root).as_posix()
+                           + '\nSpec: ' + b.relative_to(project.root).as_posix())
+    repository.parents[merge] = [first, second]
+    # Wire-format data follows the production first-parent convention. No repository is created.
+    tokens = []
+    for at in [merge, second, first]:
+        before = repository.files(repository.parents[at][0])
+        after = repository.files(at)
+        tokens += [('\n' if tokens else '') + 'C' + at, repository.messages[at]]
+        for path in sorted(p for p in set(before) | set(after) if before.get(p) != after.get(p)):
+            old, new = before.get(path), after.get(path)
+            tokens += [':' + (old[0] if old else '000000') + ' ' + (new[0] if new else '000000')
+                       + ' ' + (blob_id(old[1]) if old else '0' * 40)
+                       + ' ' + (blob_id(new[1]) if new else '0' * 40)
+                       + ' ' + ('A' if old is None else 'D' if new is None else 'M'), path]
+    output = ''.join(token + '\0' for token in tokens)
+    def metadata(root, start, candidate, path, include, exclude, ignore):
+        assert root == project.root and candidate == merge
+        return gitio.parse_own_commits(output, path, include, exclude, ignore)
+    with mock.patch.object(gitio, 'own_commits', side_effect=metadata):
+        selected = project.selection(b, doc, merge)
     assert set(at for at, _ in selected['rows']) == {first, second, merge}
     assert dict(selected['rows'])[merge] == ['src/other.py']
     assert len(selected['rows']) == 3
     assert len([p for p in selected['proofs'] if p['commit'] == merge]) == 2
-    assert project.head() == first  # no canonical branch was merged or switched
+    assert '--diff-merges=first-parent' in gitio.SPECIFICATION_LOG
+    assert not (project.root / '.git').exists()
 
 
 def test_legacy_series_metadata_round_trip(project):
