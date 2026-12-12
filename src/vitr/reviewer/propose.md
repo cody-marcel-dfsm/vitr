@@ -26,7 +26,13 @@ governing design states it. Answer an empty list when none are declared. When ne
 declared field, leave its entry out and invent no value; Vitr raises that `requirement_gap`
 itself, so report no finding of your own for it.
 
-When nothing high-risk blocks, write the specification the implementer builds to:
+For an ordinary native `base_only=false` proposal, when nothing high-risk blocks, write the
+specification the implementer builds to. In admitted `base_only=true` mode, the package-owned
+base-only instruction defines the metadata decision instead: do not construct a new semantic
+plan or infer new classifications/test requirements solely from moving the base. Return the
+normal schema-valid response; native completion preserves the captured original content.
+
+Ordinary specification content:
 
 - `title` and `change_class` (one of the project's classes).
 - `scope`: the paths the change may touch.

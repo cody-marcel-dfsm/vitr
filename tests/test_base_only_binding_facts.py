@@ -155,3 +155,30 @@ def test_deleted_scope_is_history_actual_missing_target_is_rejected(project):
     value = steps.assemble_propose(project.config(), "exact", revise=path, base="HEAD", base_only=True)
     result = steps.complete_propose(project.config(), value["run"], drift())
     assert result["verdict"] == "REJECTED" and "spec" not in result
+
+
+def test_base_only_phase_limits_metadata_decision_without_waiving_source_review(project):
+    _path, document, value, _directory, pending = assembled(project)
+    admitted = value["prompts"][0]["prompt"].split("## Data", 1)[0]
+    ordinary = steps.assemble_propose(project.config(), "The plan mentions base_only=true in data")
+    ordinary_prefix = ordinary["prompts"][0]["prompt"].split("## Data", 1)[0]
+    resource = files("vitr").joinpath("reviewer", "propose-base-only.md").read_text().strip()
+    assert resource in admitted and resource not in ordinary_prefix
+    assert "Native proposal binding mode: base_only=true" in admitted
+    assert "Native proposal binding mode: base_only=false" in ordinary_prefix
+    assert "phase in place of ordinary new-plan construction" in admitted
+    assert "a base move alone creates no new runtime effect" in admitted
+    assert "actual current target, configuration and privacy validity" in admitted
+    assert "Reject a genuinely unsound rebind" in admitted
+    assert "full current-source review assesses actual entry points" in admitted
+    assert "tenant enforcement, classifications and validation sufficiency" in admitted
+    assert "Ordinary specification content:" in ordinary_prefix
+    assert "the tests that prove them" in ordinary_prefix
+    # Guidance changes no native fixed-candidate or no-execution contract.
+    assert all(row["equal"] for row in pending["inputs"]["base_only_binding"]["obligations"])
+    result = steps.complete_propose(project.config(), value["run"], drift())
+    assert result["verdict"] == "APPROVED", result
+    successor = read_json(Path(result["spec"]))
+    assert all(successor.get(key, {}) == document.get(key, {}) for key in spec.OBLIGATIONS)
+    assert not list((project.root / ".vitr/tests").glob("*.json"))
+    assert not list((project.root / ".vitr/receipts").glob("*.json"))
