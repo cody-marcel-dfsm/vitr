@@ -52,3 +52,16 @@ remains accessible to trace actual interactions. Pure unrelated defects remain a
 their own changes; report a foreign change here when it affects a selected dependency, invariant
 or acceptance criterion, or the selected change induces its defect. Uncertain interactions
 require examination rather than exclusion. Whole-mode review retains the entire selected scope.
+
+## Prior observation subjects
+
+The prior review observations identify each origin run, specification, request and code digest.
+Exact-request repeats and other requests of the selected authenticated directed lineage are
+selected-subject context. Examine why a genuine repeat remained unsettled against current facts;
+prior verdicts never decide this fresh assessment. Other or unknown subjects sharing code are
+contextual observations, with finding IDs local to their origin run/specification. Their unread
+checklists create no selected obligations, and their approvals confer no approval here.
+Independently trace a contextual finding when it affects a selected dependency, invariant or
+acceptance criterion; examine uncertain interactions. Preserve unrelated findings' attribution
+rather than importing them into selected open findings. Missing provenance stays unknown.
+Original run history remains intact; only selected-subject missing/message context is included.

@@ -6,6 +6,7 @@ import copy
 import dataclasses
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -1016,9 +1017,34 @@ def review_identity(spec_seal: str, request: str, code_sha256: str) -> tuple[str
     return text, sha256("vitr-request/1\0", text, "\0", code_sha256)
 
 
-def _summary(record: dict[str, Any]) -> dict[str, Any]:
-    return {key: record.get(key) for key in ("run", "time", "status", "verdict", "message", "missing", "commit")} | {
-        "findings": [{k: f.get(k) for k in ("id", "risk", "summary", "state")} for f in record.get("findings", [])]}
+def _summary(record: dict[str, Any], *, selected: bool) -> dict[str, Any]:
+    keys = ("run", "time", "status", "verdict", "commit", "spec", "request_sha256", "code_sha256")
+    if selected:
+        keys += ("message", "missing")
+    return {key: record.get(key) for key in keys} | {"findings": copy.deepcopy(record.get("findings", []))}
+
+
+def _review_history(same: list[dict], related: list[dict], document: dict, selection: dict,
+                    request_sha: str, code_sha: str) -> dict[str, Any]:
+    """Attribute observations without treating identical code as identical subjects."""
+    seals = {document["seal"]}
+    if selection["mode"] != "conservative":
+        seals.update(selection["seals"])
+    groups = {name: [] for name in ("earlier attempts at this request", "selected_lineage_other_requests",
+                                   "other_subjects_same_code", "unknown_subject")}
+    for record in [*same, *related]:
+        identity = record.get("spec")
+        known = isinstance(identity, str) and re.fullmatch(r"[0-9a-f]{64}", identity) is not None
+        selected = known and identity in seals
+        if selected:
+            group = "earlier attempts at this request" if record.get("request_sha256") == request_sha else "selected_lineage_other_requests"
+        else:
+            group = "other_subjects_same_code" if known else "unknown_subject"
+        summary = _summary(record, selected=selected)
+        summary["same_code"] = record.get("code_sha256") == code_sha
+        groups[group].append(summary)
+    return {"selected_subject": {"spec": document["seal"], "lineage_seals": sorted(seals),
+                                 "request_sha256": request_sha, "code_sha256": code_sha}, **groups}
 
 
 def assign_cohorts(config: Config, paths: list[str]) -> dict[str, list[str]]:
@@ -1296,9 +1322,8 @@ def assemble_review(config: Config, path: Path, commit: str = "HEAD", request: s
             if open_findings:
                 prompt.data("open findings", open_findings)
             if same or related:
-                prompt.data("earlier attempts at this request", {
-                    "repeats": [_summary(r) for r in same], "related_on_same_code": [_summary(r) for r in related],
-                    "instruction": "These attempts did not settle the request. Address why."})
+                prompt.data("prior review observations", _review_history(
+                    same, related, document, selection, request_sha, code_sha))
             if rejected_rounds >= 2:
                 prompt.data("repair plan required", "Two or more rounds were rejected. Before new findings, write "
                             "`repair_plan`: one plan covering every open finding and how the repairs interact.")

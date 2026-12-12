@@ -150,6 +150,11 @@ database directory is retained. The design defines exact caps, safe reason codes
 
 ## Records
 
+Review prompt assembly in steps.py attributes prior observations by their stored spec/request/code
+identities and the selected authenticated lineage. records.py preserves its existing storage and
+repeat-query behavior; same-code sibling findings remain contextual and keep their origin.
+
+
 Vitr writes every record atomically under `.vitr/`, which ignores itself in Git.
 
 | Path | Record |

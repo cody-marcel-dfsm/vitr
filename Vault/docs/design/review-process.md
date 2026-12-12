@@ -314,6 +314,19 @@ Repeat events, together with first-pass outcomes and findings marked `missed`, a
 
 Reworded review requests for the same candidate have different digests. Vitr links them as related attempts when they share the candidate's code, and counts them in the same quality record.
 
+**Subject attribution.** Related code identity alone establishes no shared review subject.
+Private prompt observations retain each record's actual spec seal, request/code digests, commit,
+status and complete findings. Exact repeats and changed requests of the selected authenticated
+directed lineage are distinguished from other or unknown subjects. Conservative lineage
+resolution establishes only the current selected seal; absent/malformed historical spec identity
+stays unknown. Foreign/unknown free-form missing/message checklists stay in their unchanged
+original records and create no selected obligations. All their actual findings remain available
+with origin and affected paths for fresh shared-dependency/invariant relevance assessment;
+uncertain interactions require examination. Finding IDs stay local to the origin run/spec and
+verdicts remain historical facts, never current decisions. This private model-input presentation
+is not a published JSON contract; stored formats, repeat events and public schemas are unchanged.
+
+
 ## Corpus
 
 The corpus is the project's knowledge, organized for learning how the project behaves and why.
