@@ -189,6 +189,9 @@ def test_large_delivery_bootstrap_reads(tmp_path, count):
         assert actual.prompt.startswith('## Native active step: ASK')
         assert manifest['step']=='ask'
         assert 'known positive source file' in actual.prompt
+        assert 'no extra native-context source checkout' in actual.prompt
+        assert 'prospective files may be absent' in actual.prompt
+        assert 'working directory is the committed source candidate' in actual.prompt
         assert 'PROPOSE assesses a planned change' in actual.prompt
         assert 'future implementation, diffs and execution outputs need not already exist' in actual.prompt
         assert 'readonly reviewer need not rerun' in actual.prompt

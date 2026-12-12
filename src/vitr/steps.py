@@ -1404,9 +1404,11 @@ def complete_review(config: Config, run: str, outcomes: dict[str | None, dict[st
                           classifications=answer["classifications"], repair_plan=answer.get("repair_plan"),
                           summary=answer.get("summary"))
             code = _candidate_code(config, commit)
+            first_selection = rounds[0].get("source_selection", {}) if rounds else {}
             rounds.append({"run": run, "commit": commit, "code_sha256": code_sha, "code": code, "verdict": verdict,
                            "source_selection": {**inputs.get("source_selection", {}),
-                                                "first_paths": changed, "first_review_commit": commit}})
+                                                "first_paths": first_selection.get("first_paths", changed),
+                                                "first_review_commit": first_selection.get("first_review_commit", commit)}})
             store.save_series(series)
             if verdict == "APPROVED":
                 receipt = {"kind": "vitr-receipt/1", "spec": document["seal"], "commit": commit,

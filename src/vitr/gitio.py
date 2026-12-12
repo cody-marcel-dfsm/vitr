@@ -100,7 +100,7 @@ def _log_records(output: str) -> list[tuple[str, str, list[str]]]:
 
 
 def parse_own_commits(output: str, path: str | None, include: tuple[str, ...], exclude: tuple[str, ...],
-                      ignore: tuple[str, ...]) -> list[tuple[str, list[str]]]:
+                      ignore: tuple[str, ...]) -> list[tuple[str, list[str]] | tuple[str, list[str], list[str]]]:
     """A specification's own commits from `SPECIFICATION_LOG` output, oldest first, each with every
     code path it changes: the commits with a `Spec:` line naming `path` that change a code path
     outside the `ignore` patterns (the specifications directory). `ignore` decides only whether a
@@ -120,7 +120,7 @@ def parse_own_commits(output: str, path: str | None, include: tuple[str, ...], e
 
 
 def own_commits(root: Path, base: str | None, commit: str, path: str | None, include: tuple[str, ...], exclude: tuple[str, ...],
-                ignore: tuple[str, ...]) -> list[tuple[str, list[str]]]:
+                ignore: tuple[str, ...]) -> list[tuple[str, list[str]] | tuple[str, list[str], list[str]]]:
     """A specification's own commits in `base..commit`, oldest first, read with one `git log`."""
     revision = f"{base}..{commit}" if base is not None else commit
     output = _historical_git(root, *SPECIFICATION_LOG, revision, limit=HISTORY_GRAPH_BYTES).decode("utf-8")
@@ -241,7 +241,7 @@ def historical_blob(root: Path, commit: str, path: str) -> str | None:
         if len(entries) != 1:
             raise ValueError("multiple path entries")
         mode, kind, blob, name = entries[0]
-        if mode == "120000":
+        if mode not in ("100644", "100755"):
             return None
         if name != path or kind != "blob" or not HEX40.fullmatch(blob) or not re.fullmatch("[0-7]{6}", mode):
             raise ValueError("invalid path entry")
