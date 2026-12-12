@@ -1,0 +1,119 @@
+{
+  "acceptance": [
+    {
+      "criterion": "When the trusted native proposal binding mode is base_only=true, instructions define the decision as whether the fixed metadata rebind is sound, its eight obligations remain preserved and valid, and current target, configuration, and privacy checks pass. They require rejection of genuine incompatibilities without turning a baseline move alone into a new runtime effect, classification, layer, or test requirement.",
+      "id": "A1"
+    },
+    {
+      "criterion": "Ordinary base_only=false proposals retain their existing semantic specification and test/classification requirements; proposal data cannot select or override the native mode.",
+      "id": "A2"
+    },
+    {
+      "criterion": "The change leaves committed-original binding, exact preservation and current validation/rejection behavior intact, with tests covering both the clarified instruction boundary and those existing contracts.",
+      "id": "A3"
+    }
+  ],
+  "base": "ed17530e208df9b4c5a06d15285b45bcb0383eb2",
+  "change_class": "bug_fix",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "reviewer-isolation",
+      "determinism-contract",
+      "json-contract"
+    ]
+  },
+  "data_types": [],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "A true-mode prompt asks whether the metadata rebind is sound and preserved obligations and current target/configuration/privacy checks remain valid; it does not infer new effect, caller, tenant-isolation, layer, or functional-test obligations from the baseline move alone.",
+        "The prompt retains rejection authority for actual incompatibilities and clearly reserves full current-source, enforcement, classification, dependency/entrypoint/caller, and validation-sufficiency assessment to the later mandatory source review.",
+        "A false-mode prompt retains the ordinary specification plan and an ordinary proposal mentioning base-only in data remains false-mode.",
+        "Existing fixed-candidate preservation, target rejection, binding-integrity, rejection/incomplete, and no-test/no-source-receipt behavior remain covered by the proposed tests."
+      ],
+      "affected_paths": [
+        "src/vitr/reviewer/propose-base-only.md",
+        "src/vitr/reviewer/propose.md",
+        "Vault/docs/design/review-process.md",
+        "tests/test_base_only_binding_facts.py",
+        "src/vitr/__init__.py"
+      ],
+      "id": "F001",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "In `src/vitr/reviewer/propose-base-only.md`, § Admitted native base-only assessment, the instruction to “Independently assess the fixed candidate against the current knowledge and source context” and to “Report actual semantic” problems does not bound what counts as an effect of this metadata-only change. The current `src/vitr/reviewer/propose.md` still requires a fresh specification with classifications and covered tests; for this project `vitr.toml` declares the `bug_fix` class and a pytest unit layer. The proposal's requested remedy is new guidance that treats the rebind as changing no runtime behavior while preserving a separate full-source review.",
+      "required_behavior": "Clarify `Vault/docs/design/review-process.md` and the package-owned true-mode resource so the reviewer assesses rebind soundness, preservation of existing obligations, actual current target/configuration/privacy validity, and genuine incompatibilities. State that a base move alone creates no new runtime effect or test/classification obligation, while implementation sufficiency, protected effects and safety remain subject to the later mandatory full current-source review. Keep ordinary false-mode requirements unchanged.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "The true-mode instruction does not distinguish review of the metadata rebind from assessment of the inherited implementation plan, so it can introduce new effect classifications and test-layer obligations solely because the baseline changed."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0001-model-steps-governed-by-policy.md",
+    "Vault/docs/decisions/0003-reviews-bind-to-code.md",
+    "Vault/docs/decisions/0004-clean-open-source-design.md",
+    "Vault/docs/decisions/0006-knowledge-in-the-vault.md",
+    "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md",
+    "Vault/docs/decisions/0011-bounded-review-input-transport.md"
+  ],
+  "scope": [
+    "src/vitr/reviewer/propose-base-only.md",
+    "src/vitr/reviewer/propose.md",
+    "tests/test_base_only_binding_facts.py",
+    "Vault/docs/design/review-process.md",
+    "src/vitr/__init__.py"
+  ],
+  "seal": "3c152d8cc6a8ac9c62436a47759705190d6a710e06fa03cf687221932fb8e96b",
+  "stamp": {
+    "engine": "codex",
+    "model": "gpt-6-luna",
+    "time": "2026-12-12T00:22:33Z",
+    "vitr": "0.0.8"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Check true-mode guidance limits the metadata decision, retains full-source review obligations, and generic semantic requirements still apply in ordinary mode.",
+      "target": "tests/test_base_only_binding_facts.py::test_base_only_phase_limits_metadata_decision_without_waiving_source_review"
+    },
+    {
+      "covers": [
+        "A2"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Preserve native false-mode selection when ordinary proposal data mentions base-only instructions.",
+      "target": "tests/test_base_only_binding_facts.py::test_ordinary_future_instruction_text_never_activates_binding"
+    },
+    {
+      "covers": [
+        "A3"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "Retain failure behavior for altered or incomplete factual bindings.",
+      "target": "tests/test_base_only_binding_facts.py::test_corrupt_binding_is_error_with_raw_answer_and_no_output"
+    },
+    {
+      "covers": [
+        "A3"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "Retain fixed-candidate preservation, current validation, rejection/incomplete authority, and output-contract coverage.",
+      "target": "tests/test_base_only_revision.py"
+    }
+  ],
+  "title": "Clarify the decision boundary for native base-only proposal reviews",
+  "verdict": "APPROVED"
+}
