@@ -1,0 +1,161 @@
+{
+  "acceptance": [
+    {
+      "criterion": "Historical commit/path/blob/seal binding admits only actual selected directed lineage ownership across archive, rename, reuse and absence, and never admits unrelated components.",
+      "id": "A1"
+    },
+    {
+      "criterion": "Metadata-only and pin-only successors retain all real inherited source, with correct previous-round deltas and findings.",
+      "id": "A2"
+    },
+    {
+      "criterion": "Scoped no-code successors and the legacy standalone fallback are honest; the current full candidate, deletion evidence and production/dependency tracing remain available.",
+      "id": "A3"
+    },
+    {
+      "criterion": "Native cohort mode gives only assigned-part COMPLETE; native core keeps exact-key, order, unfinished and high-risk aggregation and the final whole-current decision.",
+      "id": "A4"
+    },
+    {
+      "criterion": "Hostile, ambiguous, missing or outside metadata, cycles, conflicts, ref movement and bounds cannot forge source ownership or mode.",
+      "id": "A5"
+    },
+    {
+      "criterion": "Source and phase terminology distinguishes committed source and captured knowledge from transport and prior ignored artifacts; existing CLI, MCP, schema and read-only whole-source semantics remain compatible, with no cache and no application or runtime change.",
+      "id": "A6"
+    }
+  ],
+  "base": "ac6fe1bf7e784aed8dce201d31b969a0e5bb6887",
+  "change_class": "bug_fix",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract",
+      "reviewer-isolation",
+      "determinism-contract"
+    ]
+  },
+  "data_types": [
+    "Private lineage source proof {commit, spec_path, spec_blob, spec_seal, changed_code_paths}, transient and not sealed",
+    "Private source_selection round metadata {mode, seals, first_paths, proofs, first_review_commit} as an optional key of a .vitr/ series round"
+  ],
+  "findings": [],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md#Delta review",
+    "src/vitr/gitio.py",
+    "src/vitr/steps.py",
+    "src/vitr/records.py"
+  ],
+  "scope": [
+    "src/vitr/steps.py",
+    "src/vitr/gitio.py",
+    "src/vitr/spec.py",
+    "src/vitr/delivery.py",
+    "src/vitr/reviewer/review.md",
+    "src/vitr/__init__.py",
+    "tests/test_review_lineage_ownership.py",
+    "tests/test_review_own_commits.py",
+    "tests/test_cohorts.py",
+    "tests/test_prompt_delivery.py",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/architecture.md"
+  ],
+  "seal": "f3041b20152d2eb835102fde2af1aba9683632b758e9fbf92ec50aa352178aaf",
+  "stamp": {
+    "engine": "claude",
+    "model": "claude-haiku-5-5",
+    "time": "2026-12-12T01:06:05Z",
+    "vitr": "0.0.9"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A5"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Exercise commit seal path binding in owned synthetic fixtures.",
+      "target": "tests/test_review_lineage_ownership.py::test_commit_seal_path_binding"
+    },
+    {
+      "covers": [
+        "A2",
+        "A1"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Exercise metadata and pin successors keeping original source in owned synthetic fixtures.",
+      "target": "tests/test_review_lineage_ownership.py::test_metadata_and_pin_successors_keep_original_source"
+    },
+    {
+      "covers": [
+        "A1",
+        "A3",
+        "A5"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "Exercise archived, reused and missing spec paths in owned synthetic fixtures.",
+      "target": "tests/test_review_lineage_ownership.py::test_archived_reused_and_missing_spec_paths"
+    },
+    {
+      "covers": [
+        "A3",
+        "A5"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "Exercise scope fallback and unrelated components in owned synthetic fixtures.",
+      "target": "tests/test_review_lineage_ownership.py::test_scope_fallback_and_unrelated_components"
+    },
+    {
+      "covers": [
+        "A2",
+        "A3",
+        "A6"
+      ],
+      "id": "T5",
+      "layer": "unit",
+      "purpose": "Exercise owned delta and full candidate dependencies in owned synthetic fixtures.",
+      "target": "tests/test_review_lineage_ownership.py::test_owned_delta_and_full_candidate_dependencies"
+    },
+    {
+      "covers": [
+        "A4",
+        "A5",
+        "A6"
+      ],
+      "id": "T6",
+      "layer": "unit",
+      "purpose": "Exercise the native cohort and whole mode contract in owned synthetic fixtures.",
+      "target": "tests/test_review_lineage_ownership.py::test_native_cohort_and_whole_mode_contract"
+    },
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A5"
+      ],
+      "id": "T7",
+      "layer": "unit",
+      "purpose": "Exercise historical first-parent merges in owned synthetic fixtures.",
+      "target": "tests/test_review_lineage_ownership.py::test_historical_first_parent_merges"
+    },
+    {
+      "covers": [
+        "A2",
+        "A6"
+      ],
+      "id": "T8",
+      "layer": "unit",
+      "purpose": "Exercise legacy series metadata round trip with the optional source_selection key in owned synthetic fixtures.",
+      "target": "tests/test_review_lineage_ownership.py::test_legacy_series_metadata_round_trip"
+    }
+  ],
+  "title": "Select authenticated inherited source and respect native cohort scope",
+  "verdict": "APPROVED"
+}
