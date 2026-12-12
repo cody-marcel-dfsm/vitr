@@ -1,0 +1,123 @@
+{
+  "acceptance": [
+    {
+      "criterion": "When several specifications share identical code, each prior record presented to the reviewer keeps its own specification seal, request identity, code identity and complete finding details; unread checklists of unrelated sibling specifications do not appear as selected obligations.",
+      "id": "A1"
+    },
+    {
+      "criterion": "An exact repeat of the same request keeps the existing repeat-event semantics and a fresh assessment; a changed request of the selected or directed-parent subject is shown as selected context, distinct from exact repeats.",
+      "id": "A2"
+    },
+    {
+      "criterion": "Same-code sibling or unknown-provenance records are presented as contextual findings with their provenance and affected paths; their free-form missing/message checklists are not emitted as selected obligations, and their findings remain available for relevance assessment, including shared-dependency findings.",
+      "id": "A3"
+    },
+    {
+      "criterion": "A historical record lacking a valid specification identity is presented as unknown provenance and never assigned to the selected subject.",
+      "id": "A4"
+    },
+    {
+      "criterion": "Original run records and stored data are not rewritten, and the record schema and public selectors are unchanged.",
+      "id": "A5"
+    }
+  ],
+  "base": "a2e75dfd5748a06a5c8f08392c03bfb318b26798",
+  "change_class": "bug_fix",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "determinism-contract",
+      "reviewer-isolation"
+    ]
+  },
+  "data_types": [],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "A test with an explicit pytest target asserts the package version is 0.0.11 and follows the last-component increment rule."
+      ],
+      "affected_paths": [
+        "src/vitr/__init__.py",
+        "tests/"
+      ],
+      "id": "F001",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "Proposal Validation section lists T1-T3 only; the version policy test is described as 'reusable version policy test proves 0.0.x' without a pytest target. Constitution rule 4 (Vault/docs/CONSTITUTION.md, governance of changes item 4) requires the package version to increment only the last component.",
+      "required_behavior": "Either add a named unit test target covering the src/vitr/__init__.py 0.0.10 to 0.0.11 increment and the 0.0.x policy, or drop the version change from scope.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "The version bump to 0.0.11 has no named test target. The proposal's validation mentions a reusable version policy test but no target, so the version criterion is not covered by any test."
+    },
+    {
+      "acceptance_checks": [
+        "The specification's classifications record the decision on json-contract for the changed prompt data."
+      ],
+      "affected_paths": [
+        "src/vitr/steps.py"
+      ],
+      "id": "F002",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "Proposal Validation lists protected effects determinism-contract and reviewer-isolation only. src/vitr/steps.py:1299 emits the 'earlier attempts at this request' object whose keys change under the proposal.",
+      "required_behavior": "State explicitly that the reviewer prompt data is not a JSON contract, or add json-contract to the classifications.",
+      "risk": "low",
+      "state": "open",
+      "summary": "The protected-effect classification omits json-contract although the review prompt's 'earlier attempts' data object is renamed and restructured. The prompt is not a published format, so this is low risk."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md"
+  ],
+  "scope": [
+    "src/vitr/steps.py",
+    "src/vitr/reviewer/review.md",
+    "tests/test_review_subject_routing.py",
+    "src/vitr/__init__.py",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/architecture.md"
+  ],
+  "seal": "cb124e42137dbad5c11ba72b71deeae0bff701e69647ec3f9cf125e228f081f5",
+  "stamp": {
+    "engine": "claude",
+    "model": "claude-haiku-5-5",
+    "time": "2026-12-12T02:09:58Z",
+    "vitr": "0.0.10"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A5"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Distinct specifications on one code keep distinct identities and categories, foreign unread checklists are absent from selected obligations, and original stored records stay byte-identical.",
+      "target": "tests/test_review_subject_routing.py::test_distinct_specs_on_identical_code_keep_their_subjects"
+    },
+    {
+      "covers": [
+        "A2"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "A revised sealed specification with parent history and a reworded request routes as selected context, while exact repeats keep existing repeat routing and fresh assessment.",
+      "target": "tests/test_review_subject_routing.py::test_changed_request_and_directed_parent_remain_selected_context"
+    },
+    {
+      "covers": [
+        "A3",
+        "A4"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "Sibling findings on a shared dependency and an unrelated file keep attributable reproduction and paths, and a legacy record without a spec identity is explicitly unknown with its checklist not imported.",
+      "target": "tests/test_review_subject_routing.py::test_shared_findings_and_unknown_provenance_remain_context"
+    }
+  ],
+  "title": "Preserve prior-review subject identity",
+  "verdict": "APPROVED"
+}
