@@ -31,7 +31,8 @@ class RealProject:
     def run(self, *args, input=None, extra=None):
         env = {**os.environ, 'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull, **(extra or {})}
         result = subprocess.run(['git', '-c', 'core.hooksPath=' + os.devnull, '-C', str(self.root), *args],
-            input=input, capture_output=True, text=True, env=env, check=True)
+            input=input, capture_output=True, text=True, env=env)
+        assert result.returncode == 0, result.stderr[:1500]
         return result.stdout.strip()
 
     def write(self, path, value):
@@ -68,7 +69,11 @@ class RealProject:
 
 
 @pytest.fixture
-def project(tmp_path):
+def project(tmp_path, monkeypatch):
+    # These are independent owned synthetic repositories, not the captured checkout.
+    # Keep native kernel confinement; remove only inherited Git repository redirects.
+    for key in gitio.GIT_REDIRECTS:
+        monkeypatch.delenv(key, raising=False)
     return RealProject(tmp_path / 'repo')
 
 
