@@ -239,6 +239,17 @@ def historical_blob(root: Path, commit: str, path: str) -> str | None:
         if output and not output.endswith(b"\0"):
             raise ValueError("unterminated metadata")
         entries = _entries(output)
+        return regular_blob(entries, path)
+    except (ValueError, UnicodeError) as error:
+        raise VitrError("Invalid historical path metadata") from error
+
+
+def regular_blob(entries: list[tuple[str, str, str, str]], path: str) -> str | None:
+    """Validate one literal path's captured metadata without reading Git again."""
+    if sum(len(f"{mode} {kind} {blob}\t{name}\0".encode("utf-8"))
+           for mode, kind, blob, name in entries) > HISTORY_PATH_BYTES:
+        raise VitrError("Historical Git output exceeded its stdout limit")
+    try:
         if not entries:
             return None
         if len(entries) != 1:
@@ -286,7 +297,12 @@ class HistoricalPredecessors:
 
 def tree(root: Path, commit: str) -> dict[str, str]:
     """Map every file path in `commit` to its blob id."""
-    return {path: blob for _mode, kind, blob, path in _listing(root, commit) if kind == "blob"}
+    return {path: blob for _mode, kind, blob, path in tree_entries(root, commit) if kind == "blob"}
+
+
+def tree_entries(root: Path, commit: str) -> list[tuple[str, str, str, str]]:
+    """Committed mode/kind/object/path facts, read once by each metadata consumer."""
+    return _listing(root, commit)
 
 
 def show(root: Path, commit: str, path: str) -> bytes:

@@ -224,4 +224,10 @@ Large native reviewer inputs use the content-bound local file transport in [Prom
 Native base-only factual context is owned by steps: one committed-original capture, strict admission, closed canonical binding and pending/run consistency checks before applying independent decisions. Prompt owns fixed actual false/true package context and validated digest placement; arbitrary facts remain fenced. Delivery owns unchanged integrity of each complete captured prompt, including those new fixed prefix parts. Proposal approval writes a sealed successor and creates no source-review receipt or test result.
 
 ### Authenticated review source selection
+Source selection reuses invocation-local mode/kind/object/path metadata from one Git tree
+listing per immutable commit. It retains only configured specification paths, validates their
+regular-file identity for both catalog and ownership proofs, and reads each distinct body through
+the existing bounded blob reader. Each assessment builds fresh tables; no persistent cache or
+working-tree metadata supplies source authority.
+
 The review assembler attributes source through the selected sealed directed lineage and the actual regular Spec blob at each historical owner commit. It keeps the whole current candidate available for dependency/interaction tracing and leaves unrelated ownership separate. Existing cohort assignments constrain each semantic COMPLETE; the native core aggregates all cohorts into the whole-current verdict. Source/corpus/input-delivery locations have distinct purposes, with no additional source checkout or partial-verdict cache.

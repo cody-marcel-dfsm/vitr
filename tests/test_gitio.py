@@ -475,3 +475,44 @@ def test_historical_blob_cap_is_forwarded_and_literal_path_preserved():
         assert gitio.historical_blob(ROOT, "a"*40, "specs/[literal]*.json") is None
         assert read.call_args.args[-2:] == ("--", "specs/[literal]*.json")
         assert read.call_args.kwargs["limit"] == gitio.HISTORY_PATH_BYTES
+
+
+def test_committed_tree_metadata_is_the_existing_path_blob_projection():
+    commit = gitio.resolve(ROOT, 'HEAD')
+    entries = gitio.tree_entries(ROOT, commit)
+    assert gitio.tree(ROOT, commit) == {name: blob for _mode, kind, blob, name in entries if kind == 'blob'}
+    readme = [entry for entry in entries if entry[3] == 'README.md']
+    assert gitio.regular_blob(readme, 'README.md') == gitio.historical_blob(ROOT, commit, 'README.md')
+    with mock.patch.object(gitio, 'git', wraps=gitio.git) as reader:
+        assert gitio.tree_entries(ROOT, commit) == entries
+    assert reader.call_count == 1 and reader.call_args.args[1] == 'ls-tree'
+
+
+@pytest.mark.parametrize('mode', ['100644', '100755'])
+def test_captured_regular_metadata_keeps_literal_name_and_mode(mode):
+    path = 'specs/[literal]*\t name é.json'
+    entries = [(mode, 'blob', 'a' * 40, path)]
+    assert gitio.regular_blob(entries, path) == 'a' * 40
+    assert gitio.regular_blob([], path) is None
+    assert gitio.regular_blob([('120000', 'blob', 'a' * 40, path)], path) is None
+
+
+@pytest.mark.parametrize('entry', [
+    ('100644', 'blob', 'not-an-object', 'spec.json'),
+    ('100644', 'blob', 'a' * 40, 'wrong.json'),
+    ('040000', 'tree', 'a' * 40, 'spec.json'),
+    ('160000', 'commit', 'a' * 40, 'spec.json'),
+    ('bad-mode', 'blob', 'a' * 40, 'spec.json'),
+])
+def test_captured_relevant_metadata_retains_strict_historical_errors(entry):
+    with pytest.raises(VitrError, match='Invalid historical path metadata'):
+        gitio.regular_blob([entry], 'spec.json')
+    with pytest.raises(VitrError, match='Invalid historical path metadata'):
+        gitio.regular_blob([('100644', 'blob', 'a' * 40, 'spec.json')] * 2, 'spec.json')
+
+
+def test_captured_path_metadata_preserves_existing_byte_bound():
+    entry = ('100644', 'blob', 'a' * 40, 'spec.json')
+    with mock.patch.object(gitio, 'HISTORY_PATH_BYTES', 8):
+        with pytest.raises(VitrError, match='stdout limit'):
+            gitio.regular_blob([entry], 'spec.json')

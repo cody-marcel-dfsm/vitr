@@ -232,3 +232,76 @@ def test_legacy_series_metadata_round_trip(project):
     updated['rounds'][0]['source_selection'] = {'mode': 'lineage', 'seals': [], 'proofs': [], 'first_paths': []}
     store.save_series(updated)
     assert store.series(old['spec']) == updated
+
+
+def test_source_metadata_reused_by_catalog_and_owner_proofs_is_invocation_local(project):
+    a, original = project.original()
+    original_blob = blob_id(a.read_bytes())
+    owned = project.tagged(a)
+    b, successor = project.original('Successor', revise=a)
+    successor_blob = blob_id(b.read_bytes())
+    a.unlink()
+    project.commit('Retain predecessor only in its actual immutable history')
+    for index in range(12):
+        project.original(f'Unrelated metadata {index}', ['src/foreign.py'])
+    pin = project.tagged(b, 'src/pin.py', 'PIN = 7\n')
+    expected = {
+        'mode': 'lineage', 'rows': [(owned, ['src/app.py']), (pin, ['src/pin.py'])],
+        'proofs': [
+            {'commit': owned, 'spec_path': a.relative_to(project.root).as_posix(),
+             'spec_blob': original_blob, 'spec_seal': original['seal'], 'changed_code_paths': ['src/app.py']},
+            {'commit': pin, 'spec_path': b.relative_to(project.root).as_posix(),
+             'spec_blob': successor_blob, 'spec_seal': successor['seal'], 'changed_code_paths': ['src/pin.py']},
+        ], 'seals': sorted([original['seal'], successor['seal']]),
+    }
+    with mock.patch.object(gitio, 'tree_entries', wraps=gitio.tree_entries) as metadata, \
+         mock.patch.object(gitio, 'historical_blob', side_effect=AssertionError('Displaced per-path metadata route')), \
+         mock.patch.object(gitio, 'historical_content', wraps=gitio.historical_content) as content:
+        assert project.selection(b) == expected
+        first_calls = [call.args[1] for call in metadata.call_args_list]
+        first_blobs = [call.args[1] for call in content.call_args_list]
+        assert len(first_calls) > 10 and len(first_calls) == len(set(first_calls))
+        assert len(first_blobs) == len(set(first_blobs))
+        metadata.reset_mock(); content.reset_mock()
+        assert project.selection(b) == expected
+        assert [call.args[1] for call in metadata.call_args_list] == first_calls
+        assert [call.args[1] for call in content.call_args_list] == first_blobs
+
+
+@pytest.mark.parametrize('fault', ['duplicate', 'oid', 'kind', 'content'])
+def test_source_metadata_failure_retains_conservative_examination(project, fault):
+    a, _ = project.original()
+    owned = project.tagged(a)
+    original_reader = gitio.tree_entries
+    def metadata(root, at):
+        entries = original_reader(root, at)
+        if at != owned:
+            return entries
+        name = a.relative_to(project.root).as_posix()
+        entry = next(row for row in entries if row[3] == name)
+        other = [row for row in entries if row[3] != name]
+        if fault == 'duplicate': return entries + [entry]
+        if fault == 'oid': return other + [(entry[0], entry[1], 'invalid', name)]
+        if fault == 'kind': return other + [('160000', 'commit', entry[2], name)]
+        return entries
+    with mock.patch.object(gitio, 'tree_entries', side_effect=metadata):
+        if fault == 'content':
+            with mock.patch.object(gitio, 'historical_content', side_effect=gitio.VitrError('Historical Git command failed')):
+                selected = project.selection(a)
+        else:
+            selected = project.selection(a)
+    assert selected == {'mode': 'conservative', 'rows': [], 'proofs': [], 'seals': [],
+                        'reason': 'Historical Git command failed' if fault == 'content' else 'Invalid historical path metadata'}
+
+
+@pytest.mark.parametrize('conflicting', [False, True])
+def test_source_metadata_reuse_preserves_current_duplicate_and_conflict_denial(project, conflicting):
+    a, original = project.original()
+    project.tagged(a)
+    duplicate = copy.deepcopy(original)
+    if conflicting: duplicate['title'] = 'Conflicting exact seal'
+    write_json(project.root / 'specs/alias.json', duplicate)
+    project.commit('Current alias')
+    selected = project.selection(a)
+    assert selected == {'mode': 'conservative', 'rows': [], 'proofs': [], 'seals': [],
+        'reason': 'conflicting historical documents for one source seal' if conflicting else 'duplicate current source specification seal'}

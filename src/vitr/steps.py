@@ -1129,14 +1129,24 @@ def _source_selection(config: Config, path: Path, document, commit: str):
     directory = config.path(config.specs).resolve().relative_to(config.root.resolve()).as_posix()
     ignore = ("**/*.json",) if directory == "." else (directory + "/**",)
     catalog, bodies, indexed, current_paths, conflicts = {}, {}, set(), {}, set()
+    metadata = {}
 
     def in_directory(name):
         return (isinstance(name, str) and name.endswith(".json") and not name.startswith("/")
                 and "\\" not in name and "\0" not in name and ".." not in Path(name).parts
                 and str(Path(name)) == name and (directory == "." or name.startswith(directory + "/")))
 
+    def entries(at):
+        if at not in metadata:
+            selected = {}
+            for entry in gitio.tree_entries(config.root, at):
+                if in_directory(entry[3]):
+                    selected.setdefault(entry[3], []).append(entry)
+            metadata[at] = selected
+        return metadata[at]
+
     def body(at, name):
-        blob = gitio.historical_blob(config.root, at, name)
+        blob = gitio.regular_blob(entries(at).get(name, []), name)
         if blob is None:
             return None, None
         if blob not in bodies:
@@ -1150,8 +1160,8 @@ def _source_selection(config: Config, path: Path, document, commit: str):
         if at in indexed:
             return
         indexed.add(at)
-        for name in sorted(gitio.tree(config.root, at)):
-            if not in_directory(name):
+        for name, facts in sorted(entries(at).items()):
+            if not any(kind == "blob" for _mode, kind, _blob, _name in facts):
                 continue
             _blob, value = body(at, name)
             if isinstance(value, dict) and isinstance(value.get("seal"), str):

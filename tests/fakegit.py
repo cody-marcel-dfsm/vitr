@@ -19,7 +19,7 @@ from vitr import gitio
 from vitr.errors import VitrError
 
 _REAL = {name: getattr(gitio, name) for name in
-         ("resolve", "exists", "tree", "show", "diff", "export", "materialize", "candidate_environment",
+         ("resolve", "exists", "tree", "tree_entries", "show", "diff", "export", "materialize", "candidate_environment",
           "confine", "uncommitted", "listed", "specification_commits", "ancestor_commits",
           "own_commits", "historical_blob", "historical_content")}
 _REPOSITORIES: dict[Path, "Repository"] = {}
@@ -192,6 +192,9 @@ def install():
         "resolve": _serve("resolve", Repository.resolve),
         "exists": _serve("exists", lambda r, commit: commit in r.commits),
         "tree": _serve("tree", Repository.tree),
+        "tree_entries": _serve("tree_entries", lambda r, commit:
+                               [(mode, "blob", blob_id(content), path)
+                                for path, (mode, content) in r.files(commit).items()]),
         "show": _serve("show", Repository.show),
         "diff": _serve("diff", Repository.diff),
         "export": _serve("export", Repository.write),
