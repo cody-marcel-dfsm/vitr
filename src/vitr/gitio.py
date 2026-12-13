@@ -65,23 +65,6 @@ def spec_lines(message: str) -> list[str]:
     return values
 
 
-def parse_specification_log(output: str, paths: list[str], include: tuple[str, ...], exclude: tuple[str, ...],
-                            ignore: frozenset[str] = frozenset()) -> dict[str, str]:
-    """Each specification's own commit from `SPECIFICATION_LOG` output, which lists newest first:
-    the first commit that changes a code path outside `ignore` and the specifications, and has a
-    `Spec:` line whose value is exactly the specification's path. A specification no such commit
-    names is absent."""
-    skipped = set(paths) | set(ignore)
-    wanted, found = set(paths), {}
-    for commit, message, changed in _log_records(output):
-        if not any(path not in skipped and matches(path, include) and not matches(path, exclude) for path in changed):
-            continue
-        for name in spec_lines(message):
-            if name in wanted and name not in found:
-                found[name] = commit
-    return found
-
-
 def _log_records(output: str) -> list[tuple[str, str, list[str]]]:
     """`SPECIFICATION_LOG` output as (commit, message, changed paths), newest first."""
     tokens = output.split("\0")
@@ -132,12 +115,6 @@ def own_commits(root: Path, base: str | None, commit: str, path: str | None, inc
     revision = f"{base}..{commit}" if base is not None else commit
     output = git(root, *SPECIFICATION_LOG, revision)
     return parse_own_commits(output, path, include, exclude, ignore)
-
-
-def specification_commits(root: Path, base: str, commit: str, paths: list[str], include: tuple[str, ...],
-                          exclude: tuple[str, ...], ignore: frozenset[str] = frozenset()) -> dict[str, str]:
-    """Each specification's own commit in `base..commit`, read with one `git log`."""
-    return parse_specification_log(git(root, *SPECIFICATION_LOG, f"{base}..{commit}"), paths, include, exclude, ignore)
 
 
 def exists(root: Path, commit: str) -> bool:

@@ -297,3 +297,48 @@ def test_captured_source_facts_preserve_c1_after_model_canonical_c2(project):
     finally:
         import shutil
         shutil.rmtree(candidate)
+
+
+def test_range_check_uses_one_integrated_c1_when_canonical_head_advances(project):
+    """The actual check/facts path uses one requested subject under FakeGit data ownership."""
+    from vitr import execution_source
+    base = project.head()
+    first = _propose(project)
+    project.write('src/app.py', PASSING)
+    historical = project.commit(f'first owner\n\nSpec: {first}')
+    with ScriptedEngine(proposal_answer(title='Second independent obligation')).patch():
+        second = Path(steps.propose(project.config(), 'Second obligation', 'claude')['spec'])
+    second = second.relative_to(project.root).as_posix()
+    project.write('src/app.py', 'def add(a, b):\n    return a + b\n')
+    c1 = project.commit(f'integrated candidate\n\nSpec: {second}')
+    original = steps._candidate_copy
+    copies, observed, later = [], [], []
+
+    def capture(config, commit):
+        copies.append(commit)
+        candidate = original(config, commit)
+        project.write('src/app.py', 'raise RuntimeError("later C2 must never execute")\n')
+        later.append(project.commit('canonical C2 after capture'))
+        return candidate
+
+    def runner(config, target):
+        facts = execution_source.read()
+        assert facts['commit'] == c1 and project.head() == later[0] != c1
+        assert facts['candidate_root'] == str(config.root.resolve())
+        assert (config.root / 'src/app.py').read_bytes() == gitio.show(project.root, c1, 'src/app.py')
+        assert (config.root / 'src/app.py').read_bytes() != (project.root / 'src/app.py').read_bytes()
+        observed.append((target, facts['execution_id']))
+        return {'outcome': 'passed'}
+
+    before = {name: os.environ.get(name) for name in (*gitio.GIT_REDIRECTS, execution_source.VARIABLE)}
+    with mock.patch.object(steps, '_candidate_copy', side_effect=capture), \
+            mock.patch('vitr.extensions.runner', return_value=runner):
+        result = steps.check(project.config(), base, 'build', c1)
+    assert result['verdict'] == 'APPROVED' and result['commit'] == c1
+    assert historical != c1 and copies == [c1] and len(observed) == 1
+    assert {entry['path'] for entry in result['specs']} == {first, second}
+    records = [read_json(path) for path in (project.root / '.vitr/tests').glob('*.json')]
+    assert len(records) == 2 and {row['commit'] for row in records} == {c1}
+    assert {row['code_sha256'] for row in records} == {gitio.code_digest(steps._candidate_code(project.config(), c1))}
+    assert project.head() == later[0] and _no_candidates_left(project)
+    assert {name: os.environ.get(name) for name in before} == before

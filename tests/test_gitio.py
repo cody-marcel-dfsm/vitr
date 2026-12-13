@@ -329,25 +329,6 @@ def test_repository_paths_follow_nested_alternates(tmp_path):
     assert {first.resolve(), second.resolve(), objects.resolve()} <= set(paths)
 
 
-def test_specification_commits_read_one_log_of_the_range():
-    """Git's real output for the candidate commit alone, so no history beyond it is needed."""
-    head = gitio.resolve(ROOT, "HEAD")
-    output = gitio.git(ROOT, *gitio.SPECIFICATION_LOG, "-1", head)
-    message = gitio.git(ROOT, "log", "-1", "--format=%B", head)
-    named = gitio.spec_lines(message)
-    changed = [line.split("\t", 1)[1] for line in gitio.git(ROOT, "diff-tree", "--no-commit-id", "-r", "--no-renames",
-                                                           "-m", "--first-parent", "--root", head).splitlines()]
-    code = ("src/**", "tests/**")
-    expected = {name: head for name in named
-                if any(p not in named and gitio.matches(p, code) for p in changed)}
-    assert gitio.parse_specification_log(output, [*named, "Vault/specs/none.json"], code, ()) == expected
-    assert gitio.parse_specification_log(output, named, ("no-such/**",), ()) == {}
-    calls = []
-    with mock.patch.object(gitio, "git", side_effect=lambda root, *args: calls.append(args) or ""):
-        assert gitio.specification_commits(ROOT, "a", "b", ["s.json"], ("src/**",), ()) == {}
-    assert calls == [(*gitio.SPECIFICATION_LOG, "a..b")], "one git log of the range"
-
-
 def _log(*commits):
     """`SPECIFICATION_LOG` output: (sha, message, changed paths), newest first."""
     tokens = []
@@ -356,28 +337,6 @@ def _log(*commits):
         for index, path in enumerate(paths):
             tokens += [("\n" if index == 0 else "") + ":100644 100644 " + "a" * 40 + " " + "b" * 40 + " M", path]
     return "".join(token + "\0" for token in tokens)
-
-
-def test_specification_log_parser():
-    new, merge, old = "1" * 40, "2" * 40, "3" * 40
-    tricky = "\x1e" + "4" * 40 + "\x1fsrc/x.py\nC" + "5" * 40
-    output = _log((new, "docs\n\nSpec: specs/a.json\nspec : specs/b.json", ["docs/x.md", "specs/a.json"]),
-                  (merge, "merge\n\n  SPEC:  specs/a.json  \n\nCo-Authored-By: someone", ["src/m.py"]),
-                  (old, "Spec: specs/a.json.bak\nSpec: specs/b.json\nNot Spec: specs/c.json\n" + tricky,
-                   ["src/app.py", "src/" + tricky + ".py"]))
-    found = gitio.parse_specification_log(output, ["specs/a.json", "specs/b.json", "specs/c.json"], ("src/**",), ())
-    assert found == {"specs/a.json": merge, "specs/b.json": old}, "newest code commit wins; docs-only never qualifies"
-    # Without the merge's code, no other commit names specs/a.json exactly; separator-like
-    # characters in a message or path create no record.
-    assert gitio.parse_specification_log(output, ["specs/a.json", "src/x.py"], ("src/**",), ("src/m.py",)) == {}
-    # A specification's own file never qualifies a commit, even when code patterns match it.
-    only_spec = _log((new, "Spec: specs/a.json", ["specs/a.json", "specs/b.json"]))
-    assert gitio.parse_specification_log(only_spec, ["specs/a.json"], ("**",), (), frozenset({"specs/b.json"})) == {}
-    assert gitio.parse_specification_log(only_spec, ["specs/a.json"], ("**",), ()) == {"specs/a.json": new}
-    assert gitio.parse_specification_log("", ["specs/a.json"], ("src/**",), ()) == {}
-    for broken in ("Cnot-a-commit\0message\0", "C" + "1" * 40 + "\0", _log((new, "m", ["src/a.py"]))[:-len("src/a.py\0")]):
-        with pytest.raises(VitrError):
-            gitio.parse_specification_log(broken, ["specs/a.json"], ("src/**",), ())
 
 
 def test_spec_lines_read_the_whole_message():
@@ -523,3 +482,19 @@ def test_committed_metadata_refuses_truncated_nul_framing():
     with mock.patch.object(gitio, 'git', return_value=raw):
         with pytest.raises(VitrError, match='Invalid historical path metadata'):
             gitio.tree_entries(ROOT, 'a' * 40)
+
+
+def test_own_commit_log_preserves_framing_and_rejects_malformed_records():
+    """The remaining source-attribution reader keeps the retired selector's framing risks."""
+    new, old = '1' * 40, '2' * 40
+    tricky = '\x1e' + '4' * 40 + '\x1fsrc/x.py\nC' + '5' * 40
+    output = _log((new, 'docs\nSpec: specs/a.json', ['docs/x.md']),
+                  (old, '  SPEC: specs/a.json\n\nCo-Authored-By: someone\n' + tricky,
+                   ['src/app.py', 'src/' + tricky + '.py']))
+    assert gitio.parse_own_commits(output, 'specs/a.json', ('src/**',), (), ()) == [
+        (old, ['src/app.py'])]
+    assert gitio.parse_own_commits(output, 'specs/b.json', ('src/**',), (), ()) == []
+    for broken in ('Cnot-a-commit\0message\0', 'C' + new + '\0',
+                   _log((new, 'message', ['src/a.py']))[:-len('src/a.py\0')]):
+        with pytest.raises(VitrError):
+            gitio.parse_own_commits(broken, 'specs/a.json', ('src/**',), (), ())

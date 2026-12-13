@@ -122,3 +122,12 @@ profile, verifies real unprivileged repository-readonly/run-writable confinement
 complete existing suite, and removes its owned profile. Global namespace restrictions remain
 unchanged. Production hosts retain the normal supported-confinement requirement and explicit
 ERROR when it cannot be established.
+
+
+### Integrated range qualification
+
+`vitr check --base <base> --commit <candidate>` qualifies every active participating specification
+on one immutable copy of that requested candidate. Each exact distinct target runs once; its actual
+outcome is mapped to every specification declaring it, with records bound to the same candidate
+commit and code digest. Missing current tests fail there. Historical ownership continues to attribute
+source reviews; it supplies no historical test execution path. Metadata-only checks execute no tests.

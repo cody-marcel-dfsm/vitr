@@ -295,10 +295,13 @@ def test_each_distinct_target_runs_once_and_every_specification_is_recorded(proj
     base = head(project)
     second = {"id": "T2", "layer": "unit", "target": "tests/test_other.py", "covers": ["A1"], "purpose": "proves more"}
     first = propose(project, title="First change")
+    project.write("src/app.py", "def add(a, b):\n    return b + a\n")
+    project.commit(f"first owner\n\nSpec: {first}")
     revised = propose(project, title="Revised change", scope=["tests/test_other.py"],
                       tests=[*proposal_answer()["tests"], second])
     project.write("tests/test_other.py", "def test_other():\n    assert True\n")
-    project.commit("two specifications naming the same test")
+    project.write("src/app.py", "def add(a, b):\n    return a + b\n")
+    current = project.commit(f"second owner\n\nSpec: {revised}")
     ran = []
 
     def counting(config, target):
@@ -312,6 +315,7 @@ def test_each_distinct_target_runs_once_and_every_specification_is_recorded(proj
     assert entries == {first: "APPROVED", revised: "REJECTED"}
     assert result["verdict"] == "REJECTED"
     recorded = {read_json(path)["spec"]: read_json(path) for path in (project.root / ".vitr" / "tests").glob("*.json")}
+    assert {record["commit"] for record in recorded.values()} == {current}
     assert {seal: [t["target"] for t in record["tests"]] for seal, record in recorded.items()} == {
         read_json(project.root / first)["seal"]: ["tests/test_app.py"],
         read_json(project.root / revised)["seal"]: ["tests/test_app.py", "tests/test_other.py"]}
@@ -530,7 +534,7 @@ def test_malformed_fields_reject_only_their_component(project, capsys, field, va
         assert mcp.call(project.root, "check", {"base": base, "context": "build"}) == printed == result
 
 
-# Each specification at its own commit ----------------------------------------------------------
+# Every active specification at the integrated candidate --------------------------------------
 
 def owned(project, title, target):
     """A specification whose one test target is `target`, sealed through the production path."""
@@ -545,7 +549,7 @@ def present(config, target):
     return {"outcome": "passed" if (files / target).is_file() and not broken else "failed"}
 
 
-def checked(project, base, copies=None, config=None):
+def checked(project, base, copies=None, config=None, commit="HEAD"):
     original = steps._candidate_copy
 
     def copy(config, commit):
@@ -557,7 +561,7 @@ def checked(project, base, copies=None, config=None):
     with mock.patch("vitr.extensions.runner", return_value=lambda config, target:
                     ran.append(target) or present(config, target)), \
             mock.patch.object(steps, "_candidate_copy", side_effect=copy):
-        result = steps.check(config or project.config(), base, "build")
+        result = steps.check(config or project.config(), base, "build", commit)
     return result, ran
 
 
@@ -568,7 +572,7 @@ def record_of(project, spec):
     return found[0]
 
 
-def test_later_commit_removing_an_earlier_targets_file_leaves_it_approved(project):
+def test_removed_current_target_fails_without_executing_its_historical_copy(project):
     base = head(project)
     a = owned(project, "Session A", "tests/test_a.py")
     project.write("tests/test_a.py", "def test_a():\n    assert True\n")
@@ -580,16 +584,16 @@ def test_later_commit_removing_an_earlier_targets_file_leaves_it_approved(projec
     second = project.commit(f"session B\n\nSpec: {b}")
     copies = []
     result, ran = checked(project, base, copies)
-    assert result["verdict"] == "APPROVED", result
-    assert {e["path"]: e["test"] for e in result["specs"]} == {a: "APPROVED", b: "APPROVED"}
-    assert copies == [first, second] and ran == ["tests/test_a.py", "tests/test_app.py"]
+    assert result["verdict"] == "REJECTED", result
+    assert {e["path"]: e["test"] for e in result["specs"]} == {a: "REJECTED", b: "APPROVED"}
+    assert first != second and copies == [second] and ran == ["tests/test_a.py", "tests/test_app.py"]
     record = record_of(project, a)
-    assert record["commit"] == first
-    assert record["code_sha256"] == gitio.code_digest(steps._candidate_code(project.config(), first))
+    assert record["commit"] == second
+    assert record["code_sha256"] == gitio.code_digest(steps._candidate_code(project.config(), second))
     assert not list((project.root / ".vitr" / "runs").glob("candidate-*")), "every copy is removed"
 
 
-def test_later_commit_breaking_earlier_code_fails_only_its_own_specification(project):
+def test_current_broken_code_fails_every_affected_active_specification(project):
     base = head(project)
     a = owned(project, "Session A", "tests/test_app.py")
     project.write("src/app.py", "def add(a, b):\n    return b + a\n")
@@ -599,11 +603,11 @@ def test_later_commit_breaking_earlier_code_fails_only_its_own_specification(pro
     project.write("src/app.py", "def add(a, b):\n    return a + b  # broken\n")
     project.commit(f"session B\n\nSpec: {b}")
     result, _ = checked(project, base)
-    assert {e["path"]: e["test"] for e in result["specs"]} == {a: "APPROVED", b: "REJECTED"}
+    assert {e["path"]: e["test"] for e in result["specs"]} == {a: "REJECTED", b: "REJECTED"}
     assert result["verdict"] == "REJECTED"
 
 
-def test_non_code_and_untrailered_edits_never_move_a_specifications_commit(project):
+def test_trailers_and_document_edits_never_override_the_integrated_candidate(project):
     base = head(project)
     a = owned(project, "Session A", "tests/test_app.py")
     project.write("src/app.py", "def add(a, b):\n    return b + a\n")
@@ -617,19 +621,21 @@ def test_non_code_and_untrailered_edits_never_move_a_specifications_commit(proje
     project.commit("another session's code and A's file, without A's Spec line")
     project.write(a, json.dumps(read_json(project.root / a), indent=3))
     project.commit(f"A's file again, named\n\nSpec: {a}")
-    # Even when the code patterns cover specifications, editing one never qualifies its commit.
+    # Broad code patterns and Spec trailers still cannot select earlier executable code.
     import dataclasses
     result, _ = checked(project, base, config=dataclasses.replace(project.config(), code_include=("**",)))
-    assert next(e for e in result["specs"] if e["path"] == a)["test"] == "APPROVED", result
+    assert next(e for e in result["specs"] if e["path"] == a)["test"] == "REJECTED", result
     result, _ = checked(project, base)
     entry = next(e for e in result["specs"] if e["path"] == a)
-    assert entry["test"] == "APPROVED", result
-    digest = gitio.code_digest(steps._candidate_code(project.config(), first))
+    assert entry["test"] == "REJECTED", result
+    current = head(project)
+    assert first != current
+    digest = gitio.code_digest(steps._candidate_code(project.config(), current))
     record = read_json(project.root / ".vitr" / "tests" / f"{read_json(project.root / a)['seal']}-{digest}.json")
-    assert (record["commit"], record["code_sha256"]) == (first, digest)
+    assert (record["commit"], record["code_sha256"]) == (current, digest)
 
 
-def test_specifications_sharing_a_commit_share_one_copy_and_unnamed_ones_run_at_the_range_commit(project):
+def test_interleaved_owned_and_unnamed_specs_share_one_candidate_and_target(project):
     base = head(project)
     a = owned(project, "First", "tests/test_app.py")
     b = owned(project, "Second", "tests/test_app.py")
@@ -641,12 +647,12 @@ def test_specifications_sharing_a_commit_share_one_copy_and_unnamed_ones_run_at_
     copies = []
     result, ran = checked(project, base, copies)
     assert result["verdict"] == "APPROVED", result
-    assert copies == [shared, last] and ran == ["tests/test_app.py", "tests/test_app.py"]
+    assert shared != last and copies == [last] and ran == ["tests/test_app.py"]
     assert (record_of(project, a)["commit"], record_of(project, b)["commit"], record_of(project, c)["commit"]) == (
-        shared, shared, last)
+        last, last, last)
 
 
-def test_spec_line_before_a_co_author_paragraph_is_read(project):
+def test_historical_spec_trailer_cannot_resurrect_a_removed_current_target(project):
     base = head(project)
     a = owned(project, "Session A", "tests/test_a.py")
     project.write("tests/test_a.py", "def test_a():\n    assert True\n")
@@ -656,12 +662,12 @@ def test_spec_line_before_a_co_author_paragraph_is_read(project):
     project.write("src/app.py", "def add(a, b):\n    return a + b\n")
     project.commit("another session retires A's test file")
     result, _ = checked(project, base)
-    assert next(e for e in result["specs"] if e["path"] == a)["test"] == "APPROVED", result
-    assert record_of(project, a)["commit"] == first
+    assert next(e for e in result["specs"] if e["path"] == a)["test"] == "REJECTED", result
+    assert record_of(project, a)["commit"] == head(project) != first
 
 
 @pytest.mark.parametrize("where", ["copy", "run", "unexpected"])
-def test_a_group_that_cannot_complete_is_error_naming_every_incomplete_specification(project, where):
+def test_single_candidate_failure_names_every_incomplete_specification(project, where):
     base = head(project)
     a = owned(project, "Session A", "tests/test_app.py")
     project.write("src/app.py", "def add(a, b):\n    return b + a\n")
@@ -681,3 +687,27 @@ def test_a_group_that_cannot_complete_is_error_naming_every_incomplete_specifica
     assert a in json.dumps(result) and b in json.dumps(result), result
     assert ("disk full" if where == "copy" else "runner") in json.dumps(result), "the original failure is kept"
     assert not list((project.root / ".vitr" / "runs").glob("candidate-*")), "no copy survives a failure"
+
+
+def test_current_missing_pytest_selector_fails_through_cli_and_mcp(project, capsys):
+    """A real pytest collection failure cannot borrow a historical owner's test."""
+    from vitr import cli
+    base = head(project)
+    project.write('tests/test_legacy.py', 'def test_old():\n    assert True\n')
+    target = 'tests/test_legacy.py::test_old'
+    first = propose(project, title='Historical selector', scope=['tests/test_legacy.py'],
+                    tests=[{'id': 'T1', 'layer': 'unit', 'target': target, 'covers': ['A1'],
+                            'purpose': 'Original selector'}])
+    project.commit(f'original selector\n\nSpec: {first}')
+    second = owned(project, 'Current selector replacement', 'tests/test_app.py')
+    project.write('tests/test_legacy.py', 'def test_new():\n    assert True\n')
+    current = project.commit(f'current selector\n\nSpec: {second}')
+    assert cli.main(['-C', str(project.root), 'check', '--base', base, '--commit', current]) == 1
+    printed = json.loads(capsys.readouterr().out)
+    assert mcp.call(project.root, 'check', {'base': base, 'commit': current}) == printed
+    assert {row['path']: row['test'] for row in printed['specs']} == {first: 'REJECTED', second: 'APPROVED'}
+    record = record_of(project, first)
+    assert record['commit'] == current and len(record['tests']) == 1
+    assert record['tests'][0]['target'] == target and record['tests'][0]['outcome'] == 'failed'
+    assert record['tests'][0]['exit'] != 0
+    assert not list((project.root / '.vitr/runs').glob('candidate-*'))

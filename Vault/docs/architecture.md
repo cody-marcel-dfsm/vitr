@@ -42,7 +42,7 @@ config  corpus   prompt   records   indexes, spec, gitio   support
 | `indexes.py` | Vitr's private index storage under `.vitr/index/`: the reindex lock, build directories, validated `current.json` records, atomic publication, shared-locked query access and removal of old builds and unconfigured indexes. |
 | `prompt.py` | Building the reviewer prompt: Vitr's reviewer role, the project's reviewer instructions, the step's instructions, then every input as a labelled data item inside a random fence. Its corpus renderer replaces a repeated topic body only after same-captured-authority exact-byte containment and a strictly smaller rendered pointer are proven; gathering, private texts and transport integrity retain their existing owners. |
 | `engines/` | Launching one isolated reviewer process and returning its schema-checked answer and model. |
-| `gitio.py` | Reading a commit without touching the working tree: its file tree, blobs, diffs, each specification's own commit in a range, an exported copy, an exact candidate copy of the commit's files in a plain directory, the candidate's Git environment in the project's one repository (an index file of the commit beside the copy; the refs, branch and remote settings are the project's environment, outside the code digest), and `confine`, which runs a candidate's tests in a forked child where the project root and the repository's directories (`repository_paths`) are read-only and only the run directory is writable; the project's listed paths; the uncommitted code paths; code path matching and the code digest. |
+| `gitio.py` | Reading a commit without touching the working tree: its file tree, blobs, diffs, authenticated source ownership, an exported copy, an exact candidate copy of the commit's files in a plain directory, the candidate's Git environment in the project's one repository (an index file of the commit beside the copy; the refs, branch and remote settings are the project's environment, outside the code digest), and `confine`, which runs a candidate's tests in a forked child where the project root and the repository's directories (`repository_paths`) are read-only and only the run directory is writable; the project's listed paths; the uncommitted code paths; code path matching and the code digest. |
 | `spec.py` | The seal, the privacy scan and verification of a specification, candidate replacement-graph resolution, lazy same-path historical predecessor identity resolution and default-strict component validation with explicit range-only retired-base semantics, and `field_values`, which maps a propose answer's `fields` to the sealed `fields` object and names each declared field without one value. |
 | `records.py` | The `.vitr/` store: runs, review series, repeats, test results and receipts. |
 | `execution_source.py` | The stdlib native immutable execution-source facts descriptor, closed parser/reader, scoped original FD registration, nested restoration and backing cleanup; no domain authority or arbitrary-launcher attestation. See [native source facts](design/review-process.md#native-execution-source-facts). |
@@ -94,15 +94,17 @@ touching the changed specifications, including unchanged ancestors and successor
 a unique reachable sink resolves a fork, preserving all nodes and immediate edges. Multi-successor
 entries record replacement_successors and the active sink as replaced_by, as the design defines. Reject invalid
 components and retain their per-path problems; independent valid components still run. The graph validator authenticates all structural and graph obligations before its range-only base availability phase. `steps.check` alone supplies `allow_missing_retired_bases=True`; only authenticated active sinks then require a known base object, while retired sealed historical bases are never resolved. `_reconciliation_binding` keeps the default false and strict full-closure admission. Standalone verification, tests, review and base-only original authentication stay strict. A failed component grants no retired roles. Run each
-valid component's surviving tip at its own commit (`gitio.specification_commits`: the newest code
-commit of the range whose message has a `Spec:` line naming it, else the range's commit), in one candidate copy
-per distinct commit, sharing distinct targets within each copy and recording active-tip outcomes only,
-each against its own commit's code. Retired entries retain immediate
+valid component's surviving tip against the one captured requested range candidate. One
+candidate copy serves every active specification, and the existing `_run_targets` path runs each
+exact distinct target once across the entire check in first-appearance order. Each active tip's
+result maps its own declarations to those current outcomes, with the same captured commit and
+code digest. Historical source ownership remains source-review attribution only; it never selects
+an older execution subject. Retired entries retain immediate
 `replaced_by` evidence and no synthetic test result. A test step that does not complete makes the
 check `ERROR`. Uncommitted code paths are listed and change nothing.
 
 **check metadata projection.** The optional strict boolean metadata_only (CLI --metadata-only)
-returns after that same range/component validation and before runner lookup, own-commit grouping,
+returns after that same range/component validation and before runner lookup, target collection,
 candidate export or recording. The owning steps add roles, sealed comparison bases and ancestry
 facts against the captured candidate, reusing the bounded history ancestry when already loaded.
 It returns mode metadata-only, null verdict, structural valid and tests_executed:false; default
@@ -142,7 +144,7 @@ with the index name. A missing or invalid build fails the step; nothing is built
 
 ## Failed diagnostics
 
-Steps supplies an explicit execution context for each committed candidate group and scopes each
+Steps supplies an explicit execution context for the captured committed candidate and scopes each
 registered runner call through diagnostics.py. Config continues owning configuration only.
 Capture occurs inside the confined candidate, and parent publication verifies bounded artifacts
 before candidate cleanup. Current failures keep their exit/verdict; completeness failures are

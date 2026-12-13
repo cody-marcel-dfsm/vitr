@@ -21,7 +21,7 @@ from vitr.errors import VitrError
 
 _REAL = {name: getattr(gitio, name) for name in
          ("resolve", "exists", "tree", "tree_entries", "execution_source_inputs", "show", "diff", "export", "materialize", "candidate_environment",
-          "confine", "uncommitted", "listed", "specification_commits", "ancestor_commits",
+          "confine", "uncommitted", "listed", "ancestor_commits",
           "own_commits", "historical_blob", "historical_content")}
 _REPOSITORIES: dict[Path, "Repository"] = {}
 
@@ -145,9 +145,6 @@ class Repository:
         candidate = self.resolve(candidate)
         lines = [" ".join([sha, *self.parents.get(sha, [])]) for sha in self.order]
         return gitio.ancestor_order("\n".join(lines), candidate)
-
-    def specification_commits(self, base, commit, paths, include, exclude, ignore=frozenset()) -> dict[str, str]:
-        return gitio.parse_specification_log(self.log(base, commit), paths, include, exclude, ignore)
 
     def files(self, commit: str) -> dict[str, Entry]:
         if commit.endswith("^") and commit[:-1] in self.commits and self.order.index(commit[:-1]) > 0:
@@ -302,7 +299,6 @@ def install():
                                      next(content for files in r.commits.values() for mode, content in files.values()
                                           if blob_id(content) == blob)),
         "ancestor_commits": _serve("ancestor_commits", Repository.ancestor_commits),
-        "specification_commits": _serve("specification_commits", Repository.specification_commits),
         "own_commits": _serve("own_commits", lambda r, base, commit, path, include, exclude, ignore:
                               gitio.parse_own_commits(r.log(base, commit), path, include, exclude, ignore)),
     })

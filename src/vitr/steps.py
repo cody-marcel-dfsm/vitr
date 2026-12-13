@@ -959,39 +959,28 @@ def check(config: Config, base: str, context: str = "implementation", commit: st
             names = ", ".join(entry["path"] for entry, _ in tested)
             raise VitrError(f"The tests of {names} did not complete: [tests] runner is not set in vitr.toml")
         if tested:
-            # Sessions interleave commits, so each specification runs at its own commit: the newest
-            # code commit whose `Spec:` trailer names it, else the range's commit. Specifications
-            # sharing a commit share one candidate copy, where each distinct target runs once; each
-            # result is recorded from the outcomes of its own targets.
-            own = gitio.specification_commits(config.root, base, commit, [entry["path"] for entry, _ in tested],
-                                              config.code_include, config.code_exclude, frozenset(spec_paths))
-            groups: dict[str, list[tuple[dict[str, Any], dict[str, Any]]]] = {}
+            # Every active obligation qualifies the same captured integrated candidate.
+            # Historical ownership still attributes source reviews; it never selects test code.
+            started = time.monotonic()
+            try:
+                candidate = _candidate_copy(config, commit)
+                targets = [item["target"] for _, document in tested for item in document["tests"]]
+                diagnostic_context = diagnostics.Execution(candidate, config.state, commit,
+                    gitio.code_digest(_candidate_code(config, commit)), config.runner, list(dict.fromkeys(targets)),
+                    frozenset(gitio.tree(config.root, commit)))
+                outcomes = _run_targets(config, commit, candidate, targets, diagnostic_context)
+            except Exception as error:
+                names = ", ".join(entry["path"] for entry, _ in tested)
+                raise VitrError(f"The tests of {names} did not complete: "
+                                f"{type(error).__name__}: {error}") from error
+            finally:
+                if candidate is not None:
+                    shutil.rmtree(candidate, ignore_errors=True)
+                candidate = None
+            seconds = time.monotonic() - started
             for entry, document in tested:
-                groups.setdefault(own.get(entry["path"], commit), []).append((entry, document))
-            order = list(groups)
-            for index, at in enumerate(order):
-                members = groups[at]
-                started = time.monotonic()
-                try:
-                    candidate = _candidate_copy(config, at)
-                    targets = [item["target"] for _, document in members for item in document["tests"]]
-                    diagnostic_context = diagnostics.Execution(candidate, config.state, at,
-                        gitio.code_digest(_candidate_code(config, at)), config.runner, list(dict.fromkeys(targets)),
-                        frozenset(gitio.tree(config.root, at)))
-                    outcomes = _run_targets(config, at, candidate, targets, diagnostic_context)
-                except Exception as error:
-                    # This group and every group not yet run did not complete, whatever stopped it.
-                    names = ", ".join(entry["path"] for later in order[index:] for entry, _ in groups[later])
-                    raise VitrError(f"The tests of {names} did not complete: "
-                                    f"{type(error).__name__}: {error}") from error
-                finally:
-                    if candidate is not None:
-                        shutil.rmtree(candidate, ignore_errors=True)
-                    candidate = None
-                seconds = time.monotonic() - started
-                for entry, document in members:
-                    entry["test"] = _record_tests(config, document, at, outcomes, seconds, context,
-                                                  uncommitted)["verdict"]
+                entry["test"] = _record_tests(config, document, commit, outcomes, seconds, context,
+                                              uncommitted)["verdict"]
         passed = not result["problems"] and all(not s["problems"] and ("replaced_by" in s or s["test"] == "APPROVED")
                                                           for s in result["specs"])
         result["verdict"] = "APPROVED" if passed else "REJECTED"
