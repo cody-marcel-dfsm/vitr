@@ -154,6 +154,7 @@ def inherited_fds():
 class _Facts:
     def __init__(self, raw, config):
         self.fd, self.directory, self.path = None, None, None
+        self.directory_identity = None
         try:
             if sys.platform.startswith('linux'):
                 writer = os.memfd_create('vitr-execution-source', os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
@@ -172,6 +173,7 @@ class _Facts:
                 self.directory = Path(tempfile.mkdtemp(prefix='execution-source-', dir=parent)).resolve()
                 if self.directory.is_relative_to(Path(json.loads(raw)['candidate_root']).parent):
                     _refuse('INPUT_CHANGED')
+                self.directory_identity = self._directory_identity(self.directory)
                 self.path = self.directory / 'facts.json'
                 writer = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
                 with os.fdopen(writer, 'wb') as stream:
@@ -230,6 +232,10 @@ class _Facts:
             os.close(self.fd)
             self.fd = None
         if self.directory is not None:
+            # Never delete another directory after an external namespace replacement.
+            if (self.directory_identity is not None
+                    and self._directory_identity(self.directory) != self.directory_identity):
+                _refuse('INPUT_CHANGED')
             shutil.rmtree(self.directory)
             self.directory = None
 
