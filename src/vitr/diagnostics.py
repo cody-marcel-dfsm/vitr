@@ -21,7 +21,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from . import actors
+from . import actors, execution_source
 from .canonical import canonical, sha256
 from .errors import VitrError
 
@@ -197,7 +197,7 @@ def run(root, command):
         streams.append(item)
     try:
         process = subprocess.Popen(command, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                   pass_fds=actors.inherited_fds())
+                                   pass_fds=(*actors.inherited_fds(), *execution_source.inherited_fds()))
     except OSError as error:
         for item in streams:
             if item["writer"]:

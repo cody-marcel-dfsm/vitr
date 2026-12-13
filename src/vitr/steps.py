@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from . import __version__, actors, diagnostics, corpus, extensions, gitio, indexes, records, spec as specs
+from . import __version__, actors, diagnostics, execution_source, corpus, extensions, gitio, indexes, records, spec as specs
 from .answer import validate as validate_answer
 from .canonical import canonical, read_json, sha256, utc_now, write_json
 from .config import Config, Policy
@@ -807,13 +807,14 @@ def _run_targets(config: Config, commit: str, candidate: Path, targets: list[str
     os.environ.update(environment)
     try:
         try:
-            with actors.execution(config, candidate, execution.tracked) as capability:
-                if capability is None:
-                    outcomes = gitio.confine(config.root, candidate, run_all)
-                else:
+            with execution_source.execution(config, commit, candidate, environment, execution.code_digest) as source:
+                with actors.execution(config, candidate, execution.tracked) as capability:
                     outcomes = gitio.confine(config.root, candidate, run_all,
-                        additional_read_only=capability.read_only, writable_only=True,
-                        protected_directories=capability.protected_directories)
+                        additional_read_only=(*source.read_only, *(capability.read_only if capability else ())),
+                        writable_only=capability is not None,
+                        protected_directories=(*source.protected_directories,
+                            *(capability.protected_directories if capability else ())),
+                        immutable_files=source.immutable_files)
         except Exception as error:
             evidence = execution.publish()
             if evidence:

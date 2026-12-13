@@ -11,6 +11,7 @@ import os
 import pickle
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -435,6 +436,82 @@ def candidate_environment(root: Path, commit: str, work_tree: Path, index: Path)
     return environment
 
 
+def execution_source_inputs(root: Path, commit: str, files: Path, index: Path,
+                            environment: dict[str, str]) -> dict[str, Any]:
+    """Validate the actual materialized tree and dedicated index before native code runs."""
+    entries = tree_entries(root, commit)
+    expected = {}
+    files = files.resolve(strict=True)
+    for mode, kind, blob, relative in entries:
+        path = Path(relative)
+        if (kind != "blob" or mode not in ("100644", "100755", "120000") or path.is_absolute()
+                or any(part in (".", "..") for part in path.parts) or relative in expected):
+            raise VitrError("Invalid execution source tree")
+        target = files / path
+        if any(parent.is_symlink() for parent in target.parents if parent != files and files in parent.parents):
+            raise VitrError("Execution source parent changed")
+        info = target.lstat()
+        if mode == "120000":
+            if not stat.S_ISLNK(info.st_mode):
+                raise VitrError("Execution source type changed")
+            raw = os.fsencode(os.readlink(target))
+            actual = hashlib.sha1(b"blob %d\0" % len(raw) + raw).hexdigest()
+        else:
+            if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                    or bool(info.st_mode & stat.S_IXUSR) != (mode == "100755")):
+                raise VitrError("Execution source type or mode changed")
+            digest = hashlib.sha1(b"blob %d\0" % info.st_size)
+            descriptor = os.open(target, os.O_RDONLY | os.O_NOFOLLOW)
+            with os.fdopen(descriptor, "rb") as stream:
+                before = os.fstat(stream.fileno())
+                if (before.st_dev, before.st_ino) != (info.st_dev, info.st_ino):
+                    raise VitrError("Execution source identity changed")
+                for chunk in iter(lambda: stream.read(65536), b""):
+                    digest.update(chunk)
+                after = os.fstat(stream.fileno())
+            if (before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (after.st_size, after.st_mtime_ns, after.st_ctime_ns):
+                raise VitrError("Execution source changed during capture")
+            actual = digest.hexdigest()
+        final = target.lstat()
+        if (final.st_dev, final.st_ino, final.st_mode, final.st_size, final.st_mtime_ns, final.st_ctime_ns) != (
+                info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns):
+            raise VitrError("Execution source identity changed during capture")
+        if actual != blob:
+            raise VitrError("Execution source bytes changed")
+        expected[relative] = (mode, blob)
+    present = {p.relative_to(files).as_posix() for p in files.rglob("*") if p.is_symlink() or p.is_file()}
+    if present != set(expected):
+        raise VitrError("Execution source file set changed")
+    info = index.lstat()
+    if index.is_symlink() or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise VitrError("Invalid execution source index")
+    index_before = index.read_bytes()
+    result = subprocess.run(["git", "-C", str(files), "ls-files", "--stage", "-z"],
+                            env={**os.environ, **environment}, capture_output=True)
+    if result.returncode or (result.stdout and not result.stdout.endswith(b"\0")):
+        raise VitrError("Cannot read execution source index")
+    indexed = {}
+    for item in result.stdout.split(b"\0"):
+        if not item:
+            continue
+        meta, relative = item.split(b"\t", 1)
+        mode, blob, stage = meta.decode("ascii").split(" ")
+        name = relative.decode("utf-8")
+        if stage != "0" or name in indexed:
+            raise VitrError("Invalid execution source index entry")
+        indexed[name] = (mode, blob)
+    final = index.lstat()
+    if (indexed != expected or index.read_bytes() != index_before
+            or (final.st_dev, final.st_ino, final.st_mode, final.st_nlink, final.st_size, final.st_mtime_ns, final.st_ctime_ns) != (
+                info.st_dev, info.st_ino, info.st_mode, info.st_nlink, info.st_size, info.st_mtime_ns, info.st_ctime_ns)):
+        raise VitrError("Execution source index changed")
+    tree_id = git(root, "rev-parse", commit + "^{tree}").strip()
+    if not HEX40.fullmatch(tree_id):
+        raise VitrError("Invalid execution source tree identity")
+    return {"tree": tree_id, "index": {"path": str(index.resolve()),
+            "sha256": hashlib.sha256(index_before).hexdigest()}}
+
+
 def repository_paths(root: Path) -> list[Path]:
     """The project's root and every directory its Git repository keeps state in: the Git
     directory, the common directory and the object directories, as the caller's environment names them."""
@@ -463,7 +540,7 @@ def repository_paths(root: Path) -> list[Path]:
     return sorted({path for path in paths if path.exists()})
 
 
-def confine(root: Path, writable: Path, call: Callable[[], Any], *, additional_read_only=(), writable_only=False, protected_directories=()) -> Any:
+def confine(root: Path, writable: Path, call: Callable[[], Any], *, additional_read_only=(), writable_only=False, protected_directories=(), immutable_files=()) -> Any:
     """Run `call` in a forked child where the project's repository can only be read.
 
     The project's root, Git directory, common directory and object directories are read-only in
@@ -477,7 +554,8 @@ def confine(root: Path, writable: Path, call: Callable[[], Any], *, additional_r
     if sys.platform.startswith("linux"):
         apply = _linux_confinement
     elif sys.platform == "darwin":
-        apply = (lambda paths, run: _darwin_confinement(paths, run, writable_only=True, protected_directories=protected_directories)) if writable_only else _darwin_confinement
+        apply = lambda paths, run: _darwin_confinement(paths, run, writable_only=writable_only,
+            protected_directories=protected_directories, immutable_files=immutable_files)
     else:
         raise VitrError(f"Candidate tests need a confinement Vitr supports (Linux or macOS), not {sys.platform}")
     reader, writer = os.pipe()
@@ -591,7 +669,7 @@ def _sandbox_path(path: Path) -> str:
     return '"' + os.path.realpath(path).replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def _darwin_confinement(read_only: list[Path], writable: Path, *, writable_only=False, protected_directories=()) -> None:
+def _darwin_confinement(read_only: list[Path], writable: Path, *, writable_only=False, protected_directories=(), immutable_files=()) -> None:
     profile = ("(version 1)\n(allow default)\n(deny file-write* "
                + " ".join(f"(subpath {_sandbox_path(path)})" for path in read_only)
                + f")\n(allow file-write* (subpath {_sandbox_path(writable)}))\n")
@@ -611,6 +689,13 @@ def _darwin_confinement(read_only: list[Path], writable: Path, *, writable_only=
                 protected.update(p for p in root.parents if p == writable or writable in p.parents)
         profile += ("(deny file-write-unlink file-write-mode file-write-owner file-write-flags "
             + " ".join(f"(literal {_sandbox_path(p)})" for p in sorted(protected)) + ")\n")
+    if immutable_files:
+        # These original single-link inodes have no construction writer. Deny both
+        # namespace aliases and vnode mutation, independently of the writable RUN rule.
+        profile += ("(deny file-write* file-link "
+            + " ".join(f"(literal {_sandbox_path(p)})" for p in immutable_files) + ")\n")
+        profile += ("(deny file-write-unlink file-write-mode file-write-owner file-write-flags "
+            + " ".join(f"(literal {_sandbox_path(p)})" for p in protected_directories) + ")\n")
     library = ctypes.CDLL("/usr/lib/libSystem.B.dylib", use_errno=True)
     library.sandbox_init.argtypes = (ctypes.c_char_p, ctypes.c_uint64, ctypes.POINTER(ctypes.c_char_p))
     error = ctypes.c_char_p()
