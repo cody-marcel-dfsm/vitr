@@ -22,6 +22,7 @@ FAILING = "def add(a, b):\n    return a - b\n"
 @pytest.fixture
 def project():
     sample = Project()
+    sample.root = sample.root.resolve()
     yield sample
     sample.close()
 
@@ -262,8 +263,8 @@ def test_runner_sees_the_candidate_environment_and_the_caller_environment_is_res
                                                               ("ERROR", None)]
     for root, environment in seen:
         assert root.name == "files" and root.parent.parent == project.root / ".vitr" / "runs"
-        assert environment == {**dict.fromkeys(gitio.GIT_REDIRECTS), "GIT_DIR": str(project.root / ".git"),
-                               "GIT_WORK_TREE": str(root), "GIT_INDEX_FILE": str(root.parent / "index")}
+        assert environment == {**dict.fromkeys(gitio.GIT_REDIRECTS), "GIT_DIR": str(project.root.resolve() / ".git"),
+                               "GIT_WORK_TREE": str(root.resolve()), "GIT_INDEX_FILE": str((root.parent / "index").resolve())}
     assert len(seen) == 3 and _no_candidates_left(project)
 
 

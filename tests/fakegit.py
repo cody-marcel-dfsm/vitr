@@ -227,7 +227,7 @@ def _tree_id(files):
 
 def _candidate_environment(repository, commit, work_tree, index):
     index.write_bytes(_index_bytes(repository.files(commit)))
-    return dict(GIT_DIR=str(repository.root / '.git'), GIT_WORK_TREE=str(work_tree), GIT_INDEX_FILE=str(index))
+    return dict(GIT_DIR=str(repository.root / '.git'), GIT_WORK_TREE=str(work_tree.resolve()), GIT_INDEX_FILE=str(index.resolve()))
 
 
 def _execution_source_inputs(repository, commit, files, index, environment):
@@ -253,9 +253,9 @@ def _execution_source_inputs(repository, commit, files, index, environment):
     raw = _index_bytes(expected)
     blobs = {path for path, (mode, _) in expected.items() if mode != '160000'}
     if (present != blobs or index.is_symlink() or index.read_bytes() != raw
-            or environment != dict(GIT_DIR=str(repository.root / '.git'), GIT_WORK_TREE=str(files), GIT_INDEX_FILE=str(index))):
+            or environment != dict(GIT_DIR=str(repository.root / '.git'), GIT_WORK_TREE=str(files.resolve()), GIT_INDEX_FILE=str(index.resolve()))):
         raise VitrError('Unit execution source index or environment changed')
-    return {'tree': _tree_id(expected), 'index': {'path': str(index), 'sha256': hashlib.sha256(raw).hexdigest()}}
+    return {'tree': _tree_id(expected), 'index': {'path': str(index.resolve()), 'sha256': hashlib.sha256(raw).hexdigest()}}
 
 
 def _confine(repository, writable, call, *, additional_read_only=(), writable_only=False,
