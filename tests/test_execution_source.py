@@ -1,0 +1,254 @@
+"""Execution facts are immutable native data; they are never domain authority."""
+import contextlib
+import dataclasses
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from unittest import mock
+
+import pytest
+
+from vitr import config, execution_source as source, gitio, steps
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def document(root=ROOT):
+    candidate = root / '.vitr/runs/declared/files'
+    return dict(kind=source.KIND, execution_id='a' * 32, commit='b' * 40, tree='c' * 40,
+                code_sha256='d' * 64, source_root=str(root), candidate_root=str(candidate),
+                index={'path': str(candidate.parent / 'index'), 'sha256': 'e' * 64},
+                configuration={'path': str(root / 'vitr.toml'), 'sha256': 'f' * 64},
+                git_environment=dict(zip(source.GIT_KEYS, [str(root / '.git'), str(candidate),
+                    str(candidate.parent / 'index'), None, None, None])))
+
+
+def encoded(value=None):
+    return json.dumps(document() if value is None else value).encode()
+
+
+@pytest.mark.parametrize('bad', [b'', b'\xff', b'{}', b'[]', b'{"kind":NaN}',
+    b'{"kind":"x","kind":"y"}', encoded() + b'{}', b' ' * (source.MAX_BYTES + 1)])
+def test_closed_document_refuses_bad_encoding_shape_and_bounds(bad):
+    with pytest.raises(source.ExecutionSourceUnavailable, match='INVALID_DOCUMENT'):
+        source.parse(bad)
+
+
+def test_exact_document_and_path_boundaries():
+    raw = encoded()
+    assert source.parse(raw + b' ' * (source.MAX_BYTES - len(raw))) == document()
+    for key in ('extra', 'kind'):
+        value = document()
+        if key == 'extra': value[key] = 'denied'
+        else: del value[key]
+        with pytest.raises(source.ExecutionSourceUnavailable): source.parse(encoded(value))
+    for key in ('source_root', 'candidate_root'):
+        for bad in ('relative', '/x\0y', '/' + 'x' * 8192):
+            value = document(); value[key] = bad
+            with pytest.raises(source.ExecutionSourceUnavailable): source.parse(encoded(value))
+    value = document(); value['source_root'] = '/' + 'x' * 8191
+    assert source.parse(encoded(value))['source_root'] == value['source_root']
+    for key, bad in [('execution_id', 'a' * 31), ('commit', 'z' * 40), ('tree', None), ('code_sha256', 5)]:
+        value = document(); value[key] = bad
+        with pytest.raises(source.ExecutionSourceUnavailable): source.parse(encoded(value))
+    for key in ('index', 'configuration'):
+        value = document(); value[key]['extra'] = True
+        with pytest.raises(source.ExecutionSourceUnavailable): source.parse(encoded(value))
+    value = document(); value['git_environment']['GIT_NAMESPACE'] = 'denied'
+    with pytest.raises(source.ExecutionSourceUnavailable): source.parse(encoded(value))
+    value = document(); value['git_environment']['GIT_DIR'] = None
+    with pytest.raises(source.ExecutionSourceUnavailable): source.parse(encoded(value))
+    value = document(); value['git_environment']['GIT_ALTERNATE_OBJECT_DIRECTORIES'] = '/a:/b'
+    assert source.parse(encoded(value)) == value
+    value['git_environment']['GIT_ALTERNATE_OBJECT_DIRECTORIES'] = '/a:relative'
+    with pytest.raises(source.ExecutionSourceUnavailable): source.parse(encoded(value))
+
+
+@contextlib.contextmanager
+def backing():
+    owner = source._Facts(encoded(), config.load(ROOT))
+    try: yield owner
+    finally: owner.close()
+
+
+def test_original_readonly_descriptor_and_offset_independence(monkeypatch):
+    with backing() as owner:
+        monkeypatch.setenv(source.VARIABLE, str(owner.fd))
+        assert source.read() == document()
+        assert source.inherited_fds() == (), 'untrusted environment never registers a native-owned FD'
+        duplicate = os.dup(owner.fd)
+        try:
+            os.read(duplicate, 11)
+            offset = os.lseek(owner.fd, 0, os.SEEK_CUR)
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                assert all(value == document() for value in pool.map(lambda _: source.read(), range(32)))
+            assert os.lseek(owner.fd, 0, os.SEEK_CUR) == offset
+            reader = "import os,json;f=int(os.environ['VITR_EXECUTION_SOURCE_FD']);print(json.loads(os.pread(f,65537,0))['execution_id'])"
+            result = subprocess.run([sys.executable, '-I', '-S', '-c', reader], pass_fds=(owner.fd,),
+                                    capture_output=True, text=True, check=True)
+            assert result.stdout.strip() == document()['execution_id']
+            children = []
+            for _ in range(3):
+                pid = os.fork()
+                if pid == 0:
+                    os._exit(0 if source.read() == document() else 1)
+                children.append(pid)
+            assert all(os.waitpid(pid, 0)[1] == 0 for pid in children)
+        finally: os.close(duplicate)
+        owner.check()
+    with pytest.raises(source.ExecutionSourceUnavailable): source.read()
+
+
+def test_descriptor_refusals(monkeypatch, tmp_path):
+    monkeypatch.delenv(source.VARIABLE, raising=False)
+    with pytest.raises(source.ExecutionSourceUnavailable, match='UNAVAILABLE'): source.read()
+    for value in ('-1', 'not-fd', '9' * 100):
+        monkeypatch.setenv(source.VARIABLE, value)
+        with pytest.raises(source.ExecutionSourceUnavailable, match='INVALID_DESCRIPTOR'): source.read()
+    path = tmp_path / 'facts'; path.write_bytes(encoded())
+    for flags in (os.O_RDWR, os.O_WRONLY):
+        fd = os.open(path, flags)
+        try:
+            monkeypatch.setenv(source.VARIABLE, str(fd))
+            with pytest.raises(source.ExecutionSourceUnavailable, match='INVALID_DESCRIPTOR'): source.read()
+        finally: os.close(fd)
+    alias = tmp_path / 'alias'; os.link(path, alias)
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        monkeypatch.setenv(source.VARIABLE, str(fd))
+        with pytest.raises(source.ExecutionSourceUnavailable): source.read()
+    finally: os.close(fd)
+    alias.unlink()
+    path.write_bytes(b'{}')
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        monkeypatch.setenv(source.VARIABLE, str(fd))
+        with pytest.raises(source.ExecutionSourceUnavailable, match='INVALID_DOCUMENT'): source.read()
+    finally: os.close(fd)
+
+
+def test_actual_kernel_backing_cannot_be_mutated_or_aliased():
+    """Run actual OS confinement; no mocked platform or fake repository supplies this result."""
+    parent = ROOT / 'Vault/tmp/ada-native-execution-context'; parent.mkdir(parents=True, exist_ok=True)
+    run = Path(tempfile.mkdtemp(prefix='kernel-', dir=parent))
+    try:
+        with backing() as owner:
+            def probe():
+                denied = []
+                def attack(name, action):
+                    try: action()
+                    except OSError: denied.append(name)
+                    else: raise AssertionError(name + ' mutated immutable facts')
+                attack('write', lambda: os.write(owner.fd, b'x'))
+                attack('pwrite', lambda: os.pwrite(owner.fd, b'x', 0))
+                attack('truncate', lambda: os.ftruncate(owner.fd, 0))
+                alias = ('/proc/self/fd/' if sys.platform.startswith('linux') else '/dev/fd/') + str(owner.fd)
+                def reopen():
+                    fd = os.open(alias, os.O_RDWR)
+                    try: os.pwrite(fd, b'x', 0)
+                    finally: os.close(fd)
+                attack('fd-reopen-mutation', reopen)
+                if owner.path is not None:
+                    attack('path-reopen', lambda: os.open(owner.path, os.O_RDWR))
+                    attack('hardlink', lambda: os.link(owner.path, run / 'alias'))
+                    attack('chmod', lambda: os.chmod(owner.path, 0o600))
+                    attack('unlink', lambda: owner.path.unlink())
+                    attack('rename-file', lambda: os.rename(owner.path, run / 'moved'))
+                    attack('rename-directory', lambda: os.rename(owner.directory, run / 'moved-directory'))
+                    attack('symlink-replacement', lambda: owner.path.symlink_to(run / 'other'))
+                    attack('flags', lambda: os.chflags(owner.path, 0))
+                else:
+                    attack('hardlink-fd', lambda: os.link(alias, run / 'alias'))
+                    seals = fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW | fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_SEAL
+                    assert fcntl.fcntl(owner.fd, fcntl.F_GET_SEALS) & seals == seals
+                    attack('remove-seals', lambda: fcntl.fcntl(owner.fd, fcntl.F_ADD_SEALS, 0))
+                (run / 'ordinary-output').write_text('ordinary native run permissions retained')
+                assert os.pread(owner.fd, source.MAX_BYTES + 1, 0) == encoded()
+                return denied
+            result = gitio.confine(ROOT, run, probe, additional_read_only=owner.read_only,
+                protected_directories=owner.protected_directories, immutable_files=owner.immutable_files)
+            assert len(result) >= 6
+            assert (run / 'ordinary-output').read_text() == 'ordinary native run permissions retained'
+            owner.check()
+    finally: shutil.rmtree(run)
+
+
+def test_real_native_entry_with_and_without_profiles(monkeypatch):
+    cfg = config.load(ROOT)
+    commit = gitio.resolve(ROOT, 'HEAD')
+    for profiles in (False, True):
+        selected = cfg if profiles else dataclasses.replace(cfg, actors={})
+        candidate = steps._candidate_copy(selected, commit)
+        seen = candidate / 'observed.json'
+        def runner(config, target):
+            # This callback executes in the genuine confined runner child.
+            actual = source.read()
+            assert actual['commit'] == commit and actual['candidate_root'] == str(config.root)
+            assert source.inherited_fds() and actual['source_root'] == str(ROOT)
+            # The subprocess has no optional Vitr/application import.
+            from vitr import diagnostics
+            script = "import os,json;f=int(os.environ['VITR_EXECUTION_SOURCE_FD']);print(json.loads(os.pread(f,65537,0))['commit'])"
+            result = diagnostics.run(config.root, [sys.executable, '-I', '-S', '-c', script])
+            assert result['outcome'] == 'passed' and commit in result['output']
+            seen.write_text(json.dumps(actual))
+            return {'outcome': 'passed'}
+        try:
+            before = os.environ.get(source.VARIABLE)
+            with mock.patch('vitr.extensions.runner', return_value=runner):
+                outcomes = steps._run_targets(selected, commit, candidate, ['tests/facts'])
+            assert outcomes['tests/facts']['outcome'] == 'passed'
+            assert json.loads(seen.read_text())['commit'] == commit
+            assert os.environ.get(source.VARIABLE) == before and source.inherited_fds() == ()
+        finally: shutil.rmtree(candidate)
+
+
+def test_producer_rejects_materialization_index_and_configuration_drift():
+    cfg = config.load(ROOT); commit = gitio.resolve(ROOT, 'HEAD')
+    candidate = steps._candidate_copy(cfg, commit)
+    try:
+        environment = gitio.candidate_environment(ROOT, commit, candidate / 'files', candidate / 'index')
+        selected = candidate / 'files/README.md'
+        raw = selected.read_bytes(); selected.write_bytes(raw + b'changed')
+        with pytest.raises(Exception, match='Execution source bytes changed'):
+            with source.execution(cfg, commit, candidate, environment, 'a' * 64): pass
+        selected.write_bytes(raw)
+        index = candidate / 'index'; original = index.read_bytes(); index.write_bytes(b'bad-index')
+        with pytest.raises(Exception, match='execution source index'):
+            with source.execution(cfg, commit, candidate, environment, 'a' * 64): pass
+        index.write_bytes(original)
+        with pytest.raises(source.ExecutionSourceUnavailable, match='INPUT_CHANGED'):
+            with source.execution(dataclasses.replace(cfg, configuration_sha256='0' * 64),
+                                  commit, candidate, environment, 'a' * 64): pass
+        assert source.inherited_fds() == ()
+    finally: shutil.rmtree(candidate)
+
+
+def test_scoped_nested_source_context_restores_original_and_refuses_forged_registration(monkeypatch):
+    cfg = config.load(ROOT); commit = gitio.resolve(ROOT, 'HEAD')
+    first, second = (steps._candidate_copy(cfg, commit) for _ in range(2))
+    monkeypatch.setenv(source.VARIABLE, 'caller-value')
+    try:
+        env1 = gitio.candidate_environment(ROOT, commit, first / 'files', first / 'index')
+        env2 = gitio.candidate_environment(ROOT, commit, second / 'files', second / 'index')
+        with source.execution(cfg, commit, first, env1, 'a' * 64):
+            outer, locator = source.read(), os.environ[source.VARIABLE]
+            with pytest.raises(RuntimeError, match='controlled failure'):
+                with source.execution(cfg, commit, second, env2, 'a' * 64):
+                    inner = source.read()
+                    assert inner['execution_id'] != outer['execution_id']
+                    assert inner['candidate_root'] != outer['candidate_root']
+                    raise RuntimeError('controlled failure')
+            assert os.environ[source.VARIABLE] == locator and source.read() == outer
+            monkeypatch.setenv(source.VARIABLE, '12345')
+            with pytest.raises(source.ExecutionSourceUnavailable, match='INPUT_CHANGED'): source.inherited_fds()
+            monkeypatch.setenv(source.VARIABLE, locator)
+        assert os.environ[source.VARIABLE] == 'caller-value' and source.inherited_fds() == ()
+    finally:
+        shutil.rmtree(first); shutil.rmtree(second)

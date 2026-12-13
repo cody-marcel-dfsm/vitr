@@ -98,3 +98,20 @@ Commit the successor with the integrated source, run `vitr test Vault/specs/port
 Range checks authenticate every participating seal, obligation and graph edge, then require source-base objects for active sinks. Retired predecessor bases remain immutable historical context and need no source objects; retired nodes execute no tests or source comparisons. Standalone verification and all proposal/review admission stay strict. The caller selects its authoritative published ancestor and owns publication policy; Vitr fetches no remote or credentials.
 
 Native CLI engines deliver large review inputs through verified readonly local chunks while retaining the complete original prompt and exact trusted instructions. Small inputs and MCP keep their existing shape. [Prompt delivery](Vault/docs/design/review-process.md#prompt-delivery) documents the content bindings and unchanged reviewer authority.
+
+
+### Immutable native execution source
+
+Native Linux and Darwin tests, including runs without actor profiles, receive one original
+read-only facts descriptor in `VITR_EXECUTION_SOURCE_FD`. Its bounded
+`vitr-execution-source/1` document identifies the executing commit/tree/index and original
+configuration while canonical HEAD may advance independently. Read with stdlib `os.pread`,
+or use `vitr.execution_source.read()`; ordinary nested source observers explicitly forward
+the original FD. [The complete contract](Vault/docs/design/review-process.md#native-execution-source-facts)
+defines strict parsing, actual OS backing protection, lifetime and consumer verification.
+
+These facts supply no independent launcher attestation or application authority.
+`code_sha256` is opaque Vitr execution provenance, distinct from a consumer's own verified
+source closure; original host configuration provenance is likewise distinct from consumed
+C1 configuration. Consumers retain current data, role/revocation and publication CAS checks.
+Strict actor FD3/lease, wire and runtime grants remain unchanged.

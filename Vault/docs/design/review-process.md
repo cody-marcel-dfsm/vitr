@@ -699,3 +699,109 @@ The reader may batch one, two or four bounded pages (at most32768 encoded bytes)
 New delivery manifests bind the active ask/propose/review enum from the native Prompt constructor resource, never from data. The trusted bootstrap states only that active phase's input/output responsibilities; legacy manifests remain readable. Proposal implementation/specification outputs are future work, while source review inspects the committed implementation and evaluates bound native execution evidence.
 
 The review source cwd is the committed candidate; corpus_root provides governing knowledge and delivery files transport captured input. Prior ignored working records are separate evidence and create no extra source checkout requirement when current source/provided raw evidence suffice. Proposal context inspects existing source for a future plan; future files may be absent. An unfinished semantic assessment remains INCOMPLETE even after full transport reading; identify the real unfinished work instead of falsely declaring available current source missing.
+
+
+## Native execution source facts
+
+Every native `test` and `check` target execution on Linux and Darwin constructs one
+`vitr-execution-source/1` document before runner code executes. This includes runs
+without actor profiles. `steps._run_targets` owns the original commit and configuration;
+`execution_source.py` owns immutable backing, parsing, scoped registration and cleanup;
+`gitio.py` validates materialized files and the captured index and applies the existing
+native confinement with narrow additional backing protection. Source review consumes
+bound test evidence; it acquires no new automatic test phase.
+
+The public interaction is an original inherited **O_RDONLY regular-file descriptor**, located
+by `VITR_EXECUTION_SOURCE_FD`, read with `os.pread`. It adds no request socket, broker,
+command, acknowledgement, lease or process. `vitr.execution_source.read()` returns the
+closed dictionary or raises `ExecutionSourceUnavailable` with `UNAVAILABLE`,
+`INVALID_DESCRIPTOR`, `INVALID_DOCUMENT` or `INPUT_CHANGED`. The public parser is
+`vitr.execution_source.parse(bytes)`; descriptor/document validation alone attests no issuer.
+Another interpreter may implement this identical contract using only its standard library;
+early source observers need no optional Vitr or application import.
+
+The complete object has exactly these keys and nested keys:
+
+```json
+{
+  "kind": "vitr-execution-source/1",
+  "execution_id": "<32 lowercase hex characters>",
+  "commit": "<40 lowercase hex characters>",
+  "tree": "<40 lowercase hex characters>",
+  "code_sha256": "<64 lowercase hex characters>",
+  "source_root": "<absolute original project root>",
+  "candidate_root": "<absolute executing captured files root>",
+  "index": {"path": "<absolute dedicated captured index>", "sha256": "<64 lowercase hex characters>"},
+  "configuration": {"path": "<absolute originally loaded vitr.toml>", "sha256": "<64 lowercase hex characters>"},
+  "git_environment": {
+    "GIT_DIR": "<normalized absolute Git directory>",
+    "GIT_WORK_TREE": "<candidate_root>",
+    "GIT_INDEX_FILE": "<index.path>",
+    "GIT_COMMON_DIR": null,
+    "GIT_OBJECT_DIRECTORY": null,
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES": null
+  }
+}
+```
+
+The six Git keys are always present; null means absent in the effective captured environment.
+The first three are required values. Present optional directory values are normalized absolute
+paths. Alternate object directories retain their ordered platform-path-separated list of
+normalized absolute entries. These fields describe the existing Git environment; they grant
+no read roots. The parent retains original raw `config.load` configuration SHA256 and refuses
+missing provenance or changed configuration before admission.
+
+The whole UTF-8 document is bounded at 65,536 bytes; each path/Git value is bounded at 8,192
+UTF-8 bytes. Reject duplicate/extra/missing keys at every level, invalid UTF-8, NUL, trailing
+content, nonfinite/wrong types, malformed hashes and relative paths. Hash sizes above are exact.
+A reader first checks `fstat` for a bounded regular file and `F_GETFL & O_ACCMODE == O_RDONLY`,
+then uses `os.pread(fd, size + 1, 0)`, requires exactly `size` bytes and unchanged device/inode,
+mode/link count/size/mtime/ctime before and after, and parses strictly. File backing has one
+link; anonymous Linux backing has zero links and all WRITE/GROW/SHRINK/SEAL kernel seals.
+Readers retain this original descriptor or its duplicate and never reopen a pathname, seek or
+consume the shared offset. Concurrent threads, forked readers and explicitly forwarded exec
+children therefore read independently. An environment locator cannot register a different
+native-owned descriptor; `inherited_fds()` returns only the core's scoped registration.
+
+Linux uses sealed anonymous memory and retains a read-only descriptor after closing the
+construction writer. Kernel seals prevent mutation even through a writable `/proc/self/fd`
+reopen. Darwin uses a private single-link parent-owned sibling outside the writable candidate
+run, under the project's existing read-only protection, with narrow backing/link and ancestor
+namespace denials after writable-run rules. Actual native tests exercise path/FD writable
+reopen and mutation, hardlink aliases, chmod/flags, truncation, rename/unlink and namespace
+replacement. Permission bits, O_RDONLY and final hashes alone do not satisfy immutability.
+Inability to establish preventive protection is an execution error. Parent integrity checks
+remain active through completion; cleanup closes original handles and removes owned backing.
+This protection preserves ordinary runner permissions outside the facts backing.
+
+`diagnostics.run` forwards the original scoped facts FD alongside the existing actor endpoint.
+A source observer's nested subprocess explicitly preserves the locator and includes that same
+facts FD in `pass_fds`; it reads before application imports. Genuine nested native executions
+receive fresh execution IDs and restore their parent's descriptor registration and environment
+on every exit. Caller values are masked at entry and restored after success, exception or
+cancellation. Closed/stale/broken advertised native context refuses before application imports
+or network; it never falls through to HEAD, a standalone mode, another reader or direct execution.
+Standalone invocation must be admitted independently before native context handling.
+
+These are descriptive facts inside the already trusted native launch lineage, **without
+independent arbitrary-launcher attestation**. An arbitrary same-user launcher can manufacture
+FDs, JSON and matching environment. No metadata field supplies a principal, organization/role,
+current-source grant, provider readiness, source-GO receipt or publication permission.
+
+Consumers independently bind `candidate_root` to actual executing source; verify complete index
+entries, modes/types/blobs and index hash against C1/tree; verify source-root/repository mapping
+and original configuration provenance; and verify every consumed raw source, executable mode,
+actual loader/module origin and loaded-code/configuration closure at meaningful use boundaries.
+`code_sha256` is Vitr's original assessment/execution code digest, an **opaque producer provenance
+value**: consumers never guess its private preimage or equate it to their own closure digest.
+`configuration` identifies the original host Vitr configuration; it is distinct from a consumer's
+consumed C1 configuration closure, which the consumer checks independently. Canonical HEAD may
+advance to C2 while execution remains C1. Current data, actual user/grant/revocation authority and
+source/publication CAS remain separately live and can deny genuine current effect drift.
+The facts do not make the entire writable candidate immutable.
+
+Strict actors retain their existing closed command wire, single SCM_RIGHTS domain lease, FD3,
+profile/runtime roots, sandbox, time/output limits and cleanup. Their closed child environment
+and descriptor set omit the facts locator/FD. Ordinary runners and source-observer descendants
+are the initial consumers; no strict-actor metadata-slot extension is provided. Existing public
+result, receipt and specification versions are unchanged.
