@@ -414,3 +414,117 @@ def test_missing_native_stdlib_primitive_preserves_module_import(monkeypatch):
         module._read_fd(0)
     with pytest.raises(module.ExecutionSourceUnavailable, match='UNAVAILABLE'):
         with module.execution(None, None, None, None, None): pass
+    script = """import builtins,sys
+sys.path.insert(0,sys.argv[1])
+original=builtins.__import__
+def no_fcntl(name,*args,**kwargs):
+ if name=='fcntl':raise ImportError('controlled unavailable native primitive')
+ return original(name,*args,**kwargs)
+builtins.__import__=no_fcntl
+from pathlib import Path
+from vitr import cli,mcp,config,steps,execution_source
+assert callable(steps.ask) and callable(steps.verify) and mcp.TOOLS
+assert config.load(Path(sys.argv[2])).name=='vitr'
+try: cli.main(['--version'])
+except SystemExit as error: assert error.code==0
+else: raise AssertionError('version did not exit')
+try:
+ with execution_source.execution(None,None,None,None,None):pass
+except execution_source.ExecutionSourceUnavailable as error: assert error.reason=='UNAVAILABLE'
+else:raise AssertionError('unsupported native execution admitted')
+print('ORDINARY_MODULES_OK')
+"""
+    result = subprocess.run([sys.executable, '-c', script, str(Path(source.__file__).parents[1]), str(ROOT)],
+                            capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert 'ORDINARY_MODULES_OK' in result.stdout
+
+
+def test_gitlink_materialization_and_exact_index_binding(tmp_path, monkeypatch):
+    """Production materializer/validator with controlled parent-tree metadata, no submodule object."""
+    from types import SimpleNamespace
+    from vitr.errors import VitrError
+    files = tmp_path / 'files'; index = tmp_path / 'index'
+    oid, tree_id = 'a' * 40, 'b' * 40
+    entries = [('160000', 'commit', oid, 'vendor/module')]
+    def no_blobs(_):
+        raise AssertionError('gitlink commit must never be opened or fetched')
+    gitio.write_entries(entries, tmp_path, files, no_blobs)
+    index.write_bytes(b'controlled parent index')
+    monkeypatch.setattr(gitio, 'tree_entries', lambda *_: entries)
+    def git(root, *args, **kwargs):
+        assert args == ('rev-parse', 'c' * 40 + '^{tree}')
+        return tree_id + '\n'
+    monkeypatch.setattr(gitio, 'git', git)
+    listing = [b'160000 ' + oid.encode() + b' 0\tvendor/module\0']
+    def command(argv, **kwargs):
+        assert argv == ['git', '-C', str(files), 'ls-files', '--stage', '-z']
+        return SimpleNamespace(returncode=0, stdout=listing[0])
+    monkeypatch.setattr(gitio.subprocess, 'run', command)
+    env = dict(GIT_DIR=str(tmp_path / '.git'), GIT_WORK_TREE=str(files), GIT_INDEX_FILE=str(index))
+    validate = lambda: gitio.execution_source_inputs(tmp_path, 'c' * 40, files, index, env)
+    assert validate() == {'tree': tree_id, 'index': {'path': str(index),
+        'sha256': hashlib.sha256(index.read_bytes()).hexdigest()}}
+    listing[0] = b'160000 ' + b'd' * 40 + b' 0\tvendor/module\0'
+    with pytest.raises(VitrError, match='index changed'): validate()
+    listing[0] = b'160000 ' + oid.encode() + b' 1\tvendor/module\0'
+    with pytest.raises(VitrError, match='index entry'): validate()
+    listing[0] = b'160000 ' + oid.encode() + b' 0\tvendor/module\0'
+    target = files / 'vendor/module'
+    (target / 'unexpected').write_text('not an uninitialized gitlink')
+    with pytest.raises(VitrError, match='gitlink materialization'): validate()
+    (target / 'unexpected').unlink(); target.rmdir(); target.write_text('wrong type')
+    with pytest.raises(VitrError, match='gitlink materialization'): validate()
+    target.unlink(); target.symlink_to(tmp_path, target_is_directory=True)
+    with pytest.raises(VitrError, match='gitlink materialization'): validate()
+    target.unlink(); target.mkdir()
+    for invalid in [('100644', 'commit', oid, 'vendor/module'),
+                    ('160000', 'blob', oid, 'vendor/module'),
+                    ('160000', 'commit', 'z' * 40, 'vendor/module')]:
+        entries[:] = [invalid]
+        with pytest.raises(VitrError, match='Invalid execution source tree'): validate()
+
+
+def test_original_test_and_check_targets_execute_with_captured_gitlink():
+    """The existing unit Git owner models stage-0 gitlinks; this is no kernel/authority receipt."""
+    from helpers import Project, ScriptedEngine, proposal_answer
+    project = Project()
+    try:
+        oid = 'a' * 40
+        (project.root / 'vendor/module').mkdir(parents=True)
+        project.repository.gitlinks['vendor/module'] = oid
+        with ScriptedEngine(proposal_answer()).patch():
+            proposed = steps.propose(project.config(), 'Controlled gitlink fixture.', 'claude')
+        assert proposed['verdict'] == 'APPROVED', proposed
+        base = project.head(); commit = project.commit('existing target with gitlink')
+        assert not gitio.exists(project.root, oid), 'the foreign commit object is absent'
+        assert ('160000', 'commit', oid, 'vendor/module') in gitio.tree_entries(project.root, commit)
+        tested = steps.test(project.config(), Path(proposed['spec']))
+        assert tested['verdict'] == 'APPROVED', tested
+        checked = steps.check(project.config(), base)
+        assert checked['verdict'] == 'APPROVED', checked
+        assert project.head() == commit and not list((project.root / 'vendor/module').iterdir())
+    finally: project.close()
+
+
+def test_real_captured_index_refresh_preserves_uninitialized_gitlink(tmp_path):
+    """Use the existing repository and an owned index only; no object/ref/submodule writes."""
+    commit = gitio.resolve(NATIVE_ROOT, 'HEAD')
+    files, index = tmp_path / 'files', tmp_path / 'index'
+    gitio.materialize(NATIVE_ROOT, commit, files)
+    environment = gitio.candidate_environment(NATIVE_ROOT, commit, files, index)
+    env = {**os.environ, **environment}
+    oid = hashlib.sha1(b'vitr controlled absent submodule fixture').hexdigest()
+    absent = subprocess.run(['git', '-C', str(files), 'cat-file', '-e', oid + '^{commit}'],
+                            env=env, capture_output=True)
+    assert absent.returncode != 0
+    relative = 'controlled-uninitialized-module'
+    (files / relative).mkdir()
+    for args in [('update-index', '--add', '--cacheinfo', '160000,' + oid + ',' + relative),
+                 ('-c', 'core.splitIndex=false', '-c', 'core.fsmonitor=false', 'update-index', '-q', '--refresh')]:
+        result = subprocess.run(['git', '-C', str(files), *args], env=env, capture_output=True)
+        assert result.returncode == 0, result.stderr.decode(errors='replace')
+    result = subprocess.check_output(['git', '-C', str(files), 'ls-files', '--stage', '-z', '--', relative], env=env)
+    assert result == b'160000 ' + oid.encode() + b' 0\t' + relative.encode() + b'\0'
+    assert gitio.resolve(NATIVE_ROOT, 'HEAD') == commit
+    assert not list((files / relative).iterdir())

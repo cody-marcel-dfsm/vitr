@@ -32,6 +32,15 @@ def blob_id(content: bytes) -> str:
     return hashlib.sha1(b"blob %d\0" % len(content) + content).hexdigest()
 
 
+def entry_id(mode, content):
+    if mode == '160000':
+        value = content.decode('ascii')
+        if not gitio.HEX40.fullmatch(value):
+            raise VitrError('Invalid unit gitlink OID')
+        return value
+    return blob_id(content)
+
+
 class Repository:
     def __init__(self, root: Path):
         self.root = Path(root).resolve()
@@ -39,6 +48,7 @@ class Repository:
         self.order: list[str] = []
         self.parents: dict[str, list[str]] = {}
         self.messages: dict[str, str] = {}
+        self.gitlinks: dict[str, str] = {}
         _REPOSITORIES[self.root] = self
 
     def close(self) -> None:
@@ -82,12 +92,16 @@ class Repository:
                     files[relative] = (mode, path.read_bytes())
             names[:] = [n for n in names if not os.path.islink(os.path.join(directory, n))
                         and not self._pruned(Path(directory, n).relative_to(self.root).as_posix(), tracked)]
+        for relative, oid in self.gitlinks.items():
+            target = self.root / relative
+            if target.is_dir() and not target.is_symlink() and not any(target.iterdir()):
+                files[relative] = ('160000', oid.encode('ascii'))
         return files
 
     def commit(self, message: str) -> str:
         files = self.working()
         parent = self.order[-1] if self.order else ""
-        listing = "".join(f"{mode} {blob_id(content)} {path}\n" for path, (mode, content) in sorted(files.items()))
+        listing = "".join(f"{mode} {entry_id(mode, content)} {path}\n" for path, (mode, content) in sorted(files.items()))
         sha = hashlib.sha1(f"{parent}\n{len(self.order)}\n{message}\n{listing}".encode()).hexdigest()
         self.commits[sha] = files
         self.parents[sha] = [parent] if parent else []
@@ -143,7 +157,7 @@ class Repository:
         return self.commits[commit]
 
     def tree(self, commit: str) -> dict[str, str]:
-        return {path: blob_id(content) for path, (_mode, content) in self.files(commit).items()}
+        return {path: entry_id(mode, content) for path, (mode, content) in self.files(commit).items() if mode != "160000"}
 
     def show(self, commit: str, path: str) -> bytes:
         files = self.files(commit)
@@ -165,8 +179,9 @@ class Repository:
         return "".join(out)
 
     def write(self, commit: str, destination: Path) -> None:
-        entries = [(mode, "blob", blob_id(content), path) for path, (mode, content) in self.files(commit).items()]
-        contents = {blob_id(content): content for _mode, content in self.files(commit).values()}
+        entries = [(mode, "commit" if mode == "160000" else "blob", entry_id(mode, content), path)
+                   for path, (mode, content) in self.files(commit).items()]
+        contents = {entry_id(mode, content): content for mode, content in self.files(commit).values() if mode != "160000"}
         gitio.write_entries(entries, self.root, Path(destination), lambda blobs: {b: contents[b] for b in blobs})
 
     def uncommitted(self, include, exclude) -> list[str]:
@@ -186,7 +201,7 @@ def _index_bytes(files):
     for path, (mode, content) in sorted(files.items()):
         name = path.encode('utf-8')
         item = struct.pack('>10I20sH', 0, 0, 0, 0, 0, 0, int(mode, 8), 0, 0, len(content),
-                           bytes.fromhex(blob_id(content)), min(len(name), 4095)) + name + b'\0'
+                           bytes.fromhex(entry_id(mode, content)), min(len(name), 4095)) + name + b'\0'
         body.extend(item + b'\0' * (-len(item) % 8))
     body.extend(hashlib.sha1(body).digest())
     return bytes(body)
@@ -199,7 +214,7 @@ def _tree_id(files):
         parts = path.split('/')
         for part in parts[:-1]:
             current = current.setdefault(part, {})
-        current[parts[-1]] = (mode, bytes.fromhex(blob_id(content)))
+        current[parts[-1]] = (mode, bytes.fromhex(entry_id(mode, content)))
     def tree(node):
         body = bytearray()
         for name in sorted(node, key=lambda name: (name + ('/' if isinstance(node[name], dict) else '')).encode()):
@@ -220,6 +235,10 @@ def _execution_source_inputs(repository, commit, files, index, environment):
     expected = repository.files(commit)
     for relative, (mode, content) in expected.items():
         target = files / relative
+        if mode == '160000':
+            if not target.is_dir() or target.is_symlink() or any(target.iterdir()):
+                raise VitrError('Unit execution source gitlink changed')
+            continue
         if mode == '120000':
             actual = os.fsencode(os.readlink(target)) if target.is_symlink() else None
         else:
@@ -232,7 +251,8 @@ def _execution_source_inputs(repository, commit, files, index, environment):
             raise VitrError('Unit execution source bytes changed')
     present = {p.relative_to(files).as_posix() for p in files.rglob('*') if p.is_file() or p.is_symlink()}
     raw = _index_bytes(expected)
-    if (present != set(expected) or index.is_symlink() or index.read_bytes() != raw
+    blobs = {path for path, (mode, _) in expected.items() if mode != '160000'}
+    if (present != blobs or index.is_symlink() or index.read_bytes() != raw
             or environment != dict(GIT_DIR=str(repository.root / '.git'), GIT_WORK_TREE=str(files), GIT_INDEX_FILE=str(index))):
         raise VitrError('Unit execution source index or environment changed')
     return {'tree': _tree_id(expected), 'index': {'path': str(index), 'sha256': hashlib.sha256(raw).hexdigest()}}
@@ -264,7 +284,7 @@ def install():
         "exists": _serve("exists", lambda r, commit: commit in r.commits),
         "tree": _serve("tree", Repository.tree),
         "tree_entries": _serve("tree_entries", lambda r, commit:
-                               [(mode, "blob", blob_id(content), path)
+                               [(mode, "commit" if mode == "160000" else "blob", entry_id(mode, content), path)
                                 for path, (mode, content) in r.files(commit).items()]),
         "show": _serve("show", Repository.show),
         "diff": _serve("diff", Repository.diff),

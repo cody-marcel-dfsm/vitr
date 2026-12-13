@@ -440,17 +440,26 @@ def execution_source_inputs(root: Path, commit: str, files: Path, index: Path,
                             environment: dict[str, str]) -> dict[str, Any]:
     """Validate the actual materialized tree and dedicated index before native code runs."""
     entries = tree_entries(root, commit)
-    expected = {}
+    expected, gitlinks = {}, {}
     files = files.resolve(strict=True)
     for mode, kind, blob, relative in entries:
         path = Path(relative)
-        if (kind != "blob" or mode not in ("100644", "100755", "120000") or path.is_absolute()
+        if ((kind, mode) not in (("blob", "100644"), ("blob", "100755"), ("blob", "120000"), ("commit", "160000"))
+                or not HEX40.fullmatch(blob) or not path.parts or path.is_absolute()
                 or any(part in (".", "..") for part in path.parts) or relative in expected):
             raise VitrError("Invalid execution source tree")
         target = files / path
         if any(parent.is_symlink() for parent in target.parents if parent != files and files in parent.parents):
             raise VitrError("Execution source parent changed")
         info = target.lstat()
+        if kind == "commit":
+            # Existing materialization represents a gitlink by an empty directory.
+            # Its commit OID belongs to another repository and need not be local.
+            if not stat.S_ISDIR(info.st_mode) or any(target.iterdir()):
+                raise VitrError("Execution source gitlink materialization changed")
+            gitlinks[relative] = info
+            expected[relative] = (mode, blob)
+            continue
         if mode == "120000":
             if not stat.S_ISLNK(info.st_mode):
                 raise VitrError("Execution source type changed")
@@ -480,8 +489,15 @@ def execution_source_inputs(root: Path, commit: str, files: Path, index: Path,
             raise VitrError("Execution source bytes changed")
         expected[relative] = (mode, blob)
     present = {p.relative_to(files).as_posix() for p in files.rglob("*") if p.is_symlink() or p.is_file()}
-    if present != set(expected):
+    if present != set(expected) - set(gitlinks):
         raise VitrError("Execution source file set changed")
+    for relative, before in gitlinks.items():
+        target = files / relative
+        after = target.lstat()
+        if (not stat.S_ISDIR(after.st_mode) or any(target.iterdir())
+                or (before.st_dev, before.st_ino, before.st_mode, before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (
+                    after.st_dev, after.st_ino, after.st_mode, after.st_size, after.st_mtime_ns, after.st_ctime_ns)):
+            raise VitrError("Execution source gitlink identity changed")
     info = index.lstat()
     if index.is_symlink() or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
         raise VitrError("Invalid execution source index")
