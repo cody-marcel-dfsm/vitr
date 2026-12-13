@@ -115,3 +115,10 @@ These facts supply no independent launcher attestation or application authority.
 source closure; original host configuration provenance is likewise distinct from consumed
 C1 configuration. Consumers retain current data, role/revocation and publication CAS checks.
 Strict actor FD3/lease, wire and runtime grants remain unchanged.
+
+Hosted Ubuntu CI fetches the selected commit and its parent for the C1/C2 tests. Each existing
+core/chroma job gives only its exact setup-python executable a temporary AppArmor `userns`
+profile, verifies real unprivileged repository-readonly/run-writable confinement, runs the
+complete existing suite, and removes its owned profile. Global namespace restrictions remain
+unchanged. Production hosts retain the normal supported-confinement requirement and explicit
+ERROR when it cannot be established.

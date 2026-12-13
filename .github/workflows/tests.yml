@@ -16,12 +16,94 @@ jobs:
         python-version: ["3.11", "3.13"]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+      - &native-profile
+        name: Admit the exact CI interpreter to native user namespaces
+        shell: bash
+        run: |
+          python - <<'PYTHON'
+          import hashlib, json, os, re, subprocess, sys
+          from pathlib import Path
+
+          parts = [os.environ[key] for key in ('GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT', 'GITHUB_JOB')]
+          assert all(re.fullmatch(r'[A-Za-z0-9_-]+', part) for part in parts)
+          name = 'vitr-ci-' + '-'.join(parts)
+          executable = Path(sys.executable).resolve(strict=True)
+          assert executable.is_file() and not any(c in str(executable) for c in '*?[]{}\\\n\r')
+          policy = Path('/etc/apparmor.d') / name
+          loaded = subprocess.check_output(['sudo', 'cat', '/sys/kernel/security/apparmor/profiles'], text=True)
+          assert not any(line.split(' ', 1)[0] == name for line in loaded.splitlines()), 'CI profile name already loaded'
+          body = ('abi <abi/4.0>,\ninclude <tunables/global>\nprofile ' + name + ' '
+                  + json.dumps(str(executable)) + ' flags=(unconfined) {\n  userns,\n}\n')
+          create = "import os,sys; fd=os.open(sys.argv[1],os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o644); stream=os.fdopen(fd,'wb'); stream.write(sys.stdin.buffer.read()); stream.flush(); os.fsync(stream.fileno()); stream.close()"
+          subprocess.run(['sudo', '--', str(executable), '-I', '-S', '-c', create, str(policy)], input=body, text=True, check=True)
+          with open(os.environ['GITHUB_ENV'], 'a') as output:
+              output.write('VITR_CI_PROFILE=' + name + '\nVITR_CI_PROFILE_SHA256=' + hashlib.sha256(body.encode()).hexdigest() + '\n')
+          subprocess.run(['sudo', 'apparmor_parser', '-r', str(policy)], check=True)
+          print(json.dumps({'interpreter': str(executable), 'profile': name}))
+          PYTHON
       - run: python -m pip install -e .
       - run: python -m pip install pytest
+      - &native-preflight
+        name: Verify actual unprivileged native confinement
+        shell: bash
+        run: |
+          python - <<'PYTHON'
+          import errno, json, os, platform, tempfile
+          from pathlib import Path
+          from vitr import gitio
+
+          assert os.geteuid() != 0, 'Native tests must remain unprivileged'
+          profile = Path('/proc/self/attr/current').read_text().strip()
+          assert profile.split(' ', 1)[0] == os.environ['VITR_CI_PROFILE'], profile
+          restriction = Path('/proc/sys/kernel/apparmor_restrict_unprivileged_userns').read_text().strip()
+          print(json.dumps({'kernel': platform.release(), 'profile': profile, 'userns_restriction': restriction}))
+          root = Path.cwd().resolve()
+          scratch = root / 'Vault/tmp'
+          scratch.mkdir(parents=True, exist_ok=True)
+          with tempfile.TemporaryDirectory(prefix='ci-confinement-', dir=scratch) as directory:
+              writable = Path(directory)
+              def probe():
+                  (writable / 'allowed').write_text('native writable run')
+                  try:
+                      descriptor = os.open(root / 'vitr.toml', os.O_WRONLY)
+                  except OSError as error:
+                      assert error.errno in (errno.EROFS, errno.EACCES, errno.EPERM), error
+                  else:
+                      os.close(descriptor)
+                      raise AssertionError('Repository write access was admitted')
+                  return True
+              assert gitio.confine(root, writable, probe) is True
+              assert (writable / 'allowed').read_text() == 'native writable run'
+          assert Path('/proc/sys/kernel/apparmor_restrict_unprivileged_userns').read_text().strip() == restriction
+          PYTHON
       - run: python -m pytest --ignore=tests/test_chroma.py
+      - &native-cleanup
+        name: Remove only the owned CI profile
+        if: always()
+        shell: bash
+        run: |
+          python - <<'PYTHON'
+          import hashlib, os, stat, subprocess
+          from pathlib import Path
+
+          name = os.environ.get('VITR_CI_PROFILE')
+          if name:
+              expected = 'vitr-ci-' + '-'.join(os.environ[key] for key in ('GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT', 'GITHUB_JOB'))
+              assert name == expected
+              policy = Path('/etc/apparmor.d') / name
+              info = policy.lstat()
+              assert stat.S_ISREG(info.st_mode) and info.st_uid == 0 and info.st_nlink == 1
+              assert hashlib.sha256(policy.read_bytes()).hexdigest() == os.environ['VITR_CI_PROFILE_SHA256']
+              try:
+                  subprocess.run(['sudo', 'apparmor_parser', '-R', str(policy)], check=True)
+              finally:
+                  subprocess.run(['sudo', 'rm', '--', str(policy)], check=True)
+          PYTHON
 
   chroma:
     runs-on: ubuntu-latest
@@ -30,9 +112,14 @@ jobs:
         python-version: ["3.11", "3.13"]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+      - *native-profile
       - run: python -m pip install -e ".[chroma]"
       - run: python -m pip install pytest
+      - *native-preflight
       - run: python -m pytest
+      - *native-cleanup
