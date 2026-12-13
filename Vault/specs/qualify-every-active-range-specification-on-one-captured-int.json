@@ -1,0 +1,168 @@
+{
+  "acceptance": [
+    {
+      "criterion": "Resolve the requested range base and candidate exactly once using the current public check inputs. After existing range/specification/component admission, execute every active participating specification against one materialization of the requested candidate C1, including interleaved historical Spec ownership and unchanged active successors. No historical owner commit supplies test code or a selector lookup. Explicit older C1 remains the executing subject when canonical HEAD advances to C2; uncommitted work stays excluded. No compatibility flag, alternate execution branch or project-specific behavior.",
+      "id": "A1"
+    },
+    {
+      "criterion": "Flatten active-tip targets in existing deterministic first-appearance order and execute each exact distinct target once across the entire check. Map that same current-C1 outcome into each active specification declaration, preserving its test IDs/targets/order and existing result/record shape, seal, context, C1 commit and current code digest. A shared failure rejects every active spec declaring it; unrelated successful declarations retain their real result. A missing current file or stale pytest node fails at C1 and never searches old commits. Runner/candidate/confinement operational failures remain ERROR/null verdict, identify every unfinished active spec, retain actual bounded diagnostics and remove the owned single candidate on success/failure. No success or record is synthesized from an unexecuted target.",
+      "id": "A2"
+    },
+    {
+      "criterion": "Preserve the current base/candidate range, all sealed graph authentication, replacements/reconciles, historical predecessor discovery, unique active sinks, valid retired-base exemption, independent-invalid-component behavior and no code-without-spec admission. Retired specs execute no targets and receive no synthetic test result. Metadata-only still returns before runner/materialization/recording; strict standalone verification/base checks and source-review ownership attribution remain unchanged. Historical ownership remains audit/source-attribution data only and supplies no range-test execution subject.",
+      "id": "A3"
+    },
+    {
+      "criterion": "Reuse the existing sole _run_targets path, immutable execution-source producer, captured index/tree/configuration, readonly kernel confinement, actor FD3/lease and child lifecycle, original bounded diagnostics and test runner selection. Current-C1 facts and per-spec records agree even while canonical HEAD advances. Preserve missing/tampered source/index/configuration/runtime and unavailable confinement denials, exact selector validation, original environment/descriptor restoration, candidate and child cleanup, and current consumer authority/CAS separation. Unit FakeGit facts remain test data; actual native/kernel qualification is identified honestly and never replaced by a mock or unconfined runner.",
+      "id": "A4"
+    },
+    {
+      "criterion": "Retire unused gitio.specification_commits and parse_specification_log production functions, FakeGit method/registration and their obsolete historical-execution tests/callers after a repository callsite census confirms no other live consumer. Preserve shared SPECIFICATION_LOG framing, _log_records/spec_lines, parse_own_commits/own_commits and actual authenticated review-lineage/source attribution consumers and tests. Migrate existing test_check historical-own-execution expectations to complete integrated-C1 behavior, including positive interleaved specs, removed/stale current selectors, current shared failures, one candidate/dedup and cleanup.",
+      "id": "A5"
+    },
+    {
+      "criterion": "Update the existing range-check design, committed-candidate wording, architecture and concise public README to state the single captured requested range-candidate contract. Explicitly amend historical own-commit execution/grouping passages and metadata-only descriptions without changing source-review attribution rules. Keep CLI and MCP check parity, existing request/result field shapes, all current public format versions, policy/model/cost settings and ordinary release workflow. Add no source/domain/grant authority or new external service.",
+      "id": "A6"
+    }
+  ],
+  "base": "62f5aace9b50dcdeef657a07b25366aeecaca312",
+  "change_class": "bug_fix",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract",
+      "reviewer-isolation",
+      "determinism-contract"
+    ]
+  },
+  "data_types": [],
+  "findings": [],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md#The range check",
+    "Vault/docs/design/review-process.md#Running the committed candidate",
+    "Vault/docs/design/review-process.md#Native execution source facts",
+    "Vault/docs/design/review-process.md#Delta review",
+    "Vault/docs/decisions/0010-one-repository-per-project.md",
+    "src/vitr/steps.py",
+    "src/vitr/gitio.py",
+    "src/vitr/runners/__init__.py",
+    "tests/fakegit.py",
+    "tests/test_check.py",
+    "src/vitr/execution_source.py",
+    "src/vitr/diagnostics.py",
+    "src/vitr/cli.py",
+    "src/vitr/mcp.py",
+    "src/vitr/records.py",
+    "tests/test_check_metadata.py",
+    "tests/test_historical_replacements.py",
+    "tests/test_review_own_commits.py"
+  ],
+  "scope": [
+    "src/vitr/steps.py",
+    "src/vitr/gitio.py",
+    "tests/fakegit.py",
+    "tests/test_check.py",
+    "tests/test_gitio.py",
+    "tests/test_committed_candidate.py",
+    "tests/test_execution_source.py",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "README.md"
+  ],
+  "seal": "bd249f1a62696b6671062fd424f02da77719dedf97ea0119e601fe590ea209dc",
+  "stamp": {
+    "engine": "caller",
+    "model": null,
+    "time": "2026-12-13T14:46:42Z",
+    "vitr": "0.0.11"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3",
+        "A5",
+        "A6"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Whole range/public CLI/MCP suite; migrated own-history assertions, real production check under the existing FakeGit owner, interleaved specs, shared target once and per-spec C1 records, current missing file/node and errors/cleanup.",
+      "target": "tests/test_check.py"
+    },
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A4"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Whole committed-candidate suite plus captured check C1/original facts while canonical model HEAD advances C2, exclusion of C2/working bytes and one owned copy.",
+      "target": "tests/test_committed_candidate.py"
+    },
+    {
+      "covers": [
+        "A5"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "Whole Git boundary suite, retirement of obsolete execution-selection helper/tests while preserving actual source ownership parser/framing and repository integrity controls.",
+      "target": "tests/test_gitio.py"
+    },
+    {
+      "covers": [
+        "A1",
+        "A4"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "Whole source-facts suite with existing actual native factory/backing/forwarding/readonly/index/configuration/runtime denial and restoration controls; label controlled/FakeGit versus actual native evidence precisely.",
+      "target": "tests/test_execution_source.py"
+    },
+    {
+      "covers": [
+        "A3"
+      ],
+      "id": "T5",
+      "layer": "unit",
+      "purpose": "Whole historical replacement graph suite; retired predecessor discovery/base exemptions, active current candidate and invalid component denials unchanged.",
+      "target": "tests/test_historical_replacements.py"
+    },
+    {
+      "covers": [
+        "A3",
+        "A6"
+      ],
+      "id": "T6",
+      "layer": "unit",
+      "purpose": "Whole metadata-only suite proving no runner/candidate/test records and unchanged CLI/MCP projection/policy/base/candidate behavior.",
+      "target": "tests/test_check_metadata.py"
+    },
+    {
+      "covers": [
+        "A2",
+        "A4"
+      ],
+      "id": "T7",
+      "layer": "unit",
+      "purpose": "Whole actual failed-target diagnostics suite; source-bound C1 outcomes, honest ERROR/failed target distinction, byte-bound cleanup and artifact privacy unchanged.",
+      "target": "tests/test_failed_diagnostics.py"
+    },
+    {
+      "covers": [
+        "A3",
+        "A5"
+      ],
+      "id": "T8",
+      "layer": "unit",
+      "purpose": "Whole real source-review ownership suite; source attribution still uses authenticated own commits while range qualification executes only C1.",
+      "target": "tests/test_review_own_commits.py"
+    }
+  ],
+  "title": "Qualify every active range specification on one captured integrated candidate",
+  "verdict": "APPROVED"
+}
