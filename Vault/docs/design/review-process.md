@@ -780,7 +780,10 @@ This protection preserves ordinary runner permissions outside the facts backing.
 A source observer's nested subprocess explicitly preserves the locator and includes that same
 facts FD in `pass_fds`; it reads before application imports. Genuine nested native executions
 receive fresh execution IDs and restore their parent's descriptor registration and environment
-on every exit. Caller values are masked at entry and restored after success, exception or
+on every exit. New native subjects are constructed by the original trusted parent before
+confinement; already-confined source observers inherit the original facts. Recursive Darwin
+confinement remains explicitly unsupported and never reuses or relabels an outer subject as
+another requested subject. Caller values are masked at entry and restored after success, exception or
 cancellation. Closed/stale/broken advertised native context refuses before application imports
 or network; it never falls through to HEAD, a standalone mode, another reader or direct execution.
 Standalone invocation must be admitted independently before native context handling.

@@ -188,6 +188,7 @@ def test_actual_kernel_backing_cannot_be_mutated_or_aliased():
                     try: os.pwrite(fd, b'x', 0)
                     finally: os.close(fd)
                 attack('fd-reopen-mutation', reopen)
+                attack('fd-hardlink', lambda: os.link(alias, run / 'fd-alias'))
                 if owner.path is not None:
                     attack('path-reopen', lambda: os.open(owner.path, os.O_RDWR))
                     attack('hardlink', lambda: os.link(owner.path, run / 'alias'))
@@ -305,6 +306,11 @@ def test_producer_rejects_materialization_index_and_configuration_drift():
         with pytest.raises(Exception, match='Execution source bytes changed'):
             with source.execution(cfg, commit, candidate, environment, 'a' * 64): pass
         selected.write_bytes(raw)
+        original_mode = selected.stat().st_mode & 0o777
+        selected.chmod(original_mode ^ 0o100)
+        with pytest.raises(Exception, match='mode changed'):
+            with source.execution(cfg, commit, candidate, environment, 'a' * 64): pass
+        selected.chmod(original_mode)
         index = candidate / 'index'; original = index.read_bytes(); index.write_bytes(b'bad-index')
         with pytest.raises(Exception, match='execution source index'):
             with source.execution(cfg, commit, candidate, environment, 'a' * 64): pass
@@ -330,6 +336,12 @@ def test_scoped_nested_source_context_restores_original_and_refuses_forged_regis
                     inner = source.read()
                     assert inner['execution_id'] != outer['execution_id']
                     assert inner['candidate_root'] != outer['candidate_root']
+                    inner_locator = os.environ[source.VARIABLE]
+                    monkeypatch.setenv(source.VARIABLE, locator)
+                    assert source.read()['candidate_root'] != inner['candidate_root']
+                    with pytest.raises(source.ExecutionSourceUnavailable, match='INPUT_CHANGED'):
+                        source.inherited_fds()
+                    monkeypatch.setenv(source.VARIABLE, inner_locator)
                     raise RuntimeError('controlled failure')
             assert os.environ[source.VARIABLE] == locator and source.read() == outer
             monkeypatch.setenv(source.VARIABLE, '12345')
