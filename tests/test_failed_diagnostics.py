@@ -400,3 +400,23 @@ def test_duplicate_log_path_aliases_preserve_one_verified_artifact(project):
     path, manifest = bundle(project, evidence)
     logs = [a for a in manifest["artifacts"] if a["kind"] == "log"]
     assert len(logs) == 1 and (path.parent / logs[0]["name"]).read_text() == "unique reason"
+
+
+def test_original_source_descriptor_reaches_stdlib_observer_and_restores_scope(project, monkeypatch):
+    """The unit Git model supplies controlled facts; actual OS protection is tested separately."""
+    from vitr import execution_source
+    monkeypatch.setenv(execution_source.VARIABLE, 'untrusted-caller-locator')
+    result = execute(project, '''import os,json,fcntl,sys
+fd=int(os.environ['VITR_EXECUTION_SOURCE_FD'])
+assert fcntl.fcntl(fd,fcntl.F_GETFL)&os.O_ACCMODE==os.O_RDONLY
+assert 'vitr' not in sys.modules
+raw=os.pread(fd,65537,0);data=json.loads(raw)
+assert data['kind']=='vitr-execution-source/1'
+assert data['candidate_root']==os.getcwd()
+assert data['git_environment']['GIT_WORK_TREE']==os.getcwd()
+print('SOURCE='+data['commit'])
+''')
+    assert (result['status'], result['verdict']) == ('COMPLETE', 'APPROVED'), result
+    assert 'SOURCE=' + result['commit'] in result['tests'][0]['output']
+    assert os.environ[execution_source.VARIABLE] == 'untrusted-caller-locator'
+    assert execution_source.inherited_fds() == ()

@@ -18,6 +18,8 @@ import pytest
 from vitr import config, execution_source as source, gitio, steps
 
 ROOT = Path(__file__).resolve().parents[1]
+# Distribution validation may use an existing canonical project, never another checkout.
+NATIVE_ROOT = Path(os.environ.get('VITR_TEST_EXECUTION_REPOSITORY', ROOT)).resolve()
 
 
 def document(root=ROOT):
@@ -199,17 +201,22 @@ def test_actual_kernel_backing_cannot_be_mutated_or_aliased():
 
 
 def test_real_native_entry_with_and_without_profiles(monkeypatch):
-    cfg = config.load(ROOT)
-    commit = gitio.resolve(ROOT, 'HEAD')
+    cfg = config.load(NATIVE_ROOT)
+    commit = gitio.resolve(NATIVE_ROOT, 'HEAD~1')
+    current = gitio.resolve(NATIVE_ROOT, 'HEAD')
+    assert commit != current
     for profiles in (False, True):
-        selected = cfg if profiles else dataclasses.replace(cfg, actors={})
+        # Linux ignores configured strict-actor profiles; this controlled Config tests
+        # that branch without changing the existing project's configuration file.
+        declared = cfg.actors or {'isolated': config.ActorProfile(('@runner',), ('tests',), (), ())}
+        selected = dataclasses.replace(cfg, actors=declared if profiles else {})
         candidate = steps._candidate_copy(selected, commit)
         seen = candidate / 'observed.json'
         def runner(config, target):
             # This callback executes in the genuine confined runner child.
             actual = source.read()
             assert actual['commit'] == commit and actual['candidate_root'] == str(config.root)
-            assert source.inherited_fds() and actual['source_root'] == str(ROOT)
+            assert source.inherited_fds() and actual['source_root'] == str(NATIVE_ROOT)
             # The subprocess has no optional Vitr/application import.
             from vitr import diagnostics
             script = "import os,json;f=int(os.environ['VITR_EXECUTION_SOURCE_FD']);print(json.loads(os.pread(f,65537,0))['commit'])"
@@ -223,15 +230,16 @@ def test_real_native_entry_with_and_without_profiles(monkeypatch):
                 outcomes = steps._run_targets(selected, commit, candidate, ['tests/facts'])
             assert outcomes['tests/facts']['outcome'] == 'passed'
             assert json.loads(seen.read_text())['commit'] == commit
+            assert gitio.resolve(NATIVE_ROOT, 'HEAD') == current, 'canonical refs stay untouched'
             assert os.environ.get(source.VARIABLE) == before and source.inherited_fds() == ()
         finally: shutil.rmtree(candidate)
 
 
 def test_producer_rejects_materialization_index_and_configuration_drift():
-    cfg = config.load(ROOT); commit = gitio.resolve(ROOT, 'HEAD')
+    cfg = config.load(NATIVE_ROOT); commit = gitio.resolve(NATIVE_ROOT, 'HEAD')
     candidate = steps._candidate_copy(cfg, commit)
     try:
-        environment = gitio.candidate_environment(ROOT, commit, candidate / 'files', candidate / 'index')
+        environment = gitio.candidate_environment(NATIVE_ROOT, commit, candidate / 'files', candidate / 'index')
         selected = candidate / 'files/README.md'
         raw = selected.read_bytes(); selected.write_bytes(raw + b'changed')
         with pytest.raises(Exception, match='Execution source bytes changed'):
@@ -249,12 +257,12 @@ def test_producer_rejects_materialization_index_and_configuration_drift():
 
 
 def test_scoped_nested_source_context_restores_original_and_refuses_forged_registration(monkeypatch):
-    cfg = config.load(ROOT); commit = gitio.resolve(ROOT, 'HEAD')
+    cfg = config.load(NATIVE_ROOT); commit = gitio.resolve(NATIVE_ROOT, 'HEAD')
     first, second = (steps._candidate_copy(cfg, commit) for _ in range(2))
     monkeypatch.setenv(source.VARIABLE, 'caller-value')
     try:
-        env1 = gitio.candidate_environment(ROOT, commit, first / 'files', first / 'index')
-        env2 = gitio.candidate_environment(ROOT, commit, second / 'files', second / 'index')
+        env1 = gitio.candidate_environment(NATIVE_ROOT, commit, first / 'files', first / 'index')
+        env2 = gitio.candidate_environment(NATIVE_ROOT, commit, second / 'files', second / 'index')
         with source.execution(cfg, commit, first, env1, 'a' * 64):
             outer, locator = source.read(), os.environ[source.VARIABLE]
             with pytest.raises(RuntimeError, match='controlled failure'):
@@ -273,8 +281,8 @@ def test_scoped_nested_source_context_restores_original_and_refuses_forged_regis
 
 
 def test_native_startup_and_confinement_failures_restore_and_close_original(monkeypatch):
-    cfg = dataclasses.replace(config.load(ROOT), actors={})
-    commit = gitio.resolve(ROOT, 'HEAD')
+    cfg = dataclasses.replace(config.load(NATIVE_ROOT), actors={})
+    commit = gitio.resolve(NATIVE_ROOT, 'HEAD')
     for phase in ('runner', 'confinement'):
         candidate = steps._candidate_copy(cfg, commit)
         before = set((cfg.state / 'runs').glob('execution-source-*'))

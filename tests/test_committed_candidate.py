@@ -234,9 +234,11 @@ def test_runner_sees_the_candidate_environment_and_the_caller_environment_is_res
               "GIT_NAMESPACE": "caller-namespace"}
     seen = []
 
+    original_environment = gitio.candidate_environment
+
     def candidate_environment(root, commit, work_tree, index):
         assert (root, commit, work_tree, index.name) == (project.root, project.head(), index.parent / "files", "index")
-        return {"GIT_DIR": str(root / "git-directory"), "GIT_WORK_TREE": str(work_tree), "GIT_INDEX_FILE": str(index)}
+        return original_environment(root, commit, work_tree, index)
 
     def recording(outcome):
         def run(config, target):
@@ -260,6 +262,37 @@ def test_runner_sees_the_candidate_environment_and_the_caller_environment_is_res
                                                               ("ERROR", None)]
     for root, environment in seen:
         assert root.name == "files" and root.parent.parent == project.root / ".vitr" / "runs"
-        assert environment == {**dict.fromkeys(gitio.GIT_REDIRECTS), "GIT_DIR": str(project.root / "git-directory"),
+        assert environment == {**dict.fromkeys(gitio.GIT_REDIRECTS), "GIT_DIR": str(project.root / ".git"),
                                "GIT_WORK_TREE": str(root), "GIT_INDEX_FILE": str(root.parent / "index")}
     assert len(seen) == 3 and _no_candidates_left(project)
+
+
+def test_captured_source_facts_preserve_c1_after_model_canonical_c2(project):
+    """Actual unit producer under the existing in-memory Git model, without a kernel claim."""
+    from vitr import execution_source
+    from vitr.errors import VitrError
+    spec = _propose(project); c1 = project.commit('C1')
+    candidate = steps._candidate_copy(project.config(), c1)
+    try:
+        project.write('src/app.py', FAILING)
+        c2 = project.commit('unrelated canonical work')
+        seen = []
+        def run(config, target):
+            facts = execution_source.read(); seen.append(facts)
+            assert facts['commit'] == c1 and project.head() == c2
+            assert (config.root / 'src/app.py').read_text() != (project.root / 'src/app.py').read_text()
+            assert (config.root / 'src/app.py').read_bytes() == gitio.show(project.root, c1, 'src/app.py')
+            return {'outcome': 'passed'}
+        with mock.patch('vitr.extensions.runner', return_value=run):
+            result = steps._run_targets(project.config(), c1, candidate, ['tests/test_app.py'])
+        assert result['tests/test_app.py']['outcome'] == 'passed' and len(seen) == 1
+        assert seen[0]['configuration']['sha256'] == project.config().configuration_sha256
+        assert project.head() == c2
+        # A modified C1 materialization never reaches the runner through a fake bypass.
+        (candidate / 'files/src/app.py').write_text('changed')
+        with mock.patch('vitr.extensions.runner', return_value=run), pytest.raises(VitrError):
+            steps._run_targets(project.config(), c1, candidate, ['tests/test_app.py'])
+        assert len(seen) == 1
+    finally:
+        import shutil
+        shutil.rmtree(candidate)

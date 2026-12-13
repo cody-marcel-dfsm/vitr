@@ -12,6 +12,7 @@ import fnmatch
 import hashlib
 import os
 import stat
+import struct
 from pathlib import Path
 from unittest import mock
 
@@ -19,7 +20,7 @@ from vitr import gitio
 from vitr.errors import VitrError
 
 _REAL = {name: getattr(gitio, name) for name in
-         ("resolve", "exists", "tree", "tree_entries", "show", "diff", "export", "materialize", "candidate_environment",
+         ("resolve", "exists", "tree", "tree_entries", "execution_source_inputs", "show", "diff", "export", "materialize", "candidate_environment",
           "confine", "uncommitted", "listed", "specification_commits", "ancestor_commits",
           "own_commits", "historical_blob", "historical_content")}
 _REPOSITORIES: dict[Path, "Repository"] = {}
@@ -177,6 +178,76 @@ class Repository:
         return sorted(self.files(self.head).keys() | self.working().keys())
 
 
+def _index_bytes(files):
+    """A bounded real DIRC-v2 representation of this unit double's existing C1."""
+    if len(files) > 100000:
+        raise VitrError("Unit Git index exceeds fixture bound")
+    body = bytearray(b'DIRC' + struct.pack('>II', 2, len(files)))
+    for path, (mode, content) in sorted(files.items()):
+        name = path.encode('utf-8')
+        item = struct.pack('>10I20sH', 0, 0, 0, 0, 0, 0, int(mode, 8), 0, 0, len(content),
+                           bytes.fromhex(blob_id(content)), min(len(name), 4095)) + name + b'\0'
+        body.extend(item + b'\0' * (-len(item) % 8))
+    body.extend(hashlib.sha1(body).digest())
+    return bytes(body)
+
+
+def _tree_id(files):
+    root = {}
+    for path, (mode, content) in files.items():
+        current = root
+        parts = path.split('/')
+        for part in parts[:-1]:
+            current = current.setdefault(part, {})
+        current[parts[-1]] = (mode, bytes.fromhex(blob_id(content)))
+    def tree(node):
+        body = bytearray()
+        for name in sorted(node, key=lambda name: (name + ('/' if isinstance(node[name], dict) else '')).encode()):
+            child = node[name]
+            mode, blob = ('40000', tree(child)) if isinstance(child, dict) else child
+            body.extend(mode.encode() + b' ' + name.encode() + b'\0' + blob)
+        return hashlib.sha1(b'tree %d\0' % len(body) + body).digest()
+    return tree(root).hex()
+
+
+def _candidate_environment(repository, commit, work_tree, index):
+    index.write_bytes(_index_bytes(repository.files(commit)))
+    return dict(GIT_DIR=str(repository.root / '.git'), GIT_WORK_TREE=str(work_tree), GIT_INDEX_FILE=str(index))
+
+
+def _execution_source_inputs(repository, commit, files, index, environment):
+    """Controlled unit facts only; no real native confinement or authority is asserted."""
+    expected = repository.files(commit)
+    for relative, (mode, content) in expected.items():
+        target = files / relative
+        if mode == '120000':
+            actual = os.fsencode(os.readlink(target)) if target.is_symlink() else None
+        else:
+            if target.is_symlink() or not target.is_file():
+                raise VitrError('Unit execution source type changed')
+            actual = target.read_bytes()
+            if bool(target.stat().st_mode & stat.S_IXUSR) != (mode == '100755'):
+                raise VitrError('Unit execution source mode changed')
+        if actual != content:
+            raise VitrError('Unit execution source bytes changed')
+    present = {p.relative_to(files).as_posix() for p in files.rglob('*') if p.is_file() or p.is_symlink()}
+    raw = _index_bytes(expected)
+    if (present != set(expected) or index.is_symlink() or index.read_bytes() != raw
+            or environment != dict(GIT_DIR=str(repository.root / '.git'), GIT_WORK_TREE=str(files), GIT_INDEX_FILE=str(index))):
+        raise VitrError('Unit execution source index or environment changed')
+    return {'tree': _tree_id(expected), 'index': {'path': str(index), 'sha256': hashlib.sha256(raw).hexdigest()}}
+
+
+def _confine(repository, writable, call, *, additional_read_only=(), writable_only=False,
+             protected_directories=(), immutable_files=()):
+    # Assert the call grammar; actual kernel confinement remains covered by real OS probes.
+    assert type(writable_only) is bool
+    assert all(Path(p).is_absolute() for p in (*additional_read_only, *protected_directories, *immutable_files))
+    assert all(not Path(p).is_relative_to(writable) for p in immutable_files)
+    assert all(any(Path(p).is_relative_to(parent) for parent in additional_read_only) for p in immutable_files)
+    return call()
+
+
 def _serve(name: str, method):
     def function(root, *args, **kwargs):
         repository = _REPOSITORIES.get(Path(root).resolve())
@@ -199,9 +270,10 @@ def install():
         "diff": _serve("diff", Repository.diff),
         "export": _serve("export", Repository.write),
         "materialize": _serve("materialize", Repository.write),
-        "candidate_environment": _serve("candidate_environment", lambda r, commit, work_tree, index: {}),
+        "candidate_environment": _serve("candidate_environment", _candidate_environment),
+        "execution_source_inputs": _serve("execution_source_inputs", _execution_source_inputs),
         # A sample project has no Git directory to protect; its candidate runs in process.
-        "confine": _serve("confine", lambda r, writable, call: call()),
+        "confine": _serve("confine", _confine),
         "uncommitted": _serve("uncommitted", Repository.uncommitted),
         "listed": _serve("listed", Repository.listed),
         "historical_blob": _serve("historical_blob", lambda r, commit, path:
