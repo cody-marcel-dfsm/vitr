@@ -412,3 +412,5 @@ def test_missing_native_stdlib_primitive_preserves_module_import(monkeypatch):
     assert module.fcntl is None
     with pytest.raises(module.ExecutionSourceUnavailable, match='UNAVAILABLE'):
         module._read_fd(0)
+    with pytest.raises(module.ExecutionSourceUnavailable, match='UNAVAILABLE'):
+        with module.execution(None, None, None, None, None): pass

@@ -261,6 +261,8 @@ def execution(config, commit, candidate, environment, code_digest):
     token = _CURRENT.set(None)
     owner = None
     try:
+        if fcntl is None or not hasattr(os, 'pread'):
+            _refuse('UNAVAILABLE')
         configuration = config.root / 'vitr.toml'
         actual = hashlib.sha256(configuration.read_bytes()).hexdigest()
         if not config.configuration_sha256 or actual != config.configuration_sha256:
