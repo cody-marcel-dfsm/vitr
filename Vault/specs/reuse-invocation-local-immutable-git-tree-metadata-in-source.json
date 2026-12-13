@@ -1,0 +1,168 @@
+{
+  "acceptance": [
+    {
+      "criterion": "The existing gitio committed-tree owner exposes mode/kind/object/path metadata from one listing; tree() remains its canonical path/blob projection with unchanged existing consumer behavior. Within each _source_selection invocation, retain one repository/exact-immutable-commit-bound table per distinct visited commit, keeping only configured specification-path metadata after processing each tree. Catalog indexing and owner-trailer body reads use that same table and issue zero literal-path ls-tree calls. No parallel old source-selection metadata issuer or failure fallback remains; legitimate bounded literal-path HistoricalPredecessors reads outside this owner retain their current behavior.",
+      "id": "A1"
+    },
+    {
+      "criterion": "Preserve exact literal configured-root POSIX path handling, mode100644/100755 regular specification support and original spec_blob provenance. Symlink/gitlink/wrong-kind entries cannot provide specification bodies or source authority; malformed, ambiguous, duplicate or invalid-OID relevant metadata preserves existing honest conservative selection/error semantics rather than producing optimistic empty ownership. Retain bounded authenticated historical_content reads, existing JSON/error classification and at most one content read/decode per distinct blob within an assessment; identical blobs at different paths/commits preserve each independent path/mode/commit identity.",
+      "id": "A2"
+    },
+    {
+      "criterion": "Preserve deterministic source-selection mode, ordered rows, original proofs/seals/reasons, canonical duplicate/conflict handling, directed replacement/join ancestry, current duplicate seals, historical aliases/archive/reused/missing paths, first-parent merge ordering, unrelated component isolation and one patch per owned commit. Emitted changed paths/diffs/source bytes and cohort/whole selections retain their existing owners and exact deterministic projections. Preserve conservative fallback source examination, request/code/seal/receipt identities, live corpus/fresh assessment and all existing source trust boundaries.",
+      "id": "A3"
+    },
+    {
+      "criterion": "Demonstrate with existing in-process histories containing many specification paths and historical commits that tree-metadata calls grow with distinct visited commits rather than commit-times-path count, and bounded content reads grow with distinct blobs. Assert exact expected selection objects, including adverse histories and metadata/content failures, without timing-only assertions or a production compatibility implementation. Repeated invocations build fresh local tables; no process-global/cross-request/persistent cache, working-tree substitution, mutable-ref replacement, extra repository, dependency, configuration, policy, model, budget, timeout, public JSON/format-version or independent package-version rewrite is introduced.",
+      "id": "A4"
+    },
+    {
+      "criterion": "Use the existing canonical repository public MCP review assembly and original captured d49206192f79ed3955c8670a2ae8ff352e538b7c/specification witness to compare before/after exact deterministic source-selection/changed-path/diff projections and source content bytes. Exclude only actual nondeterministic native run IDs/timestamps/materialization addresses/fences and fresh prior-run context from equivalence, documenting the exact projections compared. Preserve genuine AWAITING_REVIEWER assembly semantics with no model answer/verdict/receipt invented. Record real argv-only Git invocation counts and transparently measured duration; the reported large-project SLA breaches remain original history and are not claimed resolved merely from this generic witness. Run all eight existing regression modules.",
+      "id": "A5"
+    }
+  ],
+  "base": "d49206192f79ed3955c8670a2ae8ff352e538b7c",
+  "change_class": "bug_fix",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "determinism-contract"
+    ]
+  },
+  "data_types": [],
+  "findings": [],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md#Delta review",
+    "Vault/docs/design/review-process.md#The range check",
+    "Vault/docs/design/review-process.md#Request identity",
+    "Vault/docs/decisions/0002-fresh-assessment-and-repeats.md",
+    "Vault/docs/decisions/0003-reviews-bind-to-code.md",
+    "Vault/docs/decisions/0004-clean-open-source-design.md",
+    "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md",
+    "Vault/docs/decisions/0010-one-repository-per-project.md"
+  ],
+  "scope": [
+    "src/vitr/gitio.py",
+    "src/vitr/steps.py",
+    "tests/fakegit.py",
+    "tests/test_gitio.py",
+    "tests/test_review_lineage_ownership.py",
+    "Vault/docs/architecture.md"
+  ],
+  "seal": "3725ce9c92f0a28e7d57a8ba498566e3c19481452a81a2070eb0c130c0c735ef",
+  "stamp": {
+    "engine": "caller",
+    "model": null,
+    "time": "2026-12-13T11:48:21Z",
+    "vitr": "0.0.11"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A4"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Whole current module plus actual readonly repository metadata/path-blob equivalence, regular/executable modes, symlink/gitlink exclusions, malformed/truncated/duplicate/wrong-kind/mode/OID metadata and literal metacharacter paths. Preserve historical body caps and outside-owner predecessor behavior.",
+      "target": "tests/test_gitio.py"
+    },
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Whole existing owned-history suite plus exact selection/counter controls across many paths/commits/shared blobs, owner trailers, current duplicates/conflicts, archive/reuse/missing paths, joins/merges/unrelated histories and conservative errors. Assert zero source-selection literal metadata calls and fresh invocation-local reuse. Validate the supplied public canonical before/after witness as ordinary recorded qualification, without fabricating native results.",
+      "target": "tests/test_review_lineage_ownership.py"
+    },
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "Run the complete existing module, preserving current ownership, historical/component, identity, conservative failure and public CLI/MCP contracts; retain all current negative controls and genuine confinement/native result semantics.",
+      "target": "tests/test_review_own_commits.py"
+    },
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "Run the complete existing module, preserving current ownership, historical/component, identity, conservative failure and public CLI/MCP contracts; retain all current negative controls and genuine confinement/native result semantics.",
+      "target": "tests/test_review_subject_routing.py"
+    },
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5"
+      ],
+      "id": "T5",
+      "layer": "unit",
+      "purpose": "Run the complete existing module, preserving current ownership, historical/component, identity, conservative failure and public CLI/MCP contracts; retain all current negative controls and genuine confinement/native result semantics.",
+      "target": "tests/test_historical_replacements.py"
+    },
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5"
+      ],
+      "id": "T6",
+      "layer": "unit",
+      "purpose": "Run the complete existing module, preserving current ownership, historical/component, identity, conservative failure and public CLI/MCP contracts; retain all current negative controls and genuine confinement/native result semantics.",
+      "target": "tests/test_check.py"
+    },
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5"
+      ],
+      "id": "T7",
+      "layer": "unit",
+      "purpose": "Run the complete existing module, preserving current ownership, historical/component, identity, conservative failure and public CLI/MCP contracts; retain all current negative controls and genuine confinement/native result semantics.",
+      "target": "tests/test_steps.py"
+    },
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5"
+      ],
+      "id": "T8",
+      "layer": "unit",
+      "purpose": "Run the complete existing module, preserving current ownership, historical/component, identity, conservative failure and public CLI/MCP contracts; retain all current negative controls and genuine confinement/native result semantics.",
+      "target": "tests/test_mcp.py"
+    }
+  ],
+  "title": "Reuse invocation-local immutable Git tree metadata in source selection",
+  "verdict": "APPROVED"
+}
