@@ -1,0 +1,142 @@
+{
+  "acceptance": [
+    {
+      "criterion": "One generic native execution-source owner provides exact immutable C1/tree/code/config/index/Git facts on Linux and Darwin with or without profiles; no canonical refs/index/config/objects are modified and live C2 never substitutes C1. support_owner: src/vitr/execution_source.py is the single stdlib-only construction, parsing, scoped runtime-context/FD forwarding and cleanup owner. steps owns capture/ordering; gitio owns Git facts/confinement; diagnostics forwards the registered original FD. No generic source fact is stored as actor authority or in Config.. producer_inputs: Use the already resolved _run_targets commit, native existing code digest, original loaded Config.root and actual raw Config.configuration_sha256, materialized files directory, exact refreshed candidate index and complete normalized gitio.candidate_environment values. Reject missing original config provenance or a raw original vitr.toml hash mismatch before native execution; never synthesize a load-time hash from a candidate replacement.. availability: Every genuine native _run_targets test/review/check execution on BOTH Linux and Darwin creates the context, including zero actor profiles; it never activates optional actors. No source sibling is imported. Existing result/receipt/specification identifiers and versions remain unchanged; the new kind names only this local immutable data format..",
+      "id": "A1"
+    },
+    {
+      "criterion": "The exact 65,536-byte closed vitr-execution-source/1 contract, six Git redirects, 8,192-byte field limits, original config provenance and stdlib pread parser reject malformed/writable/aliased/changed/stale inputs with safe explicit errors; no optional import or HEAD fallthrough. interaction: One inherited original O_RDONLY regular facts descriptor, located by VITR_EXECUTION_SOURCE_FD, read with os.pread; no request/response socket, broker operation, RPC, nonce/ack protocol or new process.. locator: ASCII decimal original FD number in VITR_EXECUTION_SOURCE_FD. It locates original inherited data and grants no privilege. The parent masks caller-advertised values, uses its own scoped registered FD, and restores caller state on all exits. An arbitrary env integer or caller FD is never native-owner registration.. document: {\"kind\":\"vitr-execution-source/1\",\"execution_id\":\"<32 lowercase hex characters>\",\"commit\":\"<40 lowercase hex characters>\",\"tree\":\"<40 lowercase hex characters>\",\"code_sha256\":\"<64 lowercase hex characters>\",\"source_root\":\"<absolute original Config.root>\",\"candidate_root\":\"<absolute actual captured files directory>\",\"index\":{\"path\":\"<absolute dedicated captured index>\",\"sha256\":\"<64 lowercase hex characters>\"},\"configuration\":{\"path\":\"<absolute original loaded vitr.toml>\",\"sha256\":\"<64 lowercase hex characters>\"},\"git_environment\":{\"GIT_DIR\":\"<normalized absolute value>\",\"GIT_WORK_TREE\":\"<normalized absolute captured files directory>\",\"GIT_INDEX_FILE\":\"<normalized absolute captured index>\",\"GIT_COMMON_DIR\":null,\"GIT_OBJECT_DIRECTORY\":null,\"GIT_ALTERNATE_OBJECT_DIRECTORIES\":null}}. shape: The displayed keys are exact and closed at every object level. Null in git_environment denotes absent; any of the six keys can be null only when absent in the actual effective captured Git environment, with required GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE present. Present COMMON_DIR/OBJECT_DIRECTORY values are normalized absolute paths. Present ALTERNATE_OBJECT_DIRECTORIES preserves the exact ordered path-separated list of normalized absolute entries; it is not one pathname. Git field values cannot select policy or read roots.. bounds: {\"document_bytes_max\":65536,\"path_or_git_value_utf8_bytes_max\":8192,\"fd\":\"regular, bounded, O_RDONLY; held original identity; file-backed nlink=1 or genuinely sealed anonymous Linux backing nlink=0; aliases rejected\",\"parsing\":\"strict UTF-8; exactly one JSON object; reject duplicate/extra/missing keys, wrong types, invalid/nonfinite numbers, NUL, trailing nonwhitespace data, malformed digests/IDs, nonabsolute required paths and overflow before execution\"}. reader: Public support functions read() and inherited_fds() have one canonical owner; read() discovers the advertised original locator, validates it and returns the closed facts dictionary or raises ExecutionSourceUnavailable with a safe code. Another interpreter may implement the identical published wire-free FD reading with stdlib os/fcntl/json/hashlib only, with no Vitr/application import. fstat/F_GETFL precede a bounded os.pread(fd,size+1,0), require exact size and unchanged held identity before/after, then strict parse. Duplicates retain the original inode and use pread; readers never seek/read shared offsets or reopen a pathname. No import failure selects another reader.. safe_errors: [\"UNAVAILABLE\",\"INVALID_DESCRIPTOR\",\"INVALID_DOCUMENT\",\"INPUT_CHANGED\"]. failure: Advertised closed, writable, malformed, aliased, stale or mismatched context refuses before application imports/network. Native owner admission failure is honest native ERROR with no test execution. No HEAD substitution, clearing Git redirects, guessed capture path, standalone fallthrough, optional import, arbitrary DTO/socket or second protocol..",
+      "id": "A2"
+    },
+    {
+      "criterion": "Before native admission complete construction and close writable handles; prove actual kernel-backed inode/namespace immutability against candidate processes on each supported OS, including no-profile runs and descriptor/path/hardlink aliases. Source hashes and O_RDONLY alone never substitute for preventive protection. immutable_backing: Complete bytes and close EVERY writable handle before admission, retaining only original O_RDONLY handles. Backing is private and outside the candidate writable subtree. For Linux prefer a sealed anonymous memfd (WRITE/GROW/SHRINK/SEAL protection, then retain O_RDONLY original identity and close construction handles) if supported by the already supported kernel; if required preventive protection is unavailable, error rather than choose a weaker fallback. For Darwin use a parent-owned private single-link sibling under existing project read-only coverage outside the candidate run, plus narrowly scoped backing/namespace/link protection in gitio confinement sufficient to deny writes, truncation, chmod/flags, unlink/rename/replacement, writable reopen through path/FD aliases and creation of writable hardlink aliases. This narrowly protects the facts backing; preserve all unrelated ordinary runner permissions. Actual OS tests must establish this guarantee before source approval; chmod, O_RDONLY, parent post-hash or mocked platform checks alone cannot fulfill it. Validate Linux writable bind exception and Darwin rule ordering explicitly. Reject any alias/replacement or inability to establish backing/namespace protection; retain parent identities/hash checks through final owned completion and remove only owned backing afterward..",
+      "id": "A3"
+    },
+    {
+      "criterion": "Scope original source-FD forwarding through ordinary runner/diagnostics/source-observer children, concurrent pread readers and genuine nested execution restoration; clear caller registration, retain originals through owned completion, close/cleanup on success, startup/confinement failure, exception/cancel and process death. lifetime: One original facts owner per native execution, existing context-manager and finally discipline. Mask/save/restore caller locator and scoped registered FD on success/error/cancel; genuinely nested native executions get their own fresh execution_id/subject and restore parent context. diagnostics passes only the original registered facts FD plus existing actor endpoint; ordinary source-observer descendants explicitly forward the same FD in pass_fds and retain locator. Pread permits concurrent fork/thread/exec readers with independent offsets and no locks, reader acknowledgements or broker process. Keep backing through all owned runner/diagnostic users, verify final integrity, close owned duplicates and use existing candidate cleanup. Closed old-run FDs, copied stale documents, root/index/subject mismatches cannot be replayed into a new genuine native execution; execution_id is correlation only, never authority..",
+      "id": "A4"
+    },
+    {
+      "criterion": "Preserve exact strict actor FD3/domain-lease/socket/profile/runtime/confinement/denial/cleanup contracts and closed child env; no strict-actor source-FD extension or broader permissions are introduced. actor_preservation: Initial consumers are the ordinary configured runner and its source-observer descendants only. Strict actors keep their existing FD3 single original domain lease, SCM_RIGHTS count, closed env/FD set, sandbox, runtime/profile authority, process/death, time/output and cleanup behavior. They receive neither this facts FD nor its advertised locator; no fixed-slot strict-actor metadata extension is included. Existing actor wire and actors.inherited_fds ownership remain compatible; diagnostics explicitly unions the scoped original source FD without trusting env..",
+      "id": "A5"
+    },
+    {
+      "criterion": "Execution facts are descriptive within the trusted native lineage and confer no independent attestation or domain authority. Consumers independently verify actual C1 loaded bytes/config/modes/index/tree and retain current source/data/role/revocation/CAS effect denials; untrusted env/DTO/FDtoJSON is never sufficient proof. source_binding: Before construction validate materialized path/mode/type/blob identities and exact captured index entries/tree against resolved C1; record the existing code digest, original config hash and original Git redirects. Reader/consumer binds candidate_root to actual executing root, source_root/Git mapping to admitted repository, index path/hash/entries to C1 tree, and original config path/hash to actual load provenance; independently check every consumed physical file/mode/loader/module/code/config closure at meaningful use boundaries. The facts do not freeze the entire writable candidate or verify unconsumed application configuration by implication.. authenticity: Original trusted native core constructs and inherits the descriptor before candidate code. Inside that genuine launch/confinement lineage, callers cannot replace producer-captured facts or register another FD through requests/environment. This is descriptive provenance, with NO independent attestation against an arbitrary same-user/hostile launcher: FD type, owner, digest, process ID, JSON and matching env can all be fabricated outside the trusted launch. Every actual consuming source identity is independently verified against real bytes/objects; no field becomes a principal, current-source grant, org/role authorization, provider proof, source-GO receipt or publication approval. No new trust anchor, credential or actor grant is introduced.. standalone_consumer: A source bootstrap selects an explicitly admitted canonical standalone mode independently before native context handling and applies the SAME verifier to its actual canonical captured subject. An advertised/missing/broken native binding cannot enter that mode. Native bootstrap uses this stdlib contract before application imports, then continues existing loaded-code checks while current data/source CAS, user roles/grants/revocation and publication authority remain independently live; unrelated canonical HEAD advancement leaves executing C1 identity intact.. Migrate the existing tests/fakegit.py unit double from empty candidate_environment/no protection keywords to bounded synthetic index/tree/config facts matching its existing in-memory Git model and faithful declared confinement-call arguments. These controlled unit facts are never real native/kernel or authority receipts. Production admission stays strict with no fallback; real Linux/Darwin producer and backing-protection probes remain unmocked.",
+      "id": "A6"
+    },
+    {
+      "criterion": "Publish the complete generic contract and early stdlib-only ordinary/nested consumer pattern in public package docs. Preserve existing API/result/spec/receipt versions and model/policy/budget; no sibling source, installed-package patch, extra repository/worktree, freeze or alternate publication path.",
+      "id": "A7"
+    },
+    {
+      "criterion": "Qualify real native Linux and Darwin with/without profiles plus concurrent/nested/lifetime/alias counterfacts and the complete existing suite; bind source/runtime/OS evidence honestly. Obtain independent proposal and completed-diff review through normal Vitr; guidance and proposal approval are never implementation/test/publication approval. The prospective actual-OS/source-mode matrix covers Linux/Darwin, no profiles/configured existing profiles, native test and check surviving-spec phases; inspect shared _run_targets call sites for review/test/check consistency without inventing a review runner phase absent from the production API. Run the complete existing tests/ suite using the named installed interpreter. Native _run_targets is currently called by test/check; source review consumes recorded same-code test evidence as policy requires, and does not acquire a new automatic test phase. Required counterfacts include original FD write/pwrite/truncate, writable pathname/FD-alias reopen and actual attempted mutation, hardlink-into-writable-run mutation, chmod/flags, unlink/rename/root replacement, construction-writer leakage, Linux writable bind/remount and Darwin sandbox-rule ordering; demonstrate prevention on actual kernels, retaining no-profile behavior outside facts protection. Sealed Linux memory need not reject an O_RDWR reopen if kernel seals irrevocably prevent every mutation through it; immutability, not access-mode appearance, is the property under test. Concurrent threads/forked readers and nested explicit exec preserve identical bytes despite another reader changing its offset; fresh nested execution restores the original parent context. Closed/stale/mismatched context, changed physical source/modes/loader/index/config, startup/confinement failure, exceptions/cancellation, owned child death and diagnostic finalization retain honest errors, cleanup and zero HEAD/standalone fallthrough.",
+      "id": "A8"
+    }
+  ],
+  "base": "d49206192f79ed3955c8670a2ae8ff352e538b7c",
+  "change_class": "bug_fix",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract",
+      "reviewer-isolation",
+      "determinism-contract"
+    ]
+  },
+  "data_types": [
+    "vitr-execution-source/1",
+    "vitr.execution_source.ExecutionSourceUnavailable"
+  ],
+  "findings": [],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0010-one-repository-per-project.md",
+    "src/vitr/steps.py",
+    "src/vitr/gitio.py",
+    "src/vitr/actors.py",
+    "src/vitr/diagnostics.py",
+    "src/vitr/config.py",
+    "vitr.toml"
+  ],
+  "replaces": "c6ca4b83fe6f7a9d2b837e662bab8e44f36d3e8c7b3801b5d447ea0b16f96821",
+  "scope": [
+    "src/vitr/execution_source.py",
+    "src/vitr/steps.py",
+    "src/vitr/diagnostics.py",
+    "src/vitr/gitio.py",
+    "tests/test_execution_source.py",
+    "tests/test_committed_candidate.py",
+    "tests/test_failed_diagnostics.py",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/architecture.md",
+    "README.md",
+    "tests/fakegit.py"
+  ],
+  "seal": "4e55a8e19b6e9d939ff46da639873dc29e7c9d966f47139ff99f86631050836e",
+  "stamp": {
+    "engine": "caller",
+    "model": null,
+    "time": "2026-12-13T12:27:46Z",
+    "vitr": "0.0.11"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "New canonical support owner: closed schema/bounds/pread, immutable backing kernel attacks, genuine native no-profile Linux/Darwin admission, original versus untrusted FDs and concurrent/nested lifecycle.",
+      "target": "tests/test_execution_source.py"
+    },
+    {
+      "covers": [
+        "A1",
+        "A3",
+        "A4",
+        "A6",
+        "A8"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Actual captured C1 versus canonical C2 advancement and complete materialized/index/config bindings through existing test/review/check execution routes, preserving canonical environment and cleanup.",
+      "target": "tests/test_committed_candidate.py"
+    },
+    {
+      "covers": [
+        "A2",
+        "A4",
+        "A6",
+        "A8"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "Actual ordinary runner/nested source-observer FD inheritance, startup/failure/cancel cleanup and immutable facts retained through diagnostics without privacy/output/authority change.",
+      "target": "tests/test_failed_diagnostics.py"
+    },
+    {
+      "covers": [
+        "A1",
+        "A3",
+        "A4",
+        "A5",
+        "A8"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "Existing whole actor regression target, unchanged source scope unless a concrete dependency is admitted: exact FD3/lease/runtime/kernel denial/death tests remain; Linux source facts do not enable strict actor launch.",
+      "target": "tests/test_actors.py"
+    }
+  ],
+  "title": "Complete native execution source unit fixture closure",
+  "verdict": "APPROVED"
+}
