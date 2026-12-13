@@ -157,7 +157,10 @@ def _entries(listing: bytes) -> list[tuple[str, str, str, str]]:
 
 
 def _listing(root: Path, commit: str) -> list[tuple[str, str, str, str]]:
-    return _entries(git(root, "ls-tree", "-r", "-z", "--full-tree", commit, binary=True))
+    output = git(root, "ls-tree", "-r", "-z", "--full-tree", commit, binary=True)
+    if output and not output.endswith(b"\0"):
+        raise VitrError("Invalid historical path metadata")
+    return _entries(output)
 
 
 def ancestor_order(output: str, candidate: str) -> list[str]:

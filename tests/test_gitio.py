@@ -516,3 +516,10 @@ def test_captured_path_metadata_preserves_existing_byte_bound():
     with mock.patch.object(gitio, 'HISTORY_PATH_BYTES', 8):
         with pytest.raises(VitrError, match='stdout limit'):
             gitio.regular_blob([entry], 'spec.json')
+
+
+def test_committed_metadata_refuses_truncated_nul_framing():
+    raw = b'100644 blob ' + b'a' * 40 + b'\tspec.json'
+    with mock.patch.object(gitio, 'git', return_value=raw):
+        with pytest.raises(VitrError, match='Invalid historical path metadata'):
+            gitio.tree_entries(ROOT, 'a' * 40)
