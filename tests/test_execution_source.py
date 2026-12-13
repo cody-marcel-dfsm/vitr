@@ -169,6 +169,24 @@ def test_actual_kernel_backing_cannot_be_mutated_or_aliased():
                     seals = fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW | fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_SEAL
                     assert fcntl.fcntl(owner.fd, fcntl.F_GET_SEALS) & seals == seals
                     attack('remove-seals', lambda: fcntl.fcntl(owner.fd, fcntl.F_ADD_SEALS, 0))
+                    # An actual namespace bind/remount can never remove inode seals.
+                    import ctypes
+                    target = run / 'bind-target'; target.write_bytes(b'ordinary')
+                    libc = ctypes.CDLL(None, use_errno=True)
+                    libc.mount.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p,
+                                           ctypes.c_ulong, ctypes.c_void_p)
+                    mounted = libc.mount(os.fsencode(alias), os.fsencode(target), None, 4096, None) == 0
+                    if mounted:
+                        try:
+                            def through_bind():
+                                fd = os.open(target, os.O_RDWR)
+                                try: os.pwrite(fd, b'x', 0)
+                                finally: os.close(fd)
+                            attack('bind-mutation', through_bind)
+                        finally: libc.umount(os.fsencode(target))
+                    else:
+                        assert ctypes.get_errno() != 0
+                        denied.append('bind-denied')
                 (run / 'ordinary-output').write_text('ordinary native run permissions retained')
                 assert os.pread(owner.fd, source.MAX_BYTES + 1, 0) == encoded()
                 return denied
@@ -252,3 +270,38 @@ def test_scoped_nested_source_context_restores_original_and_refuses_forged_regis
         assert os.environ[source.VARIABLE] == 'caller-value' and source.inherited_fds() == ()
     finally:
         shutil.rmtree(first); shutil.rmtree(second)
+
+
+def test_native_startup_and_confinement_failures_restore_and_close_original(monkeypatch):
+    cfg = dataclasses.replace(config.load(ROOT), actors={})
+    commit = gitio.resolve(ROOT, 'HEAD')
+    for phase in ('runner', 'confinement'):
+        candidate = steps._candidate_copy(cfg, commit)
+        before = set((cfg.state / 'runs').glob('execution-source-*'))
+        monkeypatch.setenv(source.VARIABLE, 'original-caller')
+        def failed_runner(config, target):
+            assert source.read()['commit'] == commit
+            raise RuntimeError('controlled runner failure')
+        patches = [mock.patch('vitr.extensions.runner', return_value=failed_runner)]
+        if phase == 'confinement':
+            patches.append(mock.patch('vitr.gitio._darwin_confinement' if sys.platform == 'darwin'
+                                      else 'vitr.gitio._linux_confinement', side_effect=OSError('controlled confinement refusal')))
+        try:
+            with contextlib.ExitStack() as stack:
+                for patch in patches: stack.enter_context(patch)
+                with pytest.raises(Exception, match='controlled'):
+                    steps._run_targets(cfg, commit, candidate, ['tests/failure'])
+            assert source.inherited_fds() == () and os.environ[source.VARIABLE] == 'original-caller'
+            assert set((cfg.state / 'runs').glob('execution-source-*')) == before
+        finally: shutil.rmtree(candidate)
+
+
+def test_safe_overflow_and_changed_backing_identity(monkeypatch):
+    monkeypatch.setenv(source.VARIABLE, '9999999999')
+    with pytest.raises(source.ExecutionSourceUnavailable, match='INVALID_DESCRIPTOR'): source.read()
+    with backing() as owner:
+        if owner.path is not None:
+            before = owner.path.read_bytes()
+            owner.path.chmod(0o600)
+            owner.path.write_bytes(before + b' ')
+            with pytest.raises(source.ExecutionSourceUnavailable, match='INPUT_CHANGED'): owner.check()

@@ -125,7 +125,7 @@ def _read_fd(descriptor):
         if len(raw) != before.st_size or _identity(os.fstat(descriptor)) != _identity(before):
             _refuse('INPUT_CHANGED')
         return raw, _identity(before)
-    except (OSError, ValueError, AttributeError):
+    except (OSError, ValueError, OverflowError, AttributeError):
         _refuse('INVALID_DESCRIPTOR')
 
 
@@ -205,15 +205,18 @@ class _Facts:
         return info.st_dev, info.st_ino, info.st_mode, info.st_uid
 
     def check(self):
-        raw, identity = _read_fd(self.fd)
-        if identity != self.identity or hashlib.sha256(raw).digest() != self.digest:
-            _refuse('INPUT_CHANGED')
-        if self.path is not None:
-            if _identity(self.path.lstat()) != self.identity:
+        try:
+            raw, identity = _read_fd(self.fd)
+            if identity != self.identity or hashlib.sha256(raw).digest() != self.digest:
                 _refuse('INPUT_CHANGED')
-            for path, identity in self.namespaces:
-                if self._directory_identity(path) != identity:
+            if self.path is not None:
+                if _identity(self.path.lstat()) != self.identity:
                     _refuse('INPUT_CHANGED')
+                for path, identity in self.namespaces:
+                    if self._directory_identity(path) != identity:
+                        _refuse('INPUT_CHANGED')
+        except OSError:
+            _refuse('INPUT_CHANGED')
 
     @property
     def read_only(self):
