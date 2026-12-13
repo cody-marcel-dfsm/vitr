@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
-import fcntl
 import hashlib
 import json
 import os
@@ -20,6 +19,11 @@ import tempfile
 import uuid
 
 from .errors import VitrError
+
+try:
+    import fcntl
+except ImportError:  # Ordinary non-native commands remain available on other hosts.
+    fcntl = None
 
 KIND = "vitr-execution-source/1"
 VARIABLE = "VITR_EXECUTION_SOURCE_FD"
@@ -112,6 +116,8 @@ def _identity(info):
 
 
 def _read_fd(descriptor):
+    if fcntl is None or not hasattr(os, 'pread'):
+        _refuse('UNAVAILABLE')
     try:
         before = os.fstat(descriptor)
         if (not stat.S_ISREG(before.st_mode) or before.st_nlink not in (0, 1)
@@ -157,6 +163,8 @@ class _Facts:
     def __init__(self, raw, config):
         self.fd, self.directory, self.path = None, None, None
         self.directory_identity = None
+        if fcntl is None or not hasattr(os, 'pread'):
+            _refuse('UNAVAILABLE')
         try:
             if sys.platform.startswith('linux'):
                 writer = os.memfd_create('vitr-execution-source', os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)

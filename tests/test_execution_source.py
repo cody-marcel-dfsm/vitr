@@ -393,3 +393,22 @@ def test_safe_overflow_and_changed_backing_identity(monkeypatch):
             owner.path.chmod(0o600)
             owner.path.write_bytes(before + b' ')
             with pytest.raises(source.ExecutionSourceUnavailable, match='INPUT_CHANGED'): owner.check()
+
+
+def test_missing_native_stdlib_primitive_preserves_module_import(monkeypatch):
+    # No mocked OS or native guarantee: this tests ordinary command importability.
+    import builtins
+    import importlib.util
+    original = builtins.__import__
+    def without_fcntl(name, *args, **kwargs):
+        if name == 'fcntl':
+            raise ImportError('controlled unavailable native primitive')
+        return original(name, *args, **kwargs)
+    spec = importlib.util.spec_from_file_location('vitr.execution_source_probe', source.__file__)
+    module = importlib.util.module_from_spec(spec)
+    with monkeypatch.context() as unavailable:
+        unavailable.setattr(builtins, '__import__', without_fcntl)
+        spec.loader.exec_module(module)
+    assert module.fcntl is None
+    with pytest.raises(module.ExecutionSourceUnavailable, match='UNAVAILABLE'):
+        module._read_fd(0)
