@@ -105,8 +105,10 @@ def parse(raw):
 
 
 def _identity(info):
-    return (info.st_dev, info.st_ino, info.st_mode, info.st_nlink, info.st_size,
-            info.st_mtime_ns, info.st_ctime_ns)
+    stable = (info.st_dev, info.st_ino, info.st_mode, info.st_nlink, info.st_size)
+    # Linux shmem updates timestamps even for a seal-denied write. Its permanent
+    # seals (checked on every read) plus exact bytes establish content immutability.
+    return stable if info.st_nlink == 0 else (*stable, info.st_mtime_ns, info.st_ctime_ns)
 
 
 def _read_fd(descriptor):

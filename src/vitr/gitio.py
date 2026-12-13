@@ -554,8 +554,14 @@ def confine(root: Path, writable: Path, call: Callable[[], Any], *, additional_r
     if sys.platform.startswith("linux"):
         apply = _linux_confinement
     elif sys.platform == "darwin":
-        apply = lambda paths, run: _darwin_confinement(paths, run, writable_only=writable_only,
-            protected_directories=protected_directories, immutable_files=immutable_files)
+        if immutable_files:
+            apply = lambda paths, run: _darwin_confinement(paths, run, writable_only=writable_only,
+                protected_directories=protected_directories, immutable_files=immutable_files)
+        elif writable_only:
+            apply = lambda paths, run: _darwin_confinement(paths, run, writable_only=True,
+                protected_directories=protected_directories)
+        else:
+            apply = _darwin_confinement
     else:
         raise VitrError(f"Candidate tests need a confinement Vitr supports (Linux or macOS), not {sys.platform}")
     reader, writer = os.pipe()

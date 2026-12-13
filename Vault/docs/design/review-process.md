@@ -756,7 +756,9 @@ UTF-8 bytes. Reject duplicate/extra/missing keys at every level, invalid UTF-8, 
 content, nonfinite/wrong types, malformed hashes and relative paths. Hash sizes above are exact.
 A reader first checks `fstat` for a bounded regular file and `F_GETFL & O_ACCMODE == O_RDONLY`,
 then uses `os.pread(fd, size + 1, 0)`, requires exactly `size` bytes and unchanged device/inode,
-mode/link count/size/mtime/ctime before and after, and parses strictly. File backing has one
+mode/link count/size before and after, and parses strictly. Single-link file backing also
+binds mtime/ctime; sealed anonymous Linux backing uses its permanent seals and exact bytes,
+since the kernel can advance shmem timestamps even on a seal-denied write. File backing has one
 link; anonymous Linux backing has zero links and all WRITE/GROW/SHRINK/SEAL kernel seals.
 Readers retain this original descriptor or its duplicate and never reopen a pathname, seek or
 consume the shared offset. Concurrent threads, forked readers and explicitly forwarded exec
