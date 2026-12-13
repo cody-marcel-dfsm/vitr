@@ -80,6 +80,36 @@ def backing():
     finally: owner.close()
 
 
+@contextlib.contextmanager
+def kernel_backing():
+    """Native self-hosting attacks the original protected inode without resandboxing."""
+    if source.VARIABLE not in os.environ:
+        with backing() as owner:
+            yield owner, encoded(), False
+        return
+    facts = source.read()  # An advertised broken native context never falls through.
+    assert facts['candidate_root'] == str(ROOT)
+    descriptor = os.dup(int(os.environ[source.VARIABLE]))
+    raw, identity = source._read_fd(descriptor)
+    class Original:
+        fd = descriptor
+        path = None
+        directory = None
+        def check(self):
+            actual, held = source._read_fd(self.fd)
+            assert actual == raw and held == identity
+    owner = Original()
+    if sys.platform == 'darwin':
+        # Test-only kernel pathname introspection for adversarial alias operations;
+        # the public reader continues to use only the original FD and pread.
+        owner.path = Path(os.fsdecode(fcntl.fcntl(descriptor, fcntl.F_GETPATH, b'\0' * 1024).split(b'\0', 1)[0]))
+        owner.directory = owner.path.parent
+    try:
+        yield owner, raw, True
+    finally:
+        os.close(descriptor)
+
+
 def test_original_readonly_descriptor_and_offset_independence(monkeypatch):
     with backing() as owner:
         monkeypatch.setenv(source.VARIABLE, str(owner.fd))
@@ -138,10 +168,11 @@ def test_descriptor_refusals(monkeypatch, tmp_path):
 
 def test_actual_kernel_backing_cannot_be_mutated_or_aliased():
     """Run actual OS confinement; no mocked platform or fake repository supplies this result."""
-    parent = ROOT / 'Vault/tmp/ada-native-execution-context'; parent.mkdir(parents=True, exist_ok=True)
+    parent = Path(os.environ['TMPDIR']) if source.VARIABLE in os.environ else ROOT / 'Vault/tmp/ada-native-execution-context'
+    parent.mkdir(parents=True, exist_ok=True)
     run = Path(tempfile.mkdtemp(prefix='kernel-', dir=parent))
     try:
-        with backing() as owner:
+        with kernel_backing() as (owner, expected, inherited):
             def probe():
                 denied = []
                 def attack(name, action):
@@ -190,10 +221,11 @@ def test_actual_kernel_backing_cannot_be_mutated_or_aliased():
                         assert ctypes.get_errno() != 0
                         denied.append('bind-denied')
                 (run / 'ordinary-output').write_text('ordinary native run permissions retained')
-                assert os.pread(owner.fd, source.MAX_BYTES + 1, 0) == encoded()
+                assert os.pread(owner.fd, source.MAX_BYTES + 1, 0) == expected
                 return denied
-            result = gitio.confine(ROOT, run, probe, additional_read_only=owner.read_only,
-                protected_directories=owner.protected_directories, immutable_files=owner.immutable_files)
+            result = probe() if inherited else gitio.confine(ROOT, run, probe,
+                additional_read_only=owner.read_only, protected_directories=owner.protected_directories,
+                immutable_files=owner.immutable_files)
             assert len(result) >= 6
             assert (run / 'ordinary-output').read_text() == 'ordinary native run permissions retained'
             owner.check()
@@ -201,6 +233,34 @@ def test_actual_kernel_backing_cannot_be_mutated_or_aliased():
 
 
 def test_real_native_entry_with_and_without_profiles(monkeypatch):
+    if source.VARIABLE in os.environ:
+        # The public native entry already constructed and confined this invocation.
+        # Ordinary source observers explicitly forward the original descriptor.
+        facts = source.read()
+        assert facts['candidate_root'] == str(ROOT)
+        index = Path(facts['index']['path'])
+        assert hashlib.sha256(index.read_bytes()).hexdigest() == facts['index']['sha256']
+        expected_index = {path: (mode, blob) for mode, kind, blob, path in gitio.tree_entries(ROOT, facts['commit']) if kind == 'blob'}
+        listing = subprocess.check_output(['git', '-C', str(ROOT), 'ls-files', '--stage', '-z'])
+        actual_index = {}
+        for entry in listing.split(b'\0'):
+            if entry:
+                meta, path = entry.split(b'\t', 1); mode, blob, stage = meta.decode().split()
+                assert stage == '0'
+                actual_index[path.decode()] = (mode, blob)
+        assert actual_index == expected_index
+        original = Path(facts['configuration']['path'])
+        assert hashlib.sha256(original.read_bytes()).hexdigest() == facts['configuration']['sha256']
+        for name in ('src/vitr/execution_source.py', 'src/vitr/steps.py'):
+            assert (ROOT / name).read_bytes() == gitio.show(ROOT, facts['commit'], name)
+        assert Path(source.__file__).resolve() == ROOT / 'src/vitr/execution_source.py'
+        fd = int(os.environ[source.VARIABLE])
+        script = "import os,json;f=int(os.environ['VITR_EXECUTION_SOURCE_FD']);print(json.loads(os.pread(f,65537,0))['execution_id'])"
+        result = subprocess.run([sys.executable, '-I', '-S', '-c', script],
+                                pass_fds=(fd,), capture_output=True, text=True, check=True)
+        assert result.stdout.strip() == facts['execution_id']
+        assert source.read() == facts
+        return
     cfg = config.load(NATIVE_ROOT)
     commit = gitio.resolve(NATIVE_ROOT, 'HEAD~1')
     current = gitio.resolve(NATIVE_ROOT, 'HEAD')
@@ -281,6 +341,14 @@ def test_scoped_nested_source_context_restores_original_and_refuses_forged_regis
 
 
 def test_native_startup_and_confinement_failures_restore_and_close_original(monkeypatch):
+    if source.VARIABLE in os.environ:
+        facts = source.read(); fd = int(os.environ[source.VARIABLE])
+        with pytest.raises(OSError):
+            subprocess.run(['/definitely-unavailable-vitr-observer'], pass_fds=(fd,), check=True)
+        script = "import os;assert os.pread(int(os.environ['VITR_EXECUTION_SOURCE_FD']),65537,0);raise SystemExit(7)"
+        result = subprocess.run([sys.executable, '-I', '-S', '-c', script], pass_fds=(fd,))
+        assert result.returncode == 7 and source.read() == facts
+        return
     cfg = dataclasses.replace(config.load(NATIVE_ROOT), actors={})
     commit = gitio.resolve(NATIVE_ROOT, 'HEAD')
     for phase in ('runner', 'confinement'):
