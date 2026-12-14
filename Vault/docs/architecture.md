@@ -89,7 +89,10 @@ record the result against the specification's seal and the code digest of `HEAD`
 copy.
 
 **check.** Check the policy and resolve `base` and `HEAD`. Compare their trees for the changed
-code paths and the changed specifications. Reject changed code with no changed specification.
+code paths and the changed specifications. A code-changing commit in the range whose `Spec:` line names
+a specification already committed at `HEAD` adds that specification to the range's specifications, so a
+piece's repair commit is checked against the specification an earlier commit of the piece committed.
+Reject changed code with no such specification.
 Read candidate-committed specifications and have `spec.py` resolve and verify replacement components
 touching the changed specifications, including unchanged ancestors and successors. Bounded gitio.HistoricalPredecessors retains ancestry plus one transient decoded body, reading literal path metadata and immutable blobs without per-ancestor source trees (caps and failures follow the design). Missing predecessor identities resolve lazily from the same path in captured-candidate ancestry ordered by shortest parent distance then SHA, retaining immutable historical commit evidence. Validate explicit multi-parent joins and every source correspondence as an acyclic graph; only
 a unique reachable sink resolves a fork, preserving all nodes and immediate edges. Multi-successor

@@ -57,6 +57,49 @@ def test_code_change_without_specification_is_rejected(project):
     assert steps.exit_code(result) == 1
 
 
+def test_a_repair_commit_naming_its_pieces_committed_specification_is_checked_against_it(project):
+    """A piece's repair commit names the specification an earlier commit of the piece committed. A range
+    holding only the repair carries its specification and runs its tests; it never fails for lacking one."""
+    spec, first = owned(project, "Piece", "tests/test_app.py"), None
+    project.write("src/app.py", "def add(a, b):\n    return b + a\n")
+    project.write("tests/test_app.py", "def test_app():\n    assert True\n")
+    first = project.commit(f"the piece\n\nSpec: {spec}")
+    project.write("src/app.py", "def add(a, b):\n    return a + b\n")
+    project.commit(f"its repair\n\nSpec: {spec}\n\nCo-Authored-By: someone")
+    result, ran = checked(project, first)
+    assert result["problems"] == [] and result["verdict"] == "APPROVED", result
+    assert [entry["path"] for entry in result["specs"]] == [spec] and ran == ["tests/test_app.py"]
+    # The named specification's tests decide: a broken repair is rejected by them.
+    repaired = head(project)
+    metadata = steps.check(project.config(), first, "build", repaired, metadata_only=True)
+    assert metadata["changed_spec_paths"] == []
+    project.write("src/app.py", "def add(a, b):\n    return a + b  # broken\n")
+    project.commit(f"a broken repair\n\nSpec: {spec}")
+    result, _ = checked(project, repaired)
+    assert result["verdict"] == "REJECTED" and result["problems"] == [], result
+    assert result["specs"][0]["test"] == "REJECTED"
+    # Code with no Spec line, or one naming no committed specification, still has none.
+    missing = Path(spec).parent.as_posix() + "/missing.json"
+    for message in ("unnamed code", "a missing one\n\nSpec: " + missing):
+        start = head(project)
+        project.write("src/app.py", "def add(a, b):\n    return a + b  # " + str(len(message)) + "\n")
+        project.commit(message)
+        result, _ = checked(project, start)
+        assert result["verdict"] == "REJECTED" and "without a specification" in result["problems"][0], result
+    # A Spec line naming a committed symbolic link to the specification names no specification.
+    start = head(project)
+    link = Path(spec).parent.as_posix() + "/link.json"
+    os.symlink(Path(spec).name, project.root / link)
+    project.write("src/app.py", "def add(a, b):\n    return a + b  # linked\n")
+    project.commit("the link")
+    linked = head(project)
+    project.write("src/app.py", "def add(a, b):\n    return a + b  # via the link\n")
+    project.commit("code naming the link\n\nSpec: " + link)
+    result, _ = checked(project, linked)
+    assert result["verdict"] == "REJECTED" and "without a specification" in result["problems"][0], result
+    assert start
+
+
 def test_docs_only_range_approves_with_nothing_to_run(project):
     base = head(project)
     project.write("docs/architecture.md", "# Architecture\n\nRecords live in two tables.\n")

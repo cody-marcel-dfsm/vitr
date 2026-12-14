@@ -1,0 +1,71 @@
+{
+  "acceptance": [
+    {
+      "criterion": "When a code-changing commit in the checked range names a specification with a Spec: line, and that specification is committed at the checked candidate, check includes and verifies it even if the specification was committed before the range.",
+      "id": "A1"
+    },
+    {
+      "criterion": "The named specification’s tests run against the single captured candidate and determine the check verdict; a failing test rejects the check without a missing-specification range problem.",
+      "id": "A2"
+    },
+    {
+      "criterion": "Code with no Spec: line, or a Spec: line naming no specification committed at the candidate, still rejects as code changed without a specification.",
+      "id": "A3"
+    },
+    {
+      "criterion": "Metadata-only check reports changed_spec_paths from added or modified specifications only; a range containing only a repair commit reports an empty list.",
+      "id": "A4"
+    },
+    {
+      "criterion": "README and governing architecture/design documents describe the named-specification behavior consistently.",
+      "id": "A5"
+    }
+  ],
+  "base": "85006c085c719378a648fc0accefb966ea9c4c73",
+  "change_class": "bug_fix",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract"
+    ]
+  },
+  "data_types": [],
+  "findings": [],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/design/review-process.md#The range check",
+    "Vault/docs/architecture.md#Step flows",
+    "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md"
+  ],
+  "scope": [
+    "README.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "src/vitr/steps.py",
+    "tests/test_check.py"
+  ],
+  "seal": "64b026ad30aaff32a2315209eb594b89929e2170ffbb1609b9cc90aff1d3577b",
+  "stamp": {
+    "engine": "codex",
+    "model": "gpt-6-luna",
+    "time": "2026-12-14T21:50:59Z",
+    "vitr": "0.0.14"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Exercise repair-only ranges, passing and failing named-spec tests, missing specification cases, metadata-only changed_spec_paths, and consistency of the README and governing documentation.",
+      "target": "tests/test_check.py"
+    }
+  ],
+  "title": "Check specifications named by code commits in the range",
+  "verdict": "APPROVED"
+}

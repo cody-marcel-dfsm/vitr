@@ -1067,10 +1067,25 @@ def test(config: Config, path: Path, context: str = "implementation") -> dict[st
 
 # check ------------------------------------------------------------------
 
+def _named_specs(config: Config, base: str, commit: str, directory: str, after: dict) -> list[str]:
+    """The committed specifications that `Spec:` lines name on the range's code-changing commits."""
+    ignore = ("**/*.json",) if directory == "" else (directory + "**",)
+    rows = gitio.own_commits(config.root, base, commit, None, config.code_include, config.code_exclude, ignore)
+    named = {name for _at, _code, trailers in rows for name in trailers
+             if name in after and name.startswith(directory) and name.endswith(".json")}
+    if not named:
+        return []
+    # Only a regular committed file is a specification; a symbolic link or submodule a line names is not.
+    regular = {path for mode, kind, _blob, path in gitio.tree_entries(config.root, commit)
+               if kind == "blob" and mode in ("100644", "100755")}
+    return sorted(named & regular)
+
+
 def check(config: Config, base: str, context: str = "implementation", commit: str = "HEAD",
           metadata_only: bool = False) -> dict[str, Any]:
     """The build's check of a range: code changed from `base` to `commit` (HEAD by default)
-    needs a changed specification; verified replacement components run their surviving tips.
+    needs a specification, changed in the range or committed earlier and named by a `Spec:` line of a
+    code-changing commit in the range; verified replacement components run their surviving tips.
 
     `commit` is resolved once when the step starts. Specifications are read from it and
     tests run in a copy of it, so uncommitted work and commits made in the checkout while
@@ -1093,6 +1108,11 @@ def check(config: Config, base: str, context: str = "implementation", commit: st
         directory = config.path(config.specs).resolve().relative_to(config.root.resolve()).as_posix()
         directory = "" if directory == "." else directory + "/"
         spec_paths = [p for p in changed if p in after and p.startswith(directory) and p.endswith(".json")]
+        changed_specs = spec_paths
+        if code_paths:
+            # A repair commit names the specification an earlier commit of its piece committed: the range
+            # carries code with its specification, and that specification is checked on the candidate.
+            spec_paths = sorted(set(spec_paths) | set(_named_specs(config, base, commit, directory, after)))
         uncommitted = _uncommitted(config)
         result = {"step": "check", "class": "deterministic", "status": "COMPLETE", "verdict": None,
                   "base": base, "commit": commit, "code_paths": code_paths, "specs": [], "problems": [],
@@ -1131,7 +1151,7 @@ def check(config: Config, base: str, context: str = "implementation", commit: st
                 entry["base_is_ancestor"] = (None if entry["problems"] else
                                              declared == commit or declared in ancestors)
             result.update(mode="metadata-only", context=context, tests_executed=False,
-                          changed_spec_paths=spec_paths,
+                          changed_spec_paths=changed_specs,
                           valid=not result["problems"] and all(not entry["problems"] for entry in result["specs"]))
             return result
         tested = [(entry, documents[entry["path"]]) for entry in result["specs"]

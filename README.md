@@ -8,8 +8,8 @@ language model to apply that knowledge to change:
 - `vitr propose` reviews a proposed change and, on approval, writes a sealed specification:
   scope, acceptance criteria and the tests that prove them.
 - `vitr test` runs exactly the specification's tests. `vitr verify` checks the seal. `vitr check`
-  checks a commit range for a build: changed code needs a changed specification that verifies
-  and passes its tests. `vitr check --metadata-only` projects the same authenticated structural
+  checks a commit range for a build: changed code needs a specification, changed in the range or
+  named by a `Spec:` line of one of its code commits, that verifies and passes its tests. `vitr check --metadata-only` projects the same authenticated structural
   roles without running tests or models; its null verdict grants no test or source approval.
 - `vitr review` reviews the finished change against the specification and the knowledge, reports
   every problem at once as a corral carried forward on its receipt, never a block, and
