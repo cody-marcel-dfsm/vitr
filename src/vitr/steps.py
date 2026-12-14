@@ -896,10 +896,12 @@ def propose(config: Config, proposal: str, engine: str | None = None, revise: Pa
         corrected = prompt.draft_correction(draft, problems)
         (directory / "prompt.md").write_text(corrected.text(), encoding="utf-8")
         from .delivery import materialize
-        answer, model = _run_engine(config, "propose", name, corrected.text(), directory,
-                                    answer_step=answer_step, delivery_sha256=materialize(corrected, directory))
-        timing.phase("draft_correction")
-        return answer, model
+        try:
+            return _run_engine(config, "propose", name, corrected.text(), directory,
+                               answer_step=answer_step, delivery_sha256=materialize(corrected, directory))
+        finally:
+            # A failed correction's reviewer time is still the draft_correction phase.
+            timing.phase("draft_correction")
 
     try:
         answer, model = _run_engine(config, "propose", name, assembled["prompts"][0]["prompt"],

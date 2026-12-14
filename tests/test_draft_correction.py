@@ -200,3 +200,5 @@ def test_failed_correction_keeps_the_refusals_on_the_run(project, failure):
     if failure == "invalid":
         assert record["status"] == "AWAITING_REVIEWER"
     assert steps.status(project.config())["quality"]["draft_corrections"]["failed"] == 1
+    if failure == "engine":
+        assert [p["phase"] for p in result["timing"]["phases"]] == ["assemble", "reviewer", "evaluate", "draft_correction"]
