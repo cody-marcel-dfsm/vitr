@@ -94,7 +94,10 @@ def test_each_model_call_records_its_round_trip_by_phase(project):
     assert run_record(project, asked)["timing"] == asked["timing"]
     with ScriptedEngine(target("tests/does_not_exist.py"), target("tests/test_app.py")).patch():
         proposed = steps.propose(project.config(), "Add subtraction.", "claude")
-    assert phases(proposed) == ["assemble", "reviewer", "evaluate", "draft_correction", "complete"]
+    assert phases(proposed) == ["assemble", "reviewer", "evaluate", "draft_correction", "evaluate", "complete"]
+    with ScriptedEngine(proposal_answer(title="Plain")).patch():
+        plain = steps.propose(project.config(), "Plain.", "claude")
+    assert phases(plain) == ["assemble", "reviewer", "evaluate", "complete"]
     timing = run_record(project, proposed)["timing"]
     assert timing["round_trip_seconds"] >= sum(item["seconds"] for item in timing["phases"]) - 0.01
     project.write("src/app.py", "def add(a, b):\n    return a + b\n\ndef sub(a, b):\n    return a - b\n")
@@ -111,7 +114,7 @@ def test_status_reports_median_round_trip_and_draft_accounting(project):
     with ScriptedEngine(proposal_answer(title="Other")).patch():
         steps.propose(project.config(), "Other.", "claude")
     quality = steps.status(project.config())["quality"]
-    assert quality["draft_corrections"] == {"corrected": 1, "remaining": 0, "uncorrected": 0}
+    assert quality["draft_corrections"] == {"corrected": 1, "remaining": 0, "uncorrected": 0, "failed": 0}
     timing = quality["timing"]["propose"]
     assert timing["runs"] == 2 and timing["median_round_trip_seconds"] >= 0
     assert set(timing["median_phase_seconds"]) == {"assemble", "reviewer", "evaluate", "draft_correction", "complete"}
@@ -181,3 +184,19 @@ def test_every_cohort_prompt_carries_the_bound_test_result():
             assert "native test result" in request.prompt and "No `vitr test` result is recorded" in request.prompt
     finally:
         case.tearDown()
+
+
+@pytest.mark.parametrize("failure", ["engine", "invalid"])
+def test_failed_correction_keeps_the_refusals_on_the_run(project, failure):
+    from vitr.errors import EngineError
+    second = EngineError("correction engine failed") if failure == "engine" else {"status": "COMPLETE"}
+    with ScriptedEngine(target("tests/does_not_exist.py"), second).patch():
+        result = steps.propose(project.config(), "Add subtraction.", "claude")
+    assert result["status"] in ("ERROR", "INCOMPLETE")
+    record = run_record(project, result)
+    correction = record["draft_correction"]
+    assert correction["corrected"] is False and correction["error"]
+    assert any("tests/does_not_exist.py" in item for item in correction["refused"])
+    if failure == "invalid":
+        assert record["status"] == "AWAITING_REVIEWER"
+    assert steps.status(project.config())["quality"]["draft_corrections"]["failed"] == 1

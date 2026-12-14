@@ -203,9 +203,10 @@ class _Timing:
     """The round trip of one command-line model call, by phase, recorded on its run.
 
     Phases are consecutive: `assemble` (corpus, prompt and run), `reviewer` (the reviewer
-    process; a split review's cohorts run in parallel and each cohort also records its own
-    `reviewer_seconds`), `evaluate` and `draft_correction` (propose's in-run correction) and
-    `complete` (Vitr's checks, sealing and records). `round_trip_seconds` is the whole call.
+    process only; a split review's cohorts run in parallel and each cohort also records its own
+    `reviewer_seconds`), for propose `evaluate` (each evaluation of an answer) and
+    `draft_correction` (the correction's reviewer process), and `complete` (sealing and records,
+    or a review's whole completion). `round_trip_seconds` is the whole call.
     """
 
     def __init__(self):
@@ -765,7 +766,7 @@ def _evaluate_propose(config: Config, inputs: dict[str, Any], answer: dict[str, 
 
 
 def complete_propose(config: Config, run: str, answer: dict[str, Any],
-                     model: str | None = None, correct=None) -> dict[str, Any]:
+                     model: str | None = None, correct=None, phase=None) -> dict[str, Any]:
     """Complete an assembled propose with the reviewer's structured answer.
 
     On a complete answer the specification is sealed and written, exactly
@@ -777,8 +778,12 @@ def complete_propose(config: Config, run: str, answer: dict[str, Any],
     reviewer once more with those refusals and assesses the corrected answer instead. The run
     records both the refusals and the outcome under `draft_correction`, so a drafting error is
     never counted as a proposal round. Over MCP there is no `correct`; the run records the
-    uncorrected refusals the same way.
+    uncorrected refusals the same way. A correction that fails keeps the refusals on the run
+    record with `corrected: false` and its `error`.
+
+    `phase(name)` marks the end of each timed phase: `evaluate` after each evaluation.
     """
+    mark = phase or (lambda name: None)
     store = records.Store(config)
     pending = _load_pending(store, run, "propose")
     record = pending["record"]
@@ -810,14 +815,22 @@ def complete_propose(config: Config, run: str, answer: dict[str, Any],
     if answer["status"] == "COMPLETE":
         try:
             evaluation = _evaluate_propose(config, inputs, answer, originals, stamp)
+            mark("evaluate")
             if evaluation["draft"]:
                 correction = {"refused": list(evaluation["draft"]), "corrected": False}
+                result["draft_correction"] = correction
                 if correct is not None:
                     started = time.monotonic()
-                    corrected, corrected_model = correct(answer, list(evaluation["draft"]))
-                    problems = validate_answer(answer_step, corrected)
-                    if problems:
-                        raise InvalidAnswer("The corrected answer is not a valid propose answer: " + "; ".join(problems))
+                    try:
+                        corrected, corrected_model = correct(answer, list(evaluation["draft"]))
+                        problems = validate_answer(answer_step, corrected)
+                        if problems:
+                            raise InvalidAnswer("The corrected answer is not a valid propose answer: "
+                                                + "; ".join(problems))
+                    except VitrError as error:
+                        correction.update(error=str(error), seconds=round(time.monotonic() - started, 3))
+                        store.save_run({**read_json(store.run_dir(run) / "run.json"), "draft_correction": correction})
+                        raise
                     write_json(store.run_dir(run) / "draft-answer.json", answer)
                     write_json(store.run_dir(run) / "answer.json", corrected)
                     if inputs.get("base_only"):
@@ -828,10 +841,10 @@ def complete_propose(config: Config, run: str, answer: dict[str, Any],
                     correction.update(corrected=True, seconds=round(time.monotonic() - started, 3))
                     if answer["status"] == "COMPLETE":
                         evaluation = _evaluate_propose(config, inputs, answer, originals, stamp)
+                        mark("evaluate")
                         correction["remaining"] = list(evaluation["draft"])
                     else:
                         evaluation = None
-                result["draft_correction"] = correction
         except _ProposeError as error:
             result.update(status="ERROR", verdict=None, message=str(error))
             store.save_run({**record, **result})
@@ -878,7 +891,6 @@ def propose(config: Config, proposal: str, engine: str | None = None, revise: Pa
     answer_step = "propose-reconcile" if reconcile is not None else None
 
     def correct(draft, problems):
-        timing.phase("evaluate")
         directory = store.run_dir(run_id) / "draft-correction"
         directory.mkdir(parents=True, exist_ok=True)
         corrected = prompt.draft_correction(draft, problems)
@@ -894,7 +906,7 @@ def propose(config: Config, proposal: str, engine: str | None = None, revise: Pa
                                     store.run_dir(run_id), answer_step=answer_step,
                                     delivery_sha256=_delivery_binding(_load_pending(store, run_id, "propose")))
         timing.phase("reviewer")
-        result = complete_propose(config, run_id, answer, model=model, correct=correct)
+        result = complete_propose(config, run_id, answer, model=model, correct=correct, phase=timing.phase)
         timing.phase("complete")
     except VitrError as error:
         result = _cli_failure(store, "propose", run_id, name, error)
@@ -1712,11 +1724,13 @@ def _index_status(config: Config) -> dict[str, Any]:
 
 def _draft_accounting(runs: list[dict[str, Any]]) -> dict[str, int]:
     """Propose runs whose drafted specification Vitr refused: corrected in the run, refusals that
-    remained after correction, and refusals recorded without a correction (MCP completion)."""
+    remained after correction, refusals recorded without a correction (MCP completion), and
+    corrections whose reviewer call failed."""
     corrections = [r["draft_correction"] for r in runs if isinstance(r.get("draft_correction"), dict)]
     return {"corrected": sum(1 for c in corrections if c.get("corrected") and not c.get("remaining")),
             "remaining": sum(1 for c in corrections if c.get("corrected") and c.get("remaining")),
-            "uncorrected": sum(1 for c in corrections if not c.get("corrected"))}
+            "uncorrected": sum(1 for c in corrections if not c.get("corrected") and "error" not in c),
+            "failed": sum(1 for c in corrections if not c.get("corrected") and "error" in c)}
 
 
 def _timing_summary(runs: list[dict[str, Any]]) -> dict[str, Any]:
@@ -1730,8 +1744,11 @@ def _timing_summary(runs: list[dict[str, Any]]) -> dict[str, Any]:
             continue
         phases: dict[str, list[float]] = {}
         for timing in timed:
+            per_run: dict[str, float] = {}
             for item in timing.get("phases", []):
-                phases.setdefault(item["phase"], []).append(item["seconds"])
+                per_run[item["phase"]] = per_run.get(item["phase"], 0.0) + item["seconds"]
+            for name, seconds in per_run.items():
+                phases.setdefault(name, []).append(seconds)
         summary[step] = {"runs": len(timed),
                          "median_round_trip_seconds": round(statistics.median(t["round_trip_seconds"] for t in timed), 3),
                          "median_phase_seconds": {name: round(statistics.median(values), 3)
