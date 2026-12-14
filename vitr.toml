@@ -11,7 +11,7 @@ topics = "Vault/docs/vitr-topics.toml"
 instructions = "Vault/docs/vitr-reviewer.md"
 engines = ["codex", "claude"]
 models = { codex = "gpt-6-luna", claude = "claude-haiku-5-5" }
-efforts = { codex = "none", claude = "low" }
+efforts = { codex = "medium", claude = "medium" }
 
 [change_classes]
 docs = { tests = "changed" }

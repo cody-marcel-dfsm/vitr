@@ -31,7 +31,7 @@ propose ─► review proposal ─► APPROVED ─► sealed spec ─► impleme
 ```
 
 1. **Ask.** `vitr ask` answers a question from the corpus: how something works, which pattern to follow, whether an approach fits. It returns guidance with sources.
-2. **Propose.** `vitr propose` reviews a proposed change. On approval it writes a sealed specification. On rejection it returns findings.
+2. **Propose.** `vitr propose` reviews a proposed change. On approval it writes a sealed specification. On rejection it returns findings. A drafting error is never a round: when Vitr's own deterministic checks refuse the specification the reviewer drafted (a required field, a reconciliation obligation, a test target the runner refuses, a failed specification verification such as an acceptance criterion without a test, or private corpus text), the same run asks a fresh reviewer session once more with the trusted correction instruction, the refused draft and each refusal, and assesses the corrected answer instead. The draft is built and verified even when findings block it, without those blocking findings, so every refusal is known before that one correction. The run keeps both answers (`draft-answer.json`, `answer.json`) and records `draft_correction` (`refused`, `corrected`, `seconds`, `remaining`); a finding that comes from a draft check carries `source: "draft"`. An MCP completion, whose caller is the reviewer, records `{refused, corrected: false}`. Findings about the proposal alone cause no correction.
 3. **Implement and test.** The implementer builds to the specification and runs `vitr test`, which runs exactly the specification's tests and records the result.
 4. **Review.** `vitr review` reviews the finished change against the specification and the corpus. Each round belongs to a review series. Repairs start a delta round that re-examines only what changed.
 5. **Receipt.** An approved review writes a receipt tied to the candidate's code and the specification.
@@ -508,7 +508,7 @@ sources = ["authorities", "decisions", "history", "documents.guides"]
 instructions = "docs/vitr-reviewer.md"
 engines = ["codex", "claude"]
 models = { codex = "model-id", claude = "model-id" }
-efforts = { codex = "none", claude = "low" }
+efforts = { codex = "medium", claude = "medium" }
 
 [change_classes]
 docs = { tests = "changed" }
@@ -569,7 +569,7 @@ The engine is the agent running Vitr. A model step runs in two phases: assemblin
 
 `[reviewer] efforts` is optional and maps engine names to effort levels, each a lowercase word that the engine's CLI accepts. The claude engine passes its level as `--effort <level>`, and the codex engine as `-c model_reasoning_effort="<level>"`. An engine without an entry passes no effort argument. Vitr validates the form of a level, and the CLI validates the level itself.
 
-Owner direction, Cody, 2026-12-10: the reviewer runs in the "cheapest possible mode, optimized for speed". A project names the cheapest, fastest model each engine accepts at its lowest effort, and lists the faster engine first. Vitr's own `vitr.toml` runs codex with `gpt-6-luna` at effort `none`, then claude with `claude-haiku-5-5` at effort `low`, and `vitr init` starts a project with claude, `claude-haiku-5-5` and `low`.
+Owner direction, Cody, 2026-12-10 and 2026-12-14: the reviewer runs on the cheapest, fastest model each engine accepts, at effort `medium` ("I want to use the fast models. You can use medium reasoning though. None is wrong"; decision record `Vault/docs/decisions/0012-reviewer-effort-medium.md`). A project lists the faster engine first. Vitr's own `vitr.toml` runs codex with `gpt-6-luna`, then claude with `claude-haiku-5-5`, both at effort `medium`, and `vitr init` starts a project with claude, `claude-haiku-5-5` and `medium`.
 
 The reviewer runs in a separate session with no session history. The project's reviewer instructions and Vitr's reviewer role are given only to that session. The engine and model used are recorded in every stamp. On the command line, a missing engine fails the step plainly; Vitr does not switch to another engine on its own. A malformed answer fails the completion and leaves the run open, so the reviewer can answer again.
 
@@ -600,6 +600,10 @@ Vitr discovers extensions through Python entry points:
 | `vitr skills check` | Reports installed client skills older than the installed Vitr. |
 | `vitr skills bundle <claude\|codex> <dir>` | Builds a plugin holding the client skills and the MCP server. |
 | `vitr mcp` | Serves `ask`, `propose`, `verify`, `test`, `check`, `review`, `reindex` and `status` as MCP tools. The model tools are two-phase: a call without an answer assembles the step, and a call with the answer completes it; the calling agent is the engine. |
+
+### Round trip timing
+
+Every model call records its round trip on its run record and in its result as `timing`. A command-line call (`source: "command"`) times consecutive phases: `assemble` (corpus, prompt and run), `reviewer` (the reviewer process; a split review's cohorts run in parallel and the phase lists each cohort's own seconds under `cohorts`), `evaluate` and `draft_correction` for a corrected proposal, and `complete` (Vitr's checks, sealing and records); `round_trip_seconds` is the whole call. An MCP call (`source: "caller"`) records `assemble` when it assembles, then `reviewer` (the wall-clock time from that assembly to the completion, which is the calling agent's own review) and `complete`; its `round_trip_seconds` is their sum. `vitr status` reports, under `quality.timing`, each model step's timed runs, median round trip and median seconds of each phase, and under `quality.draft_corrections` the propose runs whose draft was corrected, kept a refusal after correction, or recorded one without correction.
 
 ## Client skills
 

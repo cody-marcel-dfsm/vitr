@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -77,6 +78,15 @@ TOOLS = [
 
 
 def call(root: Path, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    started = time.time()
+    result = _call(root, name, arguments)
+    if name in steps.MODEL_STEPS and isinstance(result, dict):
+        result = steps.record_caller_timing(configuration.load(root), result, "answer" in arguments,
+                                            started, time.time())
+    return result
+
+
+def _call(root: Path, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     config = configuration.load(root)
     context = arguments.get("context", "implementation")
 

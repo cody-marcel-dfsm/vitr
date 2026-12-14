@@ -199,6 +199,70 @@ def _run_engine(config: Config, step: str, engine: str, prompt: str, run_dir: Pa
     return answer.answer, answer.model
 
 
+class _Timing:
+    """The round trip of one command-line model call, by phase, recorded on its run.
+
+    Phases are consecutive: `assemble` (corpus, prompt and run), `reviewer` (the reviewer
+    process; a split review's cohorts run in parallel and each cohort also records its own
+    `reviewer_seconds`), `evaluate` and `draft_correction` (propose's in-run correction) and
+    `complete` (Vitr's checks, sealing and records). `round_trip_seconds` is the whole call.
+    """
+
+    def __init__(self):
+        self.started = self.last = time.monotonic()
+        self.phases: list[dict[str, Any]] = []
+
+    def phase(self, name: str) -> None:
+        now = time.monotonic()
+        self.phases.append({"phase": name, "seconds": round(now - self.last, 3)})
+        self.last = now
+
+    def record(self, store, result: dict[str, Any]) -> dict[str, Any]:
+        timing = {"source": "command", "round_trip_seconds": round(time.monotonic() - self.started, 3),
+                  "phases": self.phases}
+        run = result.get("run")
+        path = store.run_dir(run) / "run.json" if isinstance(run, str) else None
+        if path is not None and path.is_file():
+            saved = read_json(path)
+            store.save_run({**saved, "timing": {**saved.get("timing", {}), **timing}})
+        return {**result, "timing": timing}
+
+
+def record_caller_timing(config: Config, result: dict[str, Any], completing: bool,
+                         started: float, ended: float) -> dict[str, Any]:
+    """Time an MCP model call, where the calling agent is the reviewer.
+
+    Assembling records its `assemble` phase and when it ended. Completing adds `reviewer`, the
+    wall-clock time from that assembly to this completion (the calling agent's own review), and
+    `complete`; `round_trip_seconds` is their sum, so MCP and command-line calls compare alike.
+    """
+    run = result.get("run")
+    store = records.Store(config)
+    path = store.run_dir(run) / "run.json" if isinstance(run, str) else None
+    if path is None or not path.is_file():
+        return result
+    saved = read_json(path)
+    if not completing:
+        timing = {"source": "caller", "assembled_at": round(ended, 3),
+                  "phases": [{"phase": "assemble", "seconds": round(ended - started, 3)}]}
+        # Completion writes the run from its pending record, so that record carries the timing too.
+        pending_path = store.run_dir(run) / "pending.json"
+        if pending_path.is_file():
+            pending = read_json(pending_path)
+            pending["record"] = {**pending.get("record", {}), "timing": timing}
+            write_json(pending_path, pending)
+    else:
+        earlier = saved.get("timing") if isinstance(saved.get("timing"), dict) else {}
+        phases = list(earlier.get("phases", []))
+        if isinstance(earlier.get("assembled_at"), (int, float)):
+            phases.append({"phase": "reviewer", "seconds": round(max(0.0, started - earlier["assembled_at"]), 3)})
+        phases.append({"phase": "complete", "seconds": round(ended - started, 3)})
+        timing = {**earlier, "source": "caller", "phases": phases,
+                  "round_trip_seconds": round(sum(item["seconds"] for item in phases), 3)}
+    store.save_run({**saved, "timing": timing})
+    return {**result, "timing": timing}
+
+
 # A finding of one of these kinds is high risk by definition, whatever risk the reviewer gave it.
 HIGH_KINDS = ("design_conflict", "requirement_gap")
 
@@ -339,16 +403,21 @@ def ask(config: Config, question: str, engine: str | None = None, context: str =
         name = _engine_name(config, engine)
     except VitrError as error:
         return _open_failure(store, "ask", context, error)
+    timing = _Timing()
     assembled = assemble_ask(config, question, context, engine=name)
+    timing.phase("assemble")
     if assembled["status"] != "AWAITING_REVIEWER":
-        return assembled
+        return timing.record(store, assembled)
     run_id = assembled["run"]
     try:
         answer, model = _run_engine(config, "ask", name, assembled["prompts"][0]["prompt"],
                                     store.run_dir(run_id), delivery_sha256=_delivery_binding(_load_pending(store, run_id, "ask")))
-        return complete_ask(config, run_id, answer, model=model)
+        timing.phase("reviewer")
+        result = complete_ask(config, run_id, answer, model=model)
+        timing.phase("complete")
     except VitrError as error:
-        return _cli_failure(store, "ask", run_id, name, error)
+        result = _cli_failure(store, "ask", run_id, name, error)
+    return timing.record(store, result)
 
 
 # propose ----------------------------------------------------------------
@@ -529,6 +598,17 @@ def assemble_propose(config: Config, proposal: str, revise: Path | None = None,
                      reconcile: list[Path] | None = None) -> dict[str, Any]:
     """Assemble a propose: build the reviewer prompt and open the run.
 
+    Returns the reviewer's call; see `_assemble_propose`.
+    """
+    return _assemble_propose(config, proposal, revise, out, context, engine, base, base_only, reconcile)[0]
+
+
+def _assemble_propose(config: Config, proposal: str, revise: Path | None = None,
+                      out: Path | None = None, context: str = "implementation",
+                      engine: str = "caller", base: str | None = None, base_only: bool = False,
+                      reconcile: list[Path] | None = None) -> tuple[dict[str, Any], Prompt | None]:
+    """Assemble a propose: build the reviewer prompt and open the run.
+
     Returns the reviewer's call: the run id, the prompt, and the answer
     schema. The run awaits its reviewer until `complete_propose` runs with
     the answer. A policy or configuration failure is returned as a failure
@@ -605,26 +685,107 @@ def assemble_propose(config: Config, proposal: str, revise: Path | None = None,
         result = failure("propose", "model", error)
         result["run"] = run_id
         store.save_run({**record, **result})
-        return result
+        return result, None
     store.save_run({**record, "status": "AWAITING_REVIEWER", "verdict": None})
     return _awaiting_result("propose", run_id, engine, [(None, prompt)],
-                            "propose-reconcile" if originals else None)
+                            "propose-reconcile" if originals else None), prompt
+
+
+class _ProposeError(Exception):
+    """An evaluation outcome that closes the run with status ERROR and this message."""
+
+
+def _evaluate_propose(config: Config, inputs: dict[str, Any], answer: dict[str, Any],
+                      originals: list[dict[str, Any]], stamp: dict[str, Any]) -> dict[str, Any]:
+    """Assess one complete propose answer without writing anything.
+
+    Returns its findings, its verdict, the sealed document when nothing high-risk blocks, the
+    document's own verification problems, and `draft`: every refusal Vitr's deterministic checks
+    raised against the reviewer's drafted specification (required fields, reconciliation
+    correspondence, runner test targets, specification verification and private text), as
+    distinct from findings about the proposal.
+    """
+    counter = {"next_finding": 1}
+    values, field_problems = (_reconciliation_values(answer, config, originals) if originals else
+                              specs.field_values(answer["fields"], config))
+    correspondence_gaps = []
+    if originals:
+        comparison = copy.deepcopy(answer)
+        comparison["fields"] = values
+        comparison.update(replaces=originals[0]["seal"], reconciles=[item["seal"] for item in originals[1:]])
+        correspondence_gaps = specs.reconciliation_problems(comparison, {item["seal"]: item for item in originals})
+    try:
+        target_gaps = _target_gaps(config, copy.deepcopy(answer) if inputs.get("base_only") or originals else answer)
+    except VitrError as error:
+        raise _ProposeError(str(error)) from error
+    try:
+        project_findings = _project_checks(config, "propose",
+                                           copy.deepcopy(answer) if inputs.get("base_only") or originals else answer)
+    except Exception as error:
+        if not inputs.get("base_only") and not originals:
+            raise
+        raise _ProposeError(f"Base-only project check failed: {error}") from error
+    draft_findings = [*_field_gaps([*field_problems, *correspondence_gaps]), *target_gaps]
+    findings = [{**_settled(f), "id": _number(counter), "origin": "initial", "state": "open"}
+                for f in [*answer["findings"], *draft_findings, *project_findings]]
+    for finding in findings[len(answer["findings"]):len(answer["findings"]) + len(draft_findings)]:
+        finding["source"] = "draft"
+    blocked = any(f["risk"] == "high" for f in findings)
+    # The drafted specification is built and verified even when findings block, so every draft
+    # refusal is known before the run's one correction.
+    classifications = {k: answer["classifications"][k] for k in ("protected_effects", "authentication")}
+    document = {"kind": specs.KIND, "title": answer["title"], "change_class": answer["change_class"],
+                "base": inputs["base"], "scope": answer["scope"], "acceptance": answer["acceptance"],
+                "tests": answer["tests"], "data_types": answer["data_types"], "findings": findings,
+                "classifications": classifications, "references": answer["references"],
+                "verdict": "APPROVED", "stamp": stamp}
+    if inputs.get("base_only"):
+        document = copy.deepcopy(inputs["bound_candidate"])
+        document.update(findings=findings, verdict="APPROVED", stamp=stamp)
+    else:
+        if config.required_fields or (originals and values):
+            document["fields"] = values
+        if inputs["replaced"]:
+            document["replaces"] = inputs["replaced"].get("seal")
+    if originals:
+        document.update(replaces=originals[0]["seal"], reconciles=[item["seal"] for item in originals[1:]],
+                        reconciliation=copy.deepcopy(answer["reconciliation"]))
+    document = specs.sealed(document)
+    # A blocked answer's draft is checked without its blocking findings, which only the
+    # proposal's revision resolves; every other verification problem is the draft's own.
+    checked = document if not blocked else specs.sealed(
+        {**{k: v for k, v in document.items() if k != "seal"},
+         "findings": [f for f in findings if f["risk"] != "high"]})
+    # Scan against the corpus the reviewer was given at assembly, so a
+    # corpus edit before completion cannot let its private text through.
+    problems = specs.verify(checked, config)
+    problems += specs.privacy_problems(checked, inputs["private_texts"])
+    return {"findings": findings, "blocked": blocked, "document": None if blocked else document,
+            "problems": problems, "draft": [*(f["summary"] for f in draft_findings), *problems]}
 
 
 def complete_propose(config: Config, run: str, answer: dict[str, Any],
-                     model: str | None = None) -> dict[str, Any]:
+                     model: str | None = None, correct=None) -> dict[str, Any]:
     """Complete an assembled propose with the reviewer's structured answer.
 
     On a complete answer the specification is sealed and written, exactly
     as the command line does today. A malformed answer raises and the run
     stays open, so the reviewer can answer again.
+
+    `correct(answer, draft_problems)` is the command line's in-run draft correction: when Vitr's
+    deterministic checks refuse the reviewer's drafted specification, the same run asks its
+    reviewer once more with those refusals and assesses the corrected answer instead. The run
+    records both the refusals and the outcome under `draft_correction`, so a drafting error is
+    never counted as a proposal round. Over MCP there is no `correct`; the run records the
+    uncorrected refusals the same way.
     """
     store = records.Store(config)
     pending = _load_pending(store, run, "propose")
     record = pending["record"]
     inputs = pending["inputs"]
     originals = inputs.get("reconciliation_sources", [])
-    problems = validate_answer("propose-reconcile" if originals else "propose", answer)
+    answer_step = "propose-reconcile" if originals else "propose"
+    problems = validate_answer(answer_step, answer)
     if problems:
         raise InvalidAnswer("The answer is not a valid propose answer: " + "; ".join(problems))
     write_json(store.run_dir(run) / "answer.json", answer)
@@ -636,79 +797,62 @@ def complete_propose(config: Config, run: str, answer: dict[str, Any],
         answer = _bound_propose_answer(answer, inputs["bound_candidate"])
     policy = config.policy(record["context"])
     name = record.get("engine", "caller")
-    stamp = {"vitr": __version__, "engine": name, "model": model, "time": utc_now()}
+
+    def stamped(model_name):
+        return {"vitr": __version__, "engine": name, "model": model_name, "time": utc_now()}
+
+    stamp = stamped(model)
     result = {"step": "propose", "class": "model", "engine": name, "model": model,
               "status": answer["status"], "verdict": None, "missing": answer.get("missing"),
               "decides": decides(policy, "model", answer.get("change_class")), "run": run}
     if inputs.get("base_only"):
         result.update(revision_mode="base-only", preserved_from=inputs["replaced"]["seal"])
     if answer["status"] == "COMPLETE":
-        counter = {"next_finding": 1}
-        values, field_problems = (_reconciliation_values(answer, config, originals) if originals else
-                                  specs.field_values(answer["fields"], config))
-        correspondence_gaps = []
-        if originals:
-            comparison = copy.deepcopy(answer)
-            comparison["fields"] = values
-            comparison.update(replaces=originals[0]["seal"], reconciles=[item["seal"] for item in originals[1:]])
-            correspondence_gaps = specs.reconciliation_problems(comparison, {item["seal"]: item for item in originals})
         try:
-            target_gaps = _target_gaps(config, copy.deepcopy(answer) if inputs.get("base_only") or originals else answer)
-        except VitrError as error:
+            evaluation = _evaluate_propose(config, inputs, answer, originals, stamp)
+            if evaluation["draft"]:
+                correction = {"refused": list(evaluation["draft"]), "corrected": False}
+                if correct is not None:
+                    started = time.monotonic()
+                    corrected, corrected_model = correct(answer, list(evaluation["draft"]))
+                    problems = validate_answer(answer_step, corrected)
+                    if problems:
+                        raise InvalidAnswer("The corrected answer is not a valid propose answer: " + "; ".join(problems))
+                    write_json(store.run_dir(run) / "draft-answer.json", answer)
+                    write_json(store.run_dir(run) / "answer.json", corrected)
+                    if inputs.get("base_only"):
+                        corrected = _bound_propose_answer(corrected, inputs["bound_candidate"])
+                    answer, model, stamp = corrected, corrected_model, stamped(corrected_model)
+                    result.update(model=model, status=answer["status"], missing=answer.get("missing"),
+                                  decides=decides(policy, "model", answer.get("change_class")))
+                    correction.update(corrected=True, seconds=round(time.monotonic() - started, 3))
+                    if answer["status"] == "COMPLETE":
+                        evaluation = _evaluate_propose(config, inputs, answer, originals, stamp)
+                        correction["remaining"] = list(evaluation["draft"])
+                    else:
+                        evaluation = None
+                result["draft_correction"] = correction
+        except _ProposeError as error:
             result.update(status="ERROR", verdict=None, message=str(error))
             store.save_run({**record, **result})
             _drop_pending(store, run)
             return result
-        try:
-            project_findings = _project_checks(config, "propose",
-                                               copy.deepcopy(answer) if inputs.get("base_only") or originals else answer)
-        except Exception as error:
-            if not inputs.get("base_only") and not originals:
-                raise
-            result.update(status="ERROR", verdict=None, message=f"Base-only project check failed: {error}")
-            store.save_run({**record, **result})
-            _drop_pending(store, run)
-            return result
-        findings = [{**_settled(f), "id": _number(counter), "origin": "initial", "state": "open"}
-                    for f in [*answer["findings"], *_field_gaps([*field_problems, *correspondence_gaps]), *target_gaps,
-                              *project_findings]]
-        blocked = any(f["risk"] == "high" for f in findings)
-        result.update(verdict="REJECTED" if blocked else "APPROVED", findings=findings,
-                      references=answer["references"])
-        if not blocked:
-            classifications = {k: answer["classifications"][k] for k in ("protected_effects", "authentication")}
-            document = {"kind": specs.KIND, "title": answer["title"], "change_class": answer["change_class"],
-                        "base": inputs["base"], "scope": answer["scope"], "acceptance": answer["acceptance"],
-                        "tests": answer["tests"], "data_types": answer["data_types"], "findings": findings,
-                        "classifications": classifications, "references": answer["references"],
-                        "verdict": "APPROVED", "stamp": stamp}
-            if inputs.get("base_only"):
-                document = copy.deepcopy(inputs["bound_candidate"])
-                document.update(findings=findings, verdict="APPROVED", stamp=stamp)
-            else:
-                if config.required_fields or (originals and values):
-                    document["fields"] = values
-                if inputs["replaced"]:
-                    document["replaces"] = inputs["replaced"].get("seal")
-            if originals:
-                document.update(replaces=originals[0]["seal"], reconciles=[item["seal"] for item in originals[1:]],
-                                reconciliation=copy.deepcopy(answer["reconciliation"]))
-            document = specs.sealed(document)
-            # Scan against the corpus the reviewer was given at assembly, so a
-            # corpus edit before completion cannot let its private text through.
-            problems = specs.verify(document, config)
-            problems += specs.privacy_problems(document, inputs["private_texts"])
-            if problems:
-                write_json(store.run_dir(run) / "unsealed-spec.json", document)
-                result.update(status="INCOMPLETE", verdict=None, missing="; ".join(problems))
-            else:
-                path = Path(inputs["out"]) if inputs["out"] else specs.default_path(config, document["title"])
-                if originals and path.resolve() in {_rooted(config, original).resolve()
-                                                    for original in inputs["reconciliation_paths"]}:
-                    result.update(status="ERROR", verdict=None, message="Reconciliation output must preserve original specification paths")
+        if evaluation is not None:
+            result.update(verdict="REJECTED" if evaluation["blocked"] else "APPROVED",
+                          findings=evaluation["findings"], references=answer["references"])
+            document = evaluation["document"]
+            if document is not None:
+                if evaluation["problems"]:
+                    write_json(store.run_dir(run) / "unsealed-spec.json", document)
+                    result.update(status="INCOMPLETE", verdict=None, missing="; ".join(evaluation["problems"]))
                 else:
-                    write_json(path, document)
-                    result.update(spec=str(path), seal=document["seal"])
+                    path = Path(inputs["out"]) if inputs["out"] else specs.default_path(config, document["title"])
+                    if originals and path.resolve() in {_rooted(config, original).resolve()
+                                                        for original in inputs["reconciliation_paths"]}:
+                        result.update(status="ERROR", verdict=None, message="Reconciliation output must preserve original specification paths")
+                    else:
+                        write_json(path, document)
+                        result.update(spec=str(path), seal=document["seal"])
     store.save_run({**record, **result})
     _drop_pending(store, run)
     return result
@@ -724,17 +868,37 @@ def propose(config: Config, proposal: str, engine: str | None = None, revise: Pa
         name = _engine_name(config, engine)
     except VitrError as error:
         return _open_failure(store, "propose", context, error)
-    assembled = assemble_propose(config, proposal, revise, out, context, engine=name, base=base, base_only=base_only, reconcile=reconcile)
+    timing = _Timing()
+    assembled, prompt = _assemble_propose(config, proposal, revise, out, context, engine=name, base=base,
+                                          base_only=base_only, reconcile=reconcile)
+    timing.phase("assemble")
     if assembled["status"] != "AWAITING_REVIEWER":
-        return assembled
+        return timing.record(store, assembled)
     run_id = assembled["run"]
+    answer_step = "propose-reconcile" if reconcile is not None else None
+
+    def correct(draft, problems):
+        timing.phase("evaluate")
+        directory = store.run_dir(run_id) / "draft-correction"
+        directory.mkdir(parents=True, exist_ok=True)
+        corrected = prompt.draft_correction(draft, problems)
+        (directory / "prompt.md").write_text(corrected.text(), encoding="utf-8")
+        from .delivery import materialize
+        answer, model = _run_engine(config, "propose", name, corrected.text(), directory,
+                                    answer_step=answer_step, delivery_sha256=materialize(corrected, directory))
+        timing.phase("draft_correction")
+        return answer, model
+
     try:
         answer, model = _run_engine(config, "propose", name, assembled["prompts"][0]["prompt"],
-                                    store.run_dir(run_id), answer_step="propose-reconcile" if reconcile is not None else None,
+                                    store.run_dir(run_id), answer_step=answer_step,
                                     delivery_sha256=_delivery_binding(_load_pending(store, run_id, "propose")))
-        return complete_propose(config, run_id, answer, model=model)
+        timing.phase("reviewer")
+        result = complete_propose(config, run_id, answer, model=model, correct=correct)
+        timing.phase("complete")
     except VitrError as error:
-        return _cli_failure(store, "propose", run_id, name, error)
+        result = _cli_failure(store, "propose", run_id, name, error)
+    return timing.record(store, result)
 
 
 # verify -----------------------------------------------------------------
@@ -1462,9 +1626,11 @@ def review(config: Config, path: Path, commit: str = "HEAD", request: str = "",
         name = _engine_name(config, engine)
     except VitrError as error:
         return _open_failure(store, "review", context, error)
+    timing = _Timing()
     assembled = assemble_review(config, path, commit, request, context, engine=name)
+    timing.phase("assemble")
     if assembled["status"] != "AWAITING_REVIEWER":
-        return assembled
+        return timing.record(store, assembled)
     run_id = assembled["run"]
     pending = read_json(store.run_dir(run_id) / "pending.json")
     cohorts = {entry["name"]: entry["paths"] for entry in pending["inputs"]["cohorts"]}
@@ -1475,19 +1641,24 @@ def review(config: Config, path: Path, commit: str = "HEAD", request: str = "",
 
     def assess(cohort: str | None) -> dict[str, Any]:
         directory = run_dir if cohort is None else run_dir / "cohorts" / cohort
+        started = time.monotonic()
         try:
             directory.mkdir(parents=True, exist_ok=True)
             answer, model = _run_engine(config, "review", name, prompts[cohort], directory, cwd=candidate_dir,
                                         delivery_sha256=_delivery_binding(pending, cohort))
         except EngineTimeout as error:
-            return {"status": "INCOMPLETE", "message": str(error), "model": None}
+            return {"status": "INCOMPLETE", "message": str(error), "model": None,
+                    "reviewer_seconds": round(time.monotonic() - started, 3)}
         except (VitrError, OSError, ValueError) as error:
-            return {"status": "ERROR", "message": str(error), "model": None}
+            return {"status": "ERROR", "message": str(error), "model": None,
+                    "reviewer_seconds": round(time.monotonic() - started, 3)}
+        seconds = round(time.monotonic() - started, 3)
         # A malformed answer, even one that is not an object, goes to schema
         # validation, which keeps the run open for a corrected answer.
         if not isinstance(answer, dict):
-            return {"status": None, "answer": answer, "model": model, "missing": None}
-        return {"status": answer.get("status"), "answer": answer, "model": model, "missing": answer.get("missing")}
+            return {"status": None, "answer": answer, "model": model, "missing": None, "reviewer_seconds": seconds}
+        return {"status": answer.get("status"), "answer": answer, "model": model, "missing": answer.get("missing"),
+                "reviewer_seconds": seconds}
 
     try:
         if split:
@@ -1495,11 +1666,16 @@ def review(config: Config, path: Path, commit: str = "HEAD", request: str = "",
                 outcomes = dict(zip(cohorts, pool.map(assess, cohorts)))
         else:
             outcomes = {None: assess(None)}
-        return complete_review(config, run_id, outcomes)
+        timing.phase("reviewer")
+        cohort_seconds = {cohort or "": outcome.get("reviewer_seconds") for cohort, outcome in outcomes.items()}
+        result = complete_review(config, run_id, outcomes)
+        timing.phase("complete")
+        timing.phases[-2]["cohorts"] = cohort_seconds
     except VitrError as error:
-        return _cli_failure(store, "review", run_id, name, error)
+        result = _cli_failure(store, "review", run_id, name, error)
     except (OSError, ValueError) as error:
-        return _cli_failure(store, "review", run_id, name, VitrError(str(error)))
+        result = _cli_failure(store, "review", run_id, name, VitrError(str(error)))
+    return timing.record(store, result)
 
 
 # status and reindex -----------------------------------------------------
@@ -1515,6 +1691,35 @@ def _index_status(config: Config) -> dict[str, Any]:
         current = corpus.digest(corpus.documents(config, index.sources))
         out[name] = {**record, "fresh": indexes.compatible(record, index) and record["sources_sha256"] == current}
     return out
+
+
+def _draft_accounting(runs: list[dict[str, Any]]) -> dict[str, int]:
+    """Propose runs whose drafted specification Vitr refused: corrected in the run, refusals that
+    remained after correction, and refusals recorded without a correction (MCP completion)."""
+    corrections = [r["draft_correction"] for r in runs if isinstance(r.get("draft_correction"), dict)]
+    return {"corrected": sum(1 for c in corrections if c.get("corrected") and not c.get("remaining")),
+            "remaining": sum(1 for c in corrections if c.get("corrected") and c.get("remaining")),
+            "uncorrected": sum(1 for c in corrections if not c.get("corrected"))}
+
+
+def _timing_summary(runs: list[dict[str, Any]]) -> dict[str, Any]:
+    """Median round trip and median phase seconds of each model step's timed calls."""
+    import statistics
+    summary = {}
+    for step in MODEL_STEPS:
+        timed = [r["timing"] for r in runs if r.get("step") == step and isinstance(r.get("timing"), dict)
+                 and isinstance(r["timing"].get("round_trip_seconds"), (int, float))]
+        if not timed:
+            continue
+        phases: dict[str, list[float]] = {}
+        for timing in timed:
+            for item in timing.get("phases", []):
+                phases.setdefault(item["phase"], []).append(item["seconds"])
+        summary[step] = {"runs": len(timed),
+                         "median_round_trip_seconds": round(statistics.median(t["round_trip_seconds"] for t in timed), 3),
+                         "median_phase_seconds": {name: round(statistics.median(values), 3)
+                                                  for name, values in phases.items()}}
+    return summary
 
 
 def status(config: Config) -> dict[str, Any]:
@@ -1547,7 +1752,9 @@ def status(config: Config) -> dict[str, Any]:
                         "missed_findings": sum(s["missed"] for s in series_out),
                         "unclassified_findings": sum(s["unclassified"] for s in series_out),
                         "runs": {step: sum(1 for r in runs if r.get("step") == step) for step in MODEL_STEPS},
-                        "incomplete_or_error": sum(1 for r in runs if r.get("status") in ("INCOMPLETE", "ERROR"))},
+                        "incomplete_or_error": sum(1 for r in runs if r.get("status") in ("INCOMPLETE", "ERROR")),
+                        "draft_corrections": _draft_accounting(runs),
+                        "timing": _timing_summary(runs)},
             "indexes": index_status}
 
 

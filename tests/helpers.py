@@ -83,12 +83,18 @@ class ScriptedEngine:
 
     def __init__(self, *answers: dict, model: str = "test-model"):
         self.answers = list(answers)
+        self.last = None
         self.requests = []
         self.model = model
 
     def __call__(self, request):
         self.requests.append(request)
+        if request.run_dir.name == "draft-correction" and not self.answers:
+            # A propose correction with no scripted answer returns the refused draft unchanged:
+            # the reviewer could not correct it, so the run reports the refusal itself.
+            self.answers.append(self.last)
         answer = self.answers.pop(0)
+        self.last = answer
         if isinstance(answer, Exception):
             raise answer
         return EngineAnswer(json.loads(json.dumps(answer)), self.model)

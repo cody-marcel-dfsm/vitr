@@ -36,9 +36,11 @@ def proposed(project, response):
 def test_invalid_targets_reject_before_seal_and_preserve_answer(project, target):
     response = answer(target)
     response["findings"] = [finding("medium")]
+    # A blocked draft is sealed in memory only to verify it before its one correction; nothing is written.
     with mock.patch.object(runners, "_run", side_effect=AssertionError("no test execution")), \
-            mock.patch.object(spec, "sealed", side_effect=AssertionError("no sealing")):
+            mock.patch("vitr.steps.write_json", wraps=steps.write_json) as written:
         result = proposed(project, response)
+    assert not [c for c in written.call_args_list if isinstance(c.args[1], dict) and "seal" in c.args[1]]
     assert (result["status"], result["verdict"]) == ("COMPLETE", "REJECTED")
     assert "spec" not in result
     assert len(result["findings"]) == 2
@@ -79,7 +81,10 @@ def test_custom_runner_owns_its_target_semantics(project):
         assert proposed(project, answer("manual:proof"))["verdict"] == "APPROVED"
         result = proposed(project, answer("tests/test_app.py"))
     assert result["verdict"] == "REJECTED" and "requires manual:proof" in result["findings"][0]["summary"]
-    assert [t for t, scope in calls] == ["manual:proof", "tests/test_app.py"]
+    # The refused draft is checked again after its in-run correction, which here returned it unchanged.
+    assert [t for t, scope in calls] == ["manual:proof", "tests/test_app.py", "tests/test_app.py"]
+    assert result["draft_correction"]["corrected"] is True
+    assert result["draft_correction"]["remaining"] == result["draft_correction"]["refused"]
     with mock.patch.object(extensions, "runner", return_value=lambda config, target: None):
         assert proposed(project, answer("freeform manual evidence"))["verdict"] == "APPROVED"
     config = project.config()

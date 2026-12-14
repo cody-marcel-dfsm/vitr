@@ -220,32 +220,32 @@ class PropagationTests(unittest.TestCase):
 
 
 class SelectionTests(unittest.TestCase):
-    def test_starter_selects_haiku_at_low(self):
+    def test_starter_selects_haiku_at_medium(self):
         reviewer = tomllib.loads(STARTER.format(name="sample"))["reviewer"]
         self.assertEqual(reviewer["engines"], ["claude"])
         self.assertEqual(reviewer["models"], {"claude": "claude-haiku-5-5"})
-        self.assertEqual(reviewer["efforts"], {"claude": "low"})
+        self.assertEqual(reviewer["efforts"], {"claude": "medium"})
 
     def test_starter_parses(self):
         with tempfile.TemporaryDirectory() as directory:
             (Path(directory) / "vitr.toml").write_text(STARTER.format(name="sample"), encoding="utf-8")
             config = configuration.load(Path(directory))
-        self.assertEqual((config.models, config.efforts), ({"claude": "claude-haiku-5-5"}, {"claude": "low"}))
+        self.assertEqual((config.models, config.efforts), ({"claude": "claude-haiku-5-5"}, {"claude": "medium"}))
 
     def test_vitr_runs_codex_first_on_luna_then_haiku(self):
         config = configuration.load(ROOT)
         self.assertEqual(config.engines, ("codex", "claude"))
         self.assertEqual(config.models, {"codex": "gpt-6-luna", "claude": "claude-haiku-5-5"})
-        self.assertEqual(config.efforts, {"codex": "none", "claude": "low"})
+        self.assertEqual(config.efforts, {"codex": "medium", "claude": "medium"})
 
     def test_design_documents_both_settings_and_the_direction(self):
         design = (ROOT / "Vault/docs/design/review-process.md").read_text(encoding="utf-8")
         engines = design.split("## Engines", 1)[1].split("\n## ", 1)[0]
         for text in ("`[reviewer] models.claude`", "`[reviewer] models.codex`", "`[reviewer] efforts`",
                      "`--effort <level>`", '`-c model_reasoning_effort="<level>"`',
-                     "cheapest possible mode, optimized for speed"):
+                     "You can use medium reasoning though", "0012-reviewer-effort-medium.md"):
             self.assertIn(text, engines)
-        self.assertIn('efforts = { codex = "none", claude = "low" }', design)
+        self.assertIn('efforts = { codex = "medium", claude = "medium" }', design)
 
 
 if __name__ == "__main__":

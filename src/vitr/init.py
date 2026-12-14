@@ -20,7 +20,7 @@ decisions = "docs/decisions/"
 instructions = "docs/vitr-reviewer.md"
 engines = ["claude"]
 models = {{ claude = "claude-haiku-5-5" }}
-efforts = {{ claude = "low" }}
+efforts = {{ claude = "medium" }}
 
 [change_classes]
 docs = {{ tests = "changed" }}

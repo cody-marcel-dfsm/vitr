@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import re
 import secrets
@@ -76,6 +77,15 @@ class Prompt:
         listings = {key: value for key, value in context.listings.items() if value}
         if listings:
             self.data("corpus documents to read as needed (paths relative to corpus_root)", listings)
+
+    def draft_correction(self, draft: dict[str, Any], problems: list[str]) -> "Prompt":
+        """This prompt again, with the trusted correction instruction and the refused draft as data."""
+        corrected = copy.deepcopy(self)
+        corrected.parts.insert(corrected.prefix_count - 1, _resource("reviewer", "propose-correction.md"))
+        corrected.prefix_count += 1
+        corrected.data("your earlier draft answer", draft)
+        corrected.data("vitr checks of the earlier draft", problems)
+        return corrected
 
     def text(self) -> str:
         return "\n\n".join(self.parts) + "\n"

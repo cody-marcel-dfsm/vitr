@@ -1,0 +1,156 @@
+{
+  "acceptance": [
+    {
+      "criterion": "When Vitr's deterministic proposal checks refuse a draft, the same run makes at most one fresh reviewer correction attempt, records the refused and corrected answers, and assesses the corrected answer. Proposal findings alone do not trigger correction; MCP completion without a correction callback records the refusal as uncorrected.",
+      "id": "A1"
+    },
+    {
+      "criterion": "The proposal run records draft refusals and their source, and never publishes a draft that fails required-field, reconciliation, target, specification-verification, or privacy checks. A blocked proposal is checked in memory without its blocking findings before correction.",
+      "id": "A2"
+    },
+    {
+      "criterion": "Command-line ask, propose, and review results and run records include round-trip timing and phase durations. MCP assembly and completion record caller timing; status reports timing medians and draft-correction counts.",
+      "id": "A3"
+    },
+    {
+      "criterion": "Vitr's own reviewer configuration and the init starter select the accepted fastest models at medium effort; the design and decision record state the same policy.",
+      "id": "A4"
+    },
+    {
+      "criterion": "The package version advances by one patch component, from 0.0.11 to 0.0.12.",
+      "id": "A5"
+    }
+  ],
+  "base": "235291dad46e7202df47dcbc5b43923624c3334b",
+  "change_class": "feature",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract",
+      "determinism-contract"
+    ]
+  },
+  "data_types": [
+    "Run and result timing metadata: source, round_trip_seconds, phases, phase seconds, and review cohort reviewer_seconds",
+    "Run and result draft_correction metadata: refused, corrected, seconds, and remaining",
+    "Draft-correction refusal findings with source: draft"
+  ],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "Scope includes each named path and the planned changes assign each one a concrete responsibility.",
+        "Correction tests cover the no-scripted-answer helper behavior; timing tests cover command-line and MCP entry points."
+      ],
+      "affected_paths": [
+        "src/vitr/init.py",
+        "tests/helpers.py",
+        "src/vitr/cli.py",
+        "src/vitr/mcp.py"
+      ],
+      "id": "F001",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "The plan assigns starter effort changes to `src/vitr/init.py` and specifies that `tests/helpers.ScriptedEngine` must return the refused draft when no correction answer is scripted; those paths are absent from the proposal's named implementation and test changes. The timing plan also requires command-line and MCP wiring, which belongs in `src/vitr/cli.py` and `src/vitr/mcp.py`.",
+      "required_behavior": "Include every path needed for the planned behavior in the specification scope, including `src/vitr/init.py`, `tests/helpers.py`, `src/vitr/cli.py`, and `src/vitr/mcp.py`.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "The proposal omits files needed to implement its own plan from the implied change scope."
+    },
+    {
+      "acceptance_checks": [
+        "The specification identifies only work not already present in the captured source, or clearly records that its scope is already implemented.",
+        "The proposed version, settings, tests, design text, and accepted decision match the captured source state."
+      ],
+      "affected_paths": [
+        "src/vitr/steps.py",
+        "tests/test_draft_correction.py",
+        "src/vitr/__init__.py",
+        "vitr.toml",
+        "src/vitr/init.py",
+        "Vault/docs/design/review-process.md",
+        "Vault/docs/decisions/0012-reviewer-effort-medium.md"
+      ],
+      "id": "F002",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "At the captured source, `src/vitr/steps.py` contains proposal draft evaluation/correction and timing; `tests/test_draft_correction.py` exists; `src/vitr/__init__.py` is already 0.0.12; `vitr.toml` and `src/vitr/init.py` already select medium effort; and the design and accepted decision 0012 already state the medium-effort policy. The proposal presents these as future additions.",
+      "required_behavior": "Reconcile the plan with the captured source and state the actual remaining change. If this is intended to specify already-landed work, identify that explicitly and avoid treating existing files or decisions as new implementation deliverables.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "The proposal describes work that is already present in the captured source, so it does not identify a remaining implementation change."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0012-reviewer-effort-medium.md"
+  ],
+  "scope": [
+    "src/vitr/steps.py",
+    "src/vitr/prompt.py",
+    "src/vitr/cli.py",
+    "src/vitr/mcp.py",
+    "src/vitr/records.py",
+    "src/vitr/init.py",
+    "src/vitr/__init__.py",
+    "vitr.toml",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0012-reviewer-effort-medium.md",
+    "tests/test_draft_correction.py",
+    "tests/test_runner_targets.py",
+    "tests/test_engines.py",
+    "tests/helpers.py"
+  ],
+  "seal": "10ceb96b293295034fcc6f86a89607e60941dd4795380b2ea745c3fcd16a8759",
+  "stamp": {
+    "engine": "codex",
+    "model": "gpt-6-luna",
+    "time": "2026-12-14T15:46:36Z",
+    "vitr": "0.0.12"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Cover corrected and uncorrected drafts, proposal-only findings, refusal attribution, retained answers, and command-line/MCP timing and status accounting.",
+      "target": "tests/test_draft_correction.py"
+    },
+    {
+      "covers": [
+        "A1",
+        "A2"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Confirm refused targets are revalidated after correction and blocked refused drafts are never published.",
+      "target": "tests/test_runner_targets.py"
+    },
+    {
+      "covers": [
+        "A4"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "Check Vitr and starter effort settings and their consistency with the accepted design decision.",
+      "target": "tests/test_engines.py"
+    },
+    {
+      "covers": [
+        "A5"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "Check package version formatting and patch-version behavior.",
+      "target": "tests/test_version.py"
+    }
+  ],
+  "title": "Correct proposal drafts, record call timing, and use medium reviewer effort",
+  "verdict": "APPROVED"
+}
