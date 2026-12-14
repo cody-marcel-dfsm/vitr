@@ -325,6 +325,17 @@ def _target_gaps(config: Config, answer: dict[str, Any]) -> list[dict[str, Any]]
     return found
 
 
+
+def _decided(answer):
+    """Corrals, not blockers (owner direction, Cody, 2026-12-14): a reviewer answer always decides.
+
+    An answer the reviewer marked INCOMPLETE still carries its whole assessment; Vitr decides it
+    like a complete one and keeps what the reviewer did not read as the run's `coverage_gap`,
+    reported beside the verdict. Returns (answer, coverage_gap or None)."""
+    if isinstance(answer, dict) and answer.get("status") == "INCOMPLETE":
+        return {**answer, "status": "COMPLETE"}, answer.get("missing") or "The reviewer did not state what it left unread"
+    return answer, None
+
 def _cli_failure(store, step: str, run_id: str, engine: str, error: VitrError) -> dict[str, Any]:
     """Record a command-line reviewer failure on its run.
 
@@ -810,8 +821,9 @@ def complete_propose(config: Config, run: str, answer: dict[str, Any],
         return {"vitr": __version__, "engine": name, "model": model_name, "time": utc_now()}
 
     stamp = stamped(model)
+    answer, coverage_gap = _decided(answer)
     result = {"step": "propose", "class": "model", "engine": name, "model": model,
-              "status": answer["status"], "verdict": None, "missing": answer.get("missing"),
+              "status": answer["status"], "verdict": None, "missing": None, "coverage_gap": coverage_gap,
               "decides": decides(policy, "model", answer.get("change_class")), "run": run}
     if inputs.get("base_only"):
         result.update(revision_mode="base-only", preserved_from=inputs["replaced"]["seal"])
@@ -838,8 +850,10 @@ def complete_propose(config: Config, run: str, answer: dict[str, Any],
                     write_json(store.run_dir(run) / "answer.json", corrected)
                     if inputs.get("base_only"):
                         corrected = _bound_propose_answer(corrected, inputs["bound_candidate"])
+                    corrected, corrected_gap = _decided(corrected)
                     answer, model, stamp = corrected, corrected_model, stamped(corrected_model)
-                    result.update(model=model, status=answer["status"], missing=answer.get("missing"),
+                    result.update(model=model, status=answer["status"], missing=None,
+                                  coverage_gap=corrected_gap or result.get("coverage_gap"),
                                   decides=decides(policy, "model", answer.get("change_class")))
                     correction.update(corrected=True, seconds=round(time.monotonic() - started, 3))
                     if answer["status"] == "COMPLETE":
@@ -1645,6 +1659,9 @@ def complete_review(config: Config, run: str, outcomes: dict[str | None, dict[st
             # Open findings are repairs carried forward on the receipt, never a rejection.
             verdict = "APPROVED"
             references = answer["references"]
+            gaps = [o["coverage_gap"] for o in outcomes.values() if o.get("coverage_gap")]
+            if gaps:
+                result["coverage_gap"] = "; ".join(gaps)
             result.update(verdict=verdict, findings=still_open, references=references,
                           classifications=answer["classifications"], repair_plan=answer.get("repair_plan"),
                           summary=answer.get("summary"))
@@ -1719,8 +1736,9 @@ def review(config: Config, path: Path, commit: str = "HEAD", request: str = "",
         # validation, which keeps the run open for a corrected answer.
         if not isinstance(answer, dict):
             return {"status": None, "answer": answer, "model": model, "missing": None, "reviewer_seconds": seconds}
-        return {"status": answer.get("status"), "answer": answer, "model": model, "missing": answer.get("missing"),
-                "reviewer_seconds": seconds}
+        answer, coverage_gap = _decided(answer)
+        return {"status": answer.get("status"), "answer": answer, "model": model, "missing": None,
+                "coverage_gap": coverage_gap, "reviewer_seconds": seconds}
 
     try:
         if split:

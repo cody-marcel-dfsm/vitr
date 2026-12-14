@@ -135,7 +135,7 @@ def test_cli_and_mcp_proposal_completion_have_same_contract(project, capsys):
     assert (result["status"], result["verdict"], result["findings"]) == (printed["status"], printed["verdict"], printed["findings"])
 
 
-def test_mcp_hook_failure_records_error_and_incomplete_answer_never_validates(project):
+def test_mcp_hook_failure_records_error_and_an_incomplete_answer_still_decides(project):
     response = answer("tests/test_app.py")
     pending = mcp.call(project.root, "propose", {"proposal": "Controlled failure"})
     with mock.patch.object(extensions, "runner", side_effect=VitrError("runner missing")):
@@ -145,8 +145,9 @@ def test_mcp_hook_failure_records_error_and_incomplete_answer_never_validates(pr
     assert read_json(directory / "answer.json") == response
     assert read_json(directory / "run.json")["status"] == "ERROR"
     response.update(status="INCOMPLETE", missing="Need a target")
-    with mock.patch.object(extensions, "runner", side_effect=AssertionError("no validation")):
-        assert proposed(project, response)["status"] == "INCOMPLETE"
+    # Corrals, not blockers: the partial answer is decided like a complete one, its targets validated.
+    decided = proposed(project, response)
+    assert (decided["status"], decided["verdict"], decided["coverage_gap"]) == ("COMPLETE", "APPROVED", "Need a target")
 
 
 @pytest.mark.parametrize("runner", [runners.pytest, runners.node])

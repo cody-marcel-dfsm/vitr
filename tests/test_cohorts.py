@@ -235,11 +235,13 @@ class CohortReviewTests(CohortReviewCase):
         self.assertEqual(result["verdict"], "APPROVED")
         self.assertIn("blocked", [f["summary"] for f in result["findings"]], "the project check's finding is carried open")
 
-    def test_unsplit_incomplete_answer_is_reported_as_given(self):
+    def test_unsplit_incomplete_answer_decides_and_reports_its_coverage_gap(self):
         self.change("src/a.py")
         answer = {**review_answer(), "status": "INCOMPLETE", "missing": "could not read x", "summary": "partial"}
         result = self.review(ScriptedEngine(answer))
-        self.assertEqual((result["status"], result["missing"], result["summary"]), ("INCOMPLETE", "could not read x", "partial"))
+        self.assertEqual((result["status"], result["verdict"], result["coverage_gap"], result["summary"]),
+                         ("COMPLETE", "APPROVED", "could not read x", "partial"))
+        self.assertIn("receipt", result)
         self.change("src/a.py")
         result = self.review(ScriptedEngine({**review_answer(), "summary": "all clear"}))
         self.assertEqual(result["summary"], "all clear")

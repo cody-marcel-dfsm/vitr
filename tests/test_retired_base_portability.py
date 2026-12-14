@@ -107,7 +107,8 @@ def test_missing_same_path_historical_base_retains_actual_committed_identity(pro
     assert historical[0]['base_is_ancestor'] is False
 
 
-def test_missing_active_base_invalidates_only_its_component_before_targets(project):
+def test_missing_active_base_is_reported_and_its_component_still_runs(project):
+    """Corrals (owner direction, Cody, 2026-12-14): a squashed-away base is noted; the range runs."""
     base = project.head()
     bad = original(project, 'Missing active')
     document = read_json(bad)
@@ -117,12 +118,10 @@ def test_missing_active_base_invalidates_only_its_component_before_targets(proje
     ran = []
     with mock.patch('vitr.extensions.runner', return_value=lambda c, t: ran.append(t) or {'outcome': 'passed'}):
         result = steps.check(project.config(), base, 'build')
-    assert result['verdict'] == 'REJECTED' and len(ran) == 1
-    assert next(e for e in result['specs'] if e['seal'] == read_json(bad)['seal'])['test'] is None
+    assert result['verdict'] == 'APPROVED' and ran
+    missing = next(e for e in result['specs'] if e['seal'] == read_json(bad)['seal'])
+    assert missing['test'] == 'APPROVED' and missing['notes'] == ['base ' + 'f' * 40 + ' is not in this repository']
     assert next(e for e in result['specs'] if e['seal'] == read_json(independent)['seal'])['test'] == 'APPROVED'
-    with no_execution():
-        meta = steps.check(project.config(), base, 'build', metadata_only=True)
-    assert not meta['valid'] and any(e['role'] == 'invalid' for e in meta['specs'])
 
 
 @pytest.mark.parametrize('operation', ['verify', 'test', 'review', 'base-only'])

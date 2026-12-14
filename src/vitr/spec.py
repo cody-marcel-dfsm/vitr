@@ -418,13 +418,14 @@ def replacement_entries(documents: dict[str, Any], read_problems: dict[str, list
         # A historical base is sealed context, never an execution input. Establish every
         # structural/graph obligation before applying this range-only distinction. Admission
         # callers retain strict verification above; malformed graphs grant no retired roles.
+        # A sink whose base is absent (its unpublished base was squashed away) is reported beside the
+        # range and stays valid: the base is sealed context, and corrals never stop a range
+        # (owner direction, Cody, 2026-12-14).
         if allow_missing_retired_bases and not problems:
             for path in sinks:
                 base = documents[path]["base"]
                 if not gitio.exists(config.root, base):
-                    error = f"base {base} is not in this repository"
-                    entries[path]["problems"].append(error)
-                    problems.append(f"{label(path)}: {error}")
+                    entries[path].setdefault("notes", []).append(f"base {base} is not in this repository")
         if problems:
             evidence = "invalid replacement component: " + "; ".join(sorted(set(problems)))
             for path in component:

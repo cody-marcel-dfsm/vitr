@@ -101,11 +101,10 @@ def test_reviewer_findings_are_corrals_and_incomplete_keeps_authority(project, s
         response["findings"] = [finding("high" if status == "reject" else "low",
                                         kind="defect" if status == "reject" else "requirement_gap")]
     result = bound(project, path, response)
-    assert result["status"] == ("INCOMPLETE" if status == "incomplete" else "COMPLETE")
-    assert result["verdict"] == (None if status == "incomplete" else "APPROVED")
-    if status == "incomplete":
-        assert "spec" not in result
-    else:
+    # An answer the reviewer marked INCOMPLETE still decides; its unread material is a coverage gap.
+    assert result["status"] == "COMPLETE" and result["verdict"] == "APPROVED"
+    assert result["coverage_gap"] == ("Need evidence" if status == "incomplete" else None)
+    if status != "incomplete":
         # A finding is a corral: the successor is sealed and carries it open.
         after = read_json(Path(result["spec"]))
         assert [(f["summary"], f["state"]) for f in after["findings"]] == [(response["findings"][0]["summary"], "open")]
@@ -295,16 +294,15 @@ def test_real_transports_share_fixed_candidate_decisions_and_raw_evidence(projec
     options = ["--revise", str(path), "--base", project.head(), "--base-only", "--out", "specs/cli-successor.json"]
     with ScriptedEngine(response, model="current-model").patch():
         assert cli.main(["-C", str(project.root), "propose", str(proposal), "--engine", "claude", *options]) == {
-            "approve": 0, "corral": 0, "incomplete": 2}[decision]
+            "approve": 0, "corral": 0, "incomplete": 0}[decision]
     printed = json.loads(capsys.readouterr().out)
     pending = mcp.call(project.root, "propose", {"proposal": proposal.read_text(), "revise": str(path),
         "base": project.head(), "base_only": True, "out": "specs/mcp-successor.json"})
     result = mcp.call(project.root, "propose", {"run": pending["run"], "answer": response, "model": "current-model"})
-    for key in ("status", "verdict", "missing", "findings", "revision_mode", "preserved_from"):
+    for key in ("status", "verdict", "missing", "coverage_gap", "findings", "revision_mode", "preserved_from"):
         assert printed.get(key) == result.get(key), key
     assert_closed(project, printed, response)
     assert_closed(project, result, response)
-    if decision != "incomplete":
-        assert_preserved(before, read_json(Path(printed["spec"])))
-        assert_preserved(before, read_json(Path(result["spec"])))
+    assert_preserved(before, read_json(Path(printed["spec"])))
+    assert_preserved(before, read_json(Path(result["spec"])))
     assert read_json(path) == before

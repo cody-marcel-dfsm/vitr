@@ -128,8 +128,8 @@ def _call(root: Path, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
             answers = arguments["answer"]
             if not isinstance(answers, list):
                 raise VitrError("The review answer is a list with one answer per cohort")
-            # A cohort's status is its answer's status, as on the command line:
-            # an INCOMPLETE answer must never reach the verdict.
+            # As on the command line, every answer decides (decision 0013): an answer marked
+            # INCOMPLETE is decided like a complete one and its missing text is the coverage gap.
             outcomes = {}
             for item in answers:
                 if not isinstance(item, dict):
@@ -139,8 +139,10 @@ def _call(root: Path, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
                 answer = item.get("answer")
                 if not isinstance(answer, dict):
                     raise VitrError("Each review answer is an object")
+                answer, coverage_gap = steps._decided(answer)
                 outcomes[item.get("cohort")] = {"status": answer.get("status"), "answer": answer,
-                                                "model": arguments.get("model"), "missing": answer.get("missing")}
+                                                "model": arguments.get("model"), "missing": None,
+                                                "coverage_gap": coverage_gap}
             return steps.complete_review(config, run(), outcomes)
         needs("spec")
         return steps.assemble_review(config, path("spec"), arguments.get("commit", "HEAD"),

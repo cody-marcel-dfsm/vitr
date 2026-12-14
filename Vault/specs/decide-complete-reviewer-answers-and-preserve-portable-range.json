@@ -1,0 +1,174 @@
+{
+  "acceptance": [
+    {
+      "criterion": "A schema-valid reviewer answer marked INCOMPLETE is treated as a completed assessment; its missing text is surfaced as coverage_gap beside the verdict and does not prevent the specification or receipt from being written.",
+      "id": "A1"
+    },
+    {
+      "criterion": "A reviewer process that returns no answer, an operational reviewer failure, or an unsealable proposal draft retains the applicable INCOMPLETE or ERROR behavior and produces no approval.",
+      "id": "A2"
+    },
+    {
+      "criterion": "The reviewer role instructs reviewers to decide from the material needed for the change and answer even when some material was not read; proposal and review behavior, including cohorts, reports unread material as coverage_gap.",
+      "id": "A3"
+    },
+    {
+      "criterion": "Range checks accept a structurally valid specification whose base commit is absent, report the missing base as a note, and run its tests; standalone verify, test, review, base-only revision, and reconciliation retain their stated base requirements.",
+      "id": "A4"
+    },
+    {
+      "criterion": "The design and decision record state the same missing-base behavior and clearly define its boundaries, including active range specifications versus operations that compute from the base.",
+      "id": "A5"
+    },
+    {
+      "criterion": "The package version advances only its final numeric component to 0.0.16; existing JSON format identifiers remain unchanged.",
+      "id": "A6"
+    }
+  ],
+  "base": "fa414599158d4ca77670a6292df4b4ac1e3ecfca",
+  "change_class": "bug_fix",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract",
+      "reviewer-isolation",
+      "determinism-contract"
+    ]
+  },
+  "data_types": [
+    "Proposal/review result metadata: optional coverage_gap string",
+    "Range-check specification entry: optional notes list"
+  ],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "A missing base on an active range specification has one documented and tested outcome consistent across the decision record and design.",
+        "Retired specification handling and structural graph validation remain explicitly covered.",
+        "Strict standalone and revision/reconciliation base validation remains unchanged and tested."
+      ],
+      "affected_paths": [
+        "Vault/docs/design/review-process.md",
+        "src/vitr/spec.py",
+        "tests/test_retired_base_portability.py",
+        "tests/test_lineage_reconciliation.py"
+      ],
+      "id": "F001",
+      "kind": "design_conflict",
+      "origin": "initial",
+      "reproduction": "In Vault/docs/design/review-process.md, The range check → Base-object availability says a fully authenticated component checks base availability for its active sink and a missing active base invalidates the component before targets run. Decision 0013 states that a missing range base stays valid and is reported as a note. The proposal requests a design update but does not explicitly reconcile this conflict or define whether the change applies to active sinks, retired specifications, or both.",
+      "required_behavior": "Amend Vault/docs/design/review-process.md to state the intended range-check rule and its exact boundary, reconcile it with decision 0013, and retain the separate strict base requirements for standalone verify, test, review, base-only revision, and reconciliation. Keep the specified note visible and run tests according to the settled rule.",
+      "risk": "high",
+      "state": "open",
+      "summary": "The proposed range-check missing-base behavior conflicts with the governing design's active-sink rule."
+    },
+    {
+      "acceptance_checks": [
+        "The decision directory contains one record with identity 0013 and its status and contents match the settled design."
+      ],
+      "affected_paths": [
+        "Vault/docs/decisions/0013-every-reviewer-answer-decides.md"
+      ],
+      "id": "F002",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "Vault/docs/decisions/0013-every-reviewer-answer-decides.md is present and records the reviewer-answer and missing-range-base decisions. The proposal's recommended change says to add decision 0013.",
+      "required_behavior": "Update the existing decision record only if the settled design needs clarification; do not create a duplicate decision record or identity.",
+      "risk": "low",
+      "state": "open",
+      "summary": "The proposal says to add decision 0013, which already exists in the captured source."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md",
+    "Vault/docs/decisions/0009-decides-not-gate.md",
+    "Vault/docs/decisions/0013-every-reviewer-answer-decides.md"
+  ],
+  "scope": [
+    "src/vitr/steps.py",
+    "src/vitr/spec.py",
+    "src/vitr/reviewer/role.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0013-every-reviewer-answer-decides.md",
+    "pyproject.toml",
+    "tests/test_base_only_revision.py",
+    "tests/test_cohorts.py",
+    "tests/test_lineage_reconciliation.py",
+    "tests/test_runner_targets.py",
+    "tests/test_retired_base_portability.py",
+    "tests/test_version.py"
+  ],
+  "seal": "5274e3574947148c873abf2094e9801020bbebef43cdae69108c10b45cbd70a3",
+  "stamp": {
+    "engine": "codex",
+    "model": "gpt-6-luna",
+    "time": "2026-12-14T23:26:28Z",
+    "vitr": "0.0.16"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Check answer completion and preserve incomplete/error behavior in base-only proposal completion paths.",
+      "target": "tests/test_base_only_revision.py"
+    },
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Check that answered incomplete cohorts contribute coverage gaps and missing cohort answers retain no-verdict behavior.",
+      "target": "tests/test_cohorts.py"
+    },
+    {
+      "covers": [
+        "A4",
+        "A5"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "Check reconciliation and range-component base behavior without weakening strict admission requirements.",
+      "target": "tests/test_lineage_reconciliation.py"
+    },
+    {
+      "covers": [
+        "A2"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "Check proposal completion remains incomplete or erroneous when deterministic validation cannot produce a seal.",
+      "target": "tests/test_runner_targets.py"
+    },
+    {
+      "covers": [
+        "A4",
+        "A5"
+      ],
+      "id": "T5",
+      "layer": "unit",
+      "purpose": "Check range behavior for missing bases, notes, and test execution while preserving strict standalone base validation.",
+      "target": "tests/test_retired_base_portability.py"
+    },
+    {
+      "covers": [
+        "A6"
+      ],
+      "id": "T6",
+      "layer": "unit",
+      "purpose": "Check the package version patch increment and that existing JSON format identifiers stay unchanged.",
+      "target": "tests/test_version.py"
+    }
+  ],
+  "title": "Decide complete reviewer answers and preserve portable range checks",
+  "verdict": "APPROVED"
+}

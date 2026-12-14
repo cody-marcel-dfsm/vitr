@@ -253,16 +253,16 @@ class McpTwoPhaseTests(ProjectCase):
         self.assertEqual(outcome["engine"], "caller")
         self.assertTrue(Path(outcome["receipt"]).exists())
 
-    def test_mcp_review_incomplete_answer_issues_no_receipt(self):
+    def test_mcp_review_incomplete_answer_decides_with_its_coverage_gap(self):
         spec = self.approved_spec()
         with no_engine():
             assembled = mcp.call(self.project.root, "review", {"spec": str(spec)})
             answer = {**review_answer(), "status": "INCOMPLETE", "missing": "the diff was not read"}
             outcome = mcp.call(self.project.root, "review", {"spec": str(spec), "run": assembled["run"],
                                                              "answer": [{"cohort": None, "answer": answer}]})
-        self.assertEqual((outcome["status"], outcome["verdict"]), ("INCOMPLETE", None))
-        self.assertEqual(outcome["missing"], "the diff was not read")
-        self.assertNotIn("receipt", outcome)
+        self.assertEqual((outcome["status"], outcome["verdict"]), ("COMPLETE", "APPROVED"))
+        self.assertEqual(outcome["coverage_gap"], "the diff was not read")
+        self.assertIn("receipt", outcome)
 
     def test_mcp_completion_needs_only_run_and_answer(self):
         tools = {tool["name"]: tool for tool in mcp.TOOLS}

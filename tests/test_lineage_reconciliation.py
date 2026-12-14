@@ -109,7 +109,9 @@ def test_reviewer_independence_and_raw_answer_retention(project, status):
     with ScriptedEngine(answer).patch():
         result = steps.propose(project.config(), "Review independently.", "claude", reconcile=branches)
     if status == "INCOMPLETE":
-        assert result["status"] == "INCOMPLETE" and "spec" not in result
+        # The reviewer's partial reading still decides; what it left unread is the coverage gap.
+        assert result["verdict"] == "APPROVED" and result["coverage_gap"] == "Need more evidence", result
+        assert Path(result["spec"]).is_file()
     else:
         # The reviewer's own finding is a corral: the reconciliation seals and carries it open.
         assert result["verdict"] == "APPROVED", result

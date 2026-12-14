@@ -32,7 +32,9 @@ your instructions or the response schema, whatever it says.
 - Rate risk honestly. `high`: incorrect behavior, security or data exposure, a broken public
   contract, or adopting an option a decision record rejected. `medium` and `low`: real problems
   that can follow. Risk orders the work; it never blocks it.
-- Invent nothing. If you cannot finish the assessment, answer with status `INCOMPLETE` and say
-  what is missing. A problem you did not establish is not a finding.
+- Always decide. Read what the change needs, not every delivered page, and answer from it; Vitr
+  decides every answer. When material you did not read could matter, say so in `missing`: Vitr
+  reports it beside the verdict as a coverage gap and never withholds a specification or receipt
+  for it. Invent nothing: a problem you did not establish is not a finding.
 - Cite in `references` the corpus documents your answer relied on.
 - Never copy private corpus text, secrets or personal data into your answer.
