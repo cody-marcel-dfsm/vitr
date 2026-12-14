@@ -1,0 +1,113 @@
+{
+  "acceptance": [
+    {
+      "criterion": "In ordinary proposal completion, reviewer and project findings of every risk level are retained as open findings in the sealed APPROVED specification. Only Vitr’s own deterministic draft-validation refusals can prevent sealing; those refusals continue through the existing correction and error handling.",
+      "id": "A1"
+    },
+    {
+      "criterion": "A review with open high-risk findings completes with APPROVED and records those findings as open requirements in its receipt. Findings remain visible, and risk retains its prioritization meaning without blocking the change.",
+      "id": "A2"
+    },
+    {
+      "criterion": "Update the review-process design and every named reviewer, architecture, constitution, decision, and user-facing contract so they consistently define findings as corrals. Resolve the current conflict that says only high risk blocks, without weakening deterministic draft validation or incomplete/error behavior.",
+      "id": "A3"
+    },
+    {
+      "criterion": "Preserve JSON formats and the distinction between findings and invalid drafts; ensure repair-plan round counting remains correct when rounds with open high-risk findings are approved.",
+      "id": "A4"
+    }
+  ],
+  "base": "0e90278d8b4f7ab3701ccb8fcb51a4128938718f",
+  "change_class": "bug_fix",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract",
+      "determinism-contract"
+    ]
+  },
+  "data_types": [],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "The cited review-process sections no longer define high-risk findings as blockers and agree on proposal, review, verdict, receipt, and sealed-spec behavior.",
+        "Proposal tests show reviewer and project findings at all risk levels carried into an APPROVED sealed specification; invalid draft requirements still follow correction/refusal handling.",
+        "Review tests show open high-risk findings carried to the receipt without changing the completed verdict to REJECTED.",
+        "Constitution, architecture, decision 0009, reviewer instructions, and README use consistent terminology and semantics."
+      ],
+      "affected_paths": [
+        "Vault/docs/design/review-process.md",
+        "Vault/docs/CONSTITUTION.md",
+        "Vault/docs/architecture.md",
+        "Vault/docs/decisions/0009-decides-not-gate.md",
+        "src/vitr/steps.py",
+        "src/vitr/spec.py",
+        "src/vitr/reviewer/role.md",
+        "src/vitr/reviewer/propose.md",
+        "src/vitr/reviewer/review.md",
+        "README.md"
+      ],
+      "id": "F001",
+      "kind": "design_conflict",
+      "origin": "initial",
+      "reproduction": "Vault/docs/design/review-process.md, sections “Purpose,” “Lifecycle,” “Verdicts,” and “Findings,” says the process blocks on high-risk findings, describes rejected proposal/review outcomes, defines REJECTED as findings that block, and says only high risk blocks. The proposal recommends changing the reviewer role, prompts, skills, README, Constitution, architecture, and decision 0009, but does not name Vault/docs/design/review-process.md for amendment. Existing src/vitr/steps.py already carries proposal findings into a specification while blocking on high-risk draft findings; the review process design still specifies blocking behavior. The supplied proposal also calls for review findings to be carried into receipts and verdicts to be APPROVED, so the design conflict covers both proposal and review paths.",
+      "required_behavior": "Amend Vault/docs/design/review-process.md in this change to state consistently that reviewer and project findings are carried forward as open requirements and do not block proposal sealing or review approval. Keep Vitr’s own invalid-draft refusals and incomplete/error outcomes distinct. Align the other governing and user-facing documents named by the proposal with that rule.",
+      "risk": "high",
+      "state": "open",
+      "summary": "The proposal’s no-blocking-finding rule conflicts with the governing design, and its stated document updates omit the document that defines the conflict."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0009-decides-not-gate.md"
+  ],
+  "scope": [
+    "src/vitr/steps.py",
+    "src/vitr/spec.py",
+    "src/vitr/reviewer/role.md",
+    "src/vitr/reviewer/propose.md",
+    "src/vitr/reviewer/review.md",
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0009-decides-not-gate.md",
+    "README.md",
+    "tests/test_core.py",
+    "tests/test_finding_kinds.py"
+  ],
+  "seal": "ec8131bbe7698ab34baa5c9c02093751a24ec2716b45beaf062e6cd1bf500af0",
+  "stamp": {
+    "engine": "codex",
+    "model": "gpt-6-luna",
+    "time": "2026-12-14T19:43:02Z",
+    "vitr": "0.0.14"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A4"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Exercise high-risk proposal findings through sealing, review findings through receipt completion, and high-risk open-round accounting.",
+      "target": "tests/test_core.py"
+    },
+    {
+      "covers": [
+        "A1",
+        "A3"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Verify finding kinds and risk classifications remain intact while findings are carried as open requirements.",
+      "target": "tests/test_finding_kinds.py"
+    }
+  ],
+  "title": "Carry findings as open requirements without blocking",
+  "verdict": "APPROVED"
+}

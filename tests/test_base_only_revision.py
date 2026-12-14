@@ -92,7 +92,7 @@ def test_drifting_answer_cannot_change_any_preserved_field_or_optional_keys(proj
 
 
 @pytest.mark.parametrize("status", ["reject", "incomplete", "required-change"])
-def test_reviewer_retains_rejection_and_incomplete_authority(project, status):
+def test_reviewer_findings_are_corrals_and_incomplete_keeps_authority(project, status):
     path, before = original(project)
     response = drift()
     if status == "incomplete":
@@ -102,8 +102,14 @@ def test_reviewer_retains_rejection_and_incomplete_authority(project, status):
                                         kind="defect" if status == "reject" else "requirement_gap")]
     result = bound(project, path, response)
     assert result["status"] == ("INCOMPLETE" if status == "incomplete" else "COMPLETE")
-    assert result["verdict"] == (None if status == "incomplete" else "REJECTED")
-    assert "spec" not in result
+    assert result["verdict"] == (None if status == "incomplete" else "APPROVED")
+    if status == "incomplete":
+        assert "spec" not in result
+    else:
+        # A finding is a corral: the successor is sealed and carries it open.
+        after = read_json(Path(result["spec"]))
+        assert [(f["summary"], f["state"]) for f in after["findings"]] == [(response["findings"][0]["summary"], "open")]
+        assert spec.verify(after, project.config()) == []
     assert_closed(project, result, response)
     assert read_json(path) == before
 
@@ -119,9 +125,10 @@ def test_current_findings_replace_old_findings_without_claiming_old_resolution(p
     assert after["findings"][0]["origin"] == "initial" and after["findings"][0]["state"] == "open"
     assert read_json(path)["findings"] == before["findings"]
     with mock.patch.object(extensions, "checks", return_value=[lambda config, step, answer: ["project problem"]]):
-        rejected = bound(project, path, response)
-    assert rejected["verdict"] == "REJECTED"
-    assert [f["summary"] for f in rejected["findings"]] == ["low problem", "project problem"]
+        checked = bound(project, path, response)
+    assert checked["verdict"] == "APPROVED"
+    assert [f["summary"] for f in checked["findings"]] == ["low problem", "project problem"]
+    assert [f["summary"] for f in read_json(Path(checked["spec"]))["findings"]] == ["low problem", "project problem"]
 
 
 def test_policy_and_extension_checks_use_defensive_effective_candidate(project):
@@ -275,11 +282,11 @@ def test_default_freeform_revision_still_uses_model_content(project):
     assert "revision_mode" not in result and after["replaces"] == before["seal"]
 
 
-@pytest.mark.parametrize("decision", ["approve", "reject", "incomplete"])
+@pytest.mark.parametrize("decision", ["approve", "corral", "incomplete"])
 def test_real_transports_share_fixed_candidate_decisions_and_raw_evidence(project, capsys, decision):
     path, before = original(project)
     response = drift()
-    if decision == "reject":
+    if decision == "corral":
         response["findings"] = [finding("high")]
     elif decision == "incomplete":
         response.update(status="INCOMPLETE", missing="More evidence required")
@@ -288,7 +295,7 @@ def test_real_transports_share_fixed_candidate_decisions_and_raw_evidence(projec
     options = ["--revise", str(path), "--base", project.head(), "--base-only", "--out", "specs/cli-successor.json"]
     with ScriptedEngine(response, model="current-model").patch():
         assert cli.main(["-C", str(project.root), "propose", str(proposal), "--engine", "claude", *options]) == {
-            "approve": 0, "reject": 1, "incomplete": 2}[decision]
+            "approve": 0, "corral": 0, "incomplete": 2}[decision]
     printed = json.loads(capsys.readouterr().out)
     pending = mcp.call(project.root, "propose", {"proposal": proposal.read_text(), "revise": str(path),
         "base": project.head(), "base_only": True, "out": "specs/mcp-successor.json"})
@@ -297,7 +304,7 @@ def test_real_transports_share_fixed_candidate_decisions_and_raw_evidence(projec
         assert printed.get(key) == result.get(key), key
     assert_closed(project, printed, response)
     assert_closed(project, result, response)
-    if decision == "approve":
+    if decision != "incomplete":
         assert_preserved(before, read_json(Path(printed["spec"])))
         assert_preserved(before, read_json(Path(result["spec"])))
     assert read_json(path) == before

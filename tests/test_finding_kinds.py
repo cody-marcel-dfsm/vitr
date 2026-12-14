@@ -87,14 +87,16 @@ def test_answer_without_kind_or_with_unknown_kind_is_invalid(case):
         assert case.series_rounds() == [], "no series round is written"
 
 
-def test_propose_design_conflict_or_requirement_gap_blocks_at_any_risk(case):
+def test_propose_design_conflict_or_requirement_gap_is_a_high_corral_at_any_risk(case):
     for kind in ("design_conflict", "requirement_gap"):
         for risk in ("medium", "low"):
             result, _ = case.propose(proposal_answer(findings=[finding(risk, kind=kind)]))
-            assert (result["status"], result["verdict"]) == ("COMPLETE", "REJECTED")
+            assert (result["status"], result["verdict"]) == ("COMPLETE", "APPROVED")
             assert kinds(result["findings"]) == [(kind, "high")]
-            assert "spec" not in result
-            assert case.specs_written() == []
+            document = read_json(Path(result["spec"]))
+            assert [(f["kind"], f["risk"], f["state"]) for f in document["findings"]] == [(kind, "high", "open")]
+            assert specs.verify(document, case.config) == []
+            Path(result["spec"]).unlink()
 
 
 def test_propose_medium_defect_approves_and_seals_kind(case):
@@ -116,27 +118,28 @@ def test_propose_prompt_carries_governing_design_instructions(case):
         assert text in prompt
 
 
-def test_review_design_conflict_blocks_until_resolved(case):
+def test_review_design_conflict_is_carried_open_until_resolved(case):
     path = case.approved_spec()
     first, _ = case.review(path, review_answer([finding("low", kind="design_conflict")]))
-    assert first["verdict"] == "REJECTED"
-    assert "receipt" not in first
+    assert first["verdict"] == "APPROVED"
+    assert read_json(Path(first["receipt"]))["open_findings"] == ["F001"]
     assert [(f["id"], f["kind"], f["risk"]) for f in first["findings"]] == [("F001", "design_conflict", "high")]
     case.project.write("src/app.py", "def add(a, b):\n    return int(a) + int(b)\n")
     case.project.commit("repair one")
     again, _ = case.review(path, review_answer([finding("low", id="F001", kind="design_conflict")]))
-    assert again["verdict"] == "REJECTED", "a re-reported design conflict stays high"
-    assert [(f["id"], f["risk"]) for f in again["findings"]] == [("F001", "high")]
-    assert "receipt" not in again
+    assert again["verdict"] == "APPROVED"
+    assert [(f["id"], f["risk"]) for f in again["findings"]] == [("F001", "high")], "a re-reported design conflict stays high"
+    assert read_json(Path(again["receipt"]))["open_findings"] == ["F001"]
     case.project.write("src/app.py", "def add(a, b):\n    return int(a) + int(b)  # repaired\n")
     case.project.commit("repair two")
     last, _ = case.review(path, review_answer(resolved=[{"id": "F001", "evidence": "follows the design"}]))
     assert last["verdict"] == "APPROVED"
-    assert Path(last["receipt"]).exists()
+    assert last["findings"] == []
+    assert read_json(Path(last["receipt"]))["open_findings"] == []
 
     gap_path = case.approved_spec()
     gap, _ = case.review(gap_path, review_answer([finding("medium", kind="requirement_gap")]))
-    assert gap["verdict"] == "REJECTED"
+    assert gap["verdict"] == "APPROVED"
     assert kinds(gap["findings"]) == [("requirement_gap", "high")]
 
 
@@ -185,12 +188,14 @@ def test_findings_without_kind_keep_their_stored_risk(case):
     case.project.write("src/app.py", "def add(a, b):\n    return b + a\n")
     case.project.commit("code")
     second, _ = case.review(path, review_answer())
-    assert second["verdict"] == "APPROVED", "a stored low finding without kind does not block"
+    assert second["verdict"] == "APPROVED"
+    assert [f["risk"] for f in second["findings"]] == ["low"], "a stored low finding without kind keeps low"
     store("high")
     case.project.write("src/app.py", "def add(a, b):\n    return a + b\n")
     case.project.commit("code again")
     third, _ = case.review(path, review_answer())
-    assert third["verdict"] == "REJECTED", "a stored high finding without kind blocks"
+    assert third["verdict"] == "APPROVED"
+    assert [f["risk"] for f in third["findings"]] == ["high"], "a stored high finding without kind keeps high"
 
 
 def test_installed_propose_skill_starts_from_the_governing_design(case):
@@ -212,7 +217,7 @@ def test_mcp_and_command_line_settle_kinds_identically(case):
         over_mcp = mcp.call(case.project.root, "propose", {"proposal": PROPOSAL, "run": assembled["run"],
                                                            "answer": json.loads(json.dumps(conflict))})
     for result in (cli, over_mcp):
-        assert result["verdict"] == "REJECTED"
+        assert result["verdict"] == "APPROVED"
         assert kinds(result["findings"]) == [("design_conflict", "high")]
 
     path = case.approved_spec()
@@ -225,7 +230,7 @@ def test_mcp_and_command_line_settle_kinds_identically(case):
         assembled = mcp.call(case.project.root, "review", {"spec": relative})
         outcome = mcp.call(case.project.root, "review", {"spec": relative, "run": assembled["run"],
                                                          "answer": [{"cohort": None, "answer": answer}]})
-    assert reviewed["verdict"] == outcome["verdict"] == "REJECTED"
+    assert reviewed["verdict"] == outcome["verdict"] == "APPROVED"
     assert kinds(reviewed["findings"]) == [("design_conflict", "high")]
     new = [f for f in outcome["findings"] if f["id"] != "F001"]
     assert kinds(new) == [("design_conflict", "high")]

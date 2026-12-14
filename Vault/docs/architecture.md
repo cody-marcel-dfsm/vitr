@@ -63,11 +63,12 @@ known-ancestor comparison base (default captured HEAD). Gather the live corpus. 
 reviewer-written content. Explicit --reconcile authenticates every committed active tip of one
 component and its full closure, captures all originals and uses the propose-reconcile schema.
 Native edges and exact eight-dimension correspondence follow the design; model decisions retain
-rejection/incomplete authority. No original artifact is overwritten. Explicit base-only mode authenticates the fully verified original against
+finding/incomplete authority. No original artifact is overwritten. Explicit base-only mode authenticates the fully verified original against
 its captured committed file, captures a fixed exact-content candidate and presents it to the isolated
 reviewer. Save the schema-valid raw answer unchanged; base-only completion constructs a defensive
 effective answer from fixed content plus actual status/missing/findings. Policy class, required
-fields, targets and project checks use that effective candidate. High risk rejects; incomplete stays
+fields, targets and project checks use that effective candidate. Findings are sealed as open
+requirements, and only Vitr's own refusals of the drafted specification hold sealing; incomplete stays
 incomplete; operational failures never approve. Ordinary approval constructs from answer content;
 base-only approval constructs from the captured candidate. Both add current settled findings and the
 actual reviewer stamp, verify, privacy-scan and seal/write atomically. Base-only preserves all
@@ -122,7 +123,7 @@ identities with empty specs and fixed safe messages, as the design specifies.
 6. Export the commit to the run directory. The reviewers answer their prompts.
 7. Combine their answers into one, run the project checks on it, and fold it into the series under
    stable finding ids, settling each `design_conflict` and `requirement_gap` as high risk.
-8. Decide the verdict. On approval, write a receipt.
+8. Approve the complete review and write its receipt, carrying every still-open finding forward.
 9. Remove the exported commit.
 
 **status.** Summarize the series, open findings, repeats and the quality record from `.vitr/`, and

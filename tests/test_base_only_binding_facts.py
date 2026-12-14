@@ -169,7 +169,7 @@ def test_base_only_phase_limits_metadata_decision_without_waiving_source_review(
     assert "phase in place of ordinary new-plan construction" in admitted
     assert "a base move alone creates no new runtime effect" in admitted
     assert "actual current target, configuration and privacy validity" in admitted
-    assert "Reject a genuinely unsound rebind" in admitted
+    assert "Report a genuinely unsound rebind" in admitted
     assert "full current-source review assesses actual entry points" in admitted
     assert "tenant enforcement, classifications and validation sufficiency" in admitted
     assert "Ordinary specification content:" in ordinary_prefix

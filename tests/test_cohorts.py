@@ -141,10 +141,12 @@ class CohortReviewTests(CohortReviewCase):
         self.assertEqual(len(series["rounds"]), 2)
         self.assertTrue(Path(result["receipt"]).exists())
         self.change("src/policy/rules.py", "src/a.py", "tests/test_a.py")
-        rejected = self.review(CohortEngine({"governance": review_answer([finding("high")]),
-                                             "implementation": review_answer(), "verification": review_answer()}))
-        self.assertEqual(rejected["verdict"], "REJECTED")
-        self.assertNotIn("receipt", rejected)
+        corralled = self.review(CohortEngine({"governance": review_answer([finding("high")]),
+                                              "implementation": review_answer(), "verification": review_answer()}))
+        self.assertEqual(corralled["verdict"], "APPROVED")
+        high = [f["id"] for f in corralled["findings"] if f["risk"] == "high"]
+        self.assertEqual(len(high), 1)
+        self.assertTrue(set(high) <= set(read_json(Path(corralled["receipt"]))["open_findings"]))
 
     def test_unfinished_cohort_never_approves(self):
         self.large()
@@ -230,7 +232,8 @@ class CohortReviewTests(CohortReviewCase):
         self.assertEqual(len(seen), 1, "checks run once")
         self.assertEqual(set(seen[0]), set(review_answer()))
         self.assertEqual(len(seen[0]["findings"]), 1)
-        self.assertEqual(result["verdict"], "REJECTED")
+        self.assertEqual(result["verdict"], "APPROVED")
+        self.assertIn("blocked", [f["summary"] for f in result["findings"]], "the project check's finding is carried open")
 
     def test_unsplit_incomplete_answer_is_reported_as_given(self):
         self.change("src/a.py")

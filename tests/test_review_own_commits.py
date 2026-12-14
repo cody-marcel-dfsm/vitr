@@ -66,7 +66,7 @@ def test_interleaved_commits_are_outside_the_review(project):
 def test_later_round_reads_own_commits_since_the_previous_round(project):
     a, _ = interleaved(project)
     first, _ = review(project, a, review_answer([finding("high")]))
-    assert first["verdict"] == "REJECTED"
+    assert first["verdict"] == "APPROVED" and [f["id"] for f in first["findings"]] == ["F001"]
     # Only another session commits: an empty owned delta, still assessing the open finding.
     project.write("src/other.py", "def other():\n    return 2\n")
     project.commit("session B again\n\nSpec: Vault/specs/session-b.json\n")

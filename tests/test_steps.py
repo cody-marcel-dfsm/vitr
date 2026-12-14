@@ -63,7 +63,7 @@ class PresenceTests(SeriesCase):
         self.assertEqual(item["properties"]["in_previous_candidate"]["enum"], ["yes", "no", "unknown"])
 
         first, engine = self.review(review_answer([finding("high")]))
-        self.assertEqual(first["verdict"], "REJECTED")
+        self.assertEqual((first["verdict"], [f["id"] for f in first["findings"]]), ("APPROVED", ["F001"]))
         self.assertNotIn('"previous_round_commit"', engine.requests[0].prompt, "round 1 has no previous commit")
         previous = self.project.head()
         self.repair()
@@ -170,7 +170,7 @@ class CohortRevisionTests(CohortReviewCase):
         self.large()
         first = self.review(CohortEngine({"governance": review_answer(), "implementation": review_answer([finding("high")]),
                                           "verification": review_answer()}))
-        self.assertEqual(first["verdict"], "REJECTED")
+        self.assertEqual((first["verdict"], [f["id"] for f in first["findings"]]), ("APPROVED", ["F001"]))
         self.large()
         governance = {**finding("high", id="F001"), "reproduction": "governance instance"}
         verification = {**finding("high", id="F001"), "reproduction": "verification instance"}

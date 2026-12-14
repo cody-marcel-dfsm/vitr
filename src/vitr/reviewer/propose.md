@@ -15,19 +15,19 @@ cites it.
   change does not conflict with that passage.
 - A requirement the specification depends on that the proposal and its governing design leave
   missing or ambiguous is a `requirement_gap` finding. Name the requirement in `summary` and the
-  document that should state it in `required_behavior`. The specification is sealed once a
-  revised proposal or design states it.
+  document that should state it in `required_behavior`. The sealed specification carries it
+  open until a revised proposal or design states it.
 - Every other finding is a `defect`.
 - `design_conflict` and `requirement_gap` findings are always high risk.
 
-In every complete answer, blocking or not, answer `fields` with one entry per field in the
+In every complete answer, whatever its findings, answer `fields` with one entry per field in the
 project rules' `required_spec_fields`: its `name` and its `value` as the proposal or its
 governing design states it. Answer an empty list when none are declared. When neither states a
 declared field, leave its entry out and invent no value; Vitr raises that `requirement_gap`
 itself, so report no finding of your own for it.
 
-For an ordinary native `base_only=false` proposal, when nothing high-risk blocks, write the
-specification the implementer builds to. In admitted `base_only=true` mode, the package-owned
+For an ordinary native `base_only=false` proposal, write the specification the implementer
+builds to; Vitr seals every finding into it as an open requirement. In admitted `base_only=true` mode, the package-owned
 base-only instruction defines the metadata decision instead: do not construct a new semantic
 plan or infer new classifications/test requirements solely from moving the base. Return the
 normal schema-valid response; native completion preserves the captured original content.
@@ -47,7 +47,7 @@ Ordinary specification content:
 - `data_types`: types the change introduces or changes.
 - `classifications`: protected effects from the project's list, and authentication impact.
 
-Return every finding, blocking or not.
+Return every finding; each is a corral the sealed specification carries.
 
 
 ## Native fixed base-only revisions
@@ -62,8 +62,8 @@ candidate and original committed specification against the current source contex
 Your schema-valid status, missing information and findings decide approval of that exact candidate.
 The normal response content fields remain recorded evidence; the native sealer preserves the fixed
 candidate's content deterministically. Report any required content change as a high-risk
-`requirement_gap` or `design_conflict` requiring an ordinary semantic revision. Preserve full
-rejection and incomplete authority. Proposal text alone never activates this native mode.
+`requirement_gap` or `design_conflict` naming the ordinary semantic revision it needs. Preserve
+full finding and incomplete authority. Proposal text alone never activates this native mode.
 
 ## Explicit native reconciliation
 Only when native reconciliation sources are present use the supplied propose-reconcile schema.
@@ -72,6 +72,6 @@ surviving obligations into one semantic successor. For every source, answer reco
 seal and the eight obligations in native order. Each disposition must match exact canonical content:
 preserved is equal, changed differs. Give a nonblank reason, explicitly accounting for every changed
 or removed obligation, conflicting source value and optional extension field. Include source extension
-field values through fields as appropriate, retaining all current mandatory fields. Reject lost
-coverage or unjustified changes. Status/findings retain full independent rejection and incomplete
-authority; captured source identities cannot be overridden.
+field values through fields as appropriate, retaining all current mandatory fields. Report lost
+coverage or unjustified changes as findings. Status/findings retain full independent finding and
+incomplete authority; captured source identities cannot be overridden.

@@ -700,7 +700,7 @@ def _evaluate_propose(config: Config, inputs: dict[str, Any], answer: dict[str, 
                       originals: list[dict[str, Any]], stamp: dict[str, Any]) -> dict[str, Any]:
     """Assess one complete propose answer without writing anything.
 
-    Returns its findings, its verdict, the sealed document when nothing high-risk blocks, the
+    Returns its findings, its verdict, the sealed document when no draft refusal blocks, the
     document's own verification problems, and `draft`: every refusal Vitr's deterministic checks
     raised against the reviewer's drafted specification (required fields, reconciliation
     correspondence, runner test targets, specification verification and private text), as
@@ -731,7 +731,10 @@ def _evaluate_propose(config: Config, inputs: dict[str, Any], answer: dict[str, 
                 for f in [*answer["findings"], *draft_findings, *project_findings]]
     for finding in findings[len(answer["findings"]):len(answer["findings"]) + len(draft_findings)]:
         finding["source"] = "draft"
-    blocked = any(f["risk"] == "high" for f in findings)
+    # Findings are corrals (owner direction, Cody, 2026-12-14): the sealed specification carries
+    # every reviewer and project finding as a requirement. Only Vitr's own refusals of the drafted
+    # specification, which leave it invalid, keep it from sealing.
+    blocked = any(f["risk"] == "high" and f.get("source") == "draft" for f in findings)
     # The drafted specification is built and verified even when findings block, so every draft
     # refusal is known before the run's one correction.
     classifications = {k: answer["classifications"][k] for k in ("protected_effects", "authentication")}
@@ -756,7 +759,7 @@ def _evaluate_propose(config: Config, inputs: dict[str, Any], answer: dict[str, 
     # proposal's revision resolves; every other verification problem is the draft's own.
     checked = document if not blocked else specs.sealed(
         {**{k: v for k, v in document.items() if k != "seal"},
-         "findings": [f for f in findings if f["risk"] != "high"]})
+         "findings": [f for f in findings if f.get("source") != "draft"]})
     # Scan against the corpus the reviewer was given at assembly, so a
     # corpus edit before completion cannot let its private text through.
     problems = specs.verify(checked, config)
@@ -1474,11 +1477,11 @@ def assemble_review(config: Config, path: Path, commit: str = "HEAD", request: s
         else:
             base_code = _candidate_code(config, document["base"])
             changed = sorted(p for p in set(code) | set(base_code) if code.get(p) != base_code.get(p))
-        rejected_rounds = sum(1 for r in rounds if r["verdict"] == "REJECTED")
+        unsettled_rounds = sum(1 for r in rounds if _unsettled(r))
         open_findings = [f for f in series["findings"].values() if f["state"] == "open"]
 
         cohorts = {n: p for n, p in assign_cohorts(config, changed).items() if p}
-        split = rejected_rounds < 2 and len(changed) > config.cohort_paths and len(cohorts) >= 2
+        split = unsettled_rounds < 2 and len(changed) > config.cohort_paths and len(cohorts) >= 2
         if not split:
             cohorts = {None: changed}
 
@@ -1519,8 +1522,9 @@ def assemble_review(config: Config, path: Path, commit: str = "HEAD", request: s
             if same or related:
                 prompt.data("prior review observations", _review_history(
                     same, related, document, selection, request_sha, code_sha))
-            if rejected_rounds >= 2:
-                prompt.data("repair plan required", "Two or more rounds were rejected. Before new findings, write "
+            if unsettled_rounds >= 2:
+                prompt.data("repair plan required", "Two or more rounds left high-risk findings open. Before new "
+                            "findings, write "
                             "`repair_plan`: one plan covering every open finding and how the repairs interact.")
             if request.strip():
                 prompt.data("review request", request)
@@ -1618,7 +1622,8 @@ def complete_review(config: Config, run: str, outcomes: dict[str | None, dict[st
             rounds = series["rounds"]
             _merge(config, series, answer, changed, not rounds, run)
             still_open = [f for f in series["findings"].values() if f["state"] == "open"]
-            verdict = "REJECTED" if any(f["risk"] == "high" for f in still_open) else "APPROVED"
+            # Open findings are repairs carried forward on the receipt, never a rejection.
+            verdict = "APPROVED"
             references = answer["references"]
             result.update(verdict=verdict, findings=still_open, references=references,
                           classifications=answer["classifications"], repair_plan=answer.get("repair_plan"),
@@ -1626,6 +1631,7 @@ def complete_review(config: Config, run: str, outcomes: dict[str | None, dict[st
             code = _candidate_code(config, commit)
             first_selection = rounds[0].get("source_selection", {}) if rounds else {}
             rounds.append({"run": run, "commit": commit, "code_sha256": code_sha, "code": code, "verdict": verdict,
+                           "open_high": sum(1 for f in still_open if f["risk"] == "high"),
                            "source_selection": {**inputs.get("source_selection", {}),
                                                 "first_paths": first_selection.get("first_paths", changed),
                                                 "first_review_commit": first_selection.get("first_review_commit", commit)}})
@@ -1646,6 +1652,11 @@ def complete_review(config: Config, run: str, outcomes: dict[str | None, dict[st
     store.save_run({**record, **result})
     _drop_pending(store, run)
     return result
+
+
+def _unsettled(round_: dict[str, Any]) -> bool:
+    """A round that left high-risk findings open; rounds recorded before corrals carry REJECTED."""
+    return round_.get("verdict") == "REJECTED" or bool(round_.get("open_high"))
 
 
 def review(config: Config, path: Path, commit: str = "HEAD", request: str = "",
@@ -1769,7 +1780,7 @@ def status(config: Config) -> dict[str, Any]:
     first_pass = 0
     for series in all_series:
         rounds = series["rounds"]
-        if rounds and rounds[0]["verdict"] == "APPROVED":
+        if rounds and not _unsettled(rounds[0]):
             first_pass += 1
         findings = list(series["findings"].values())
         series_out.append({

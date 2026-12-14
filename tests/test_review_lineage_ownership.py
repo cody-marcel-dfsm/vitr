@@ -149,7 +149,7 @@ def test_owned_delta_and_full_candidate_dependencies(project):
     b, _ = project.original('Current metadata', revise=a)
     with ScriptedEngine(review_answer([finding()])).patch():
         first = steps.review(project.config(), b, engine='claude')
-    assert first['verdict'] == 'REJECTED'
+    assert first['verdict'] == 'APPROVED' and [f['id'] for f in first['findings']] == ['F001']
     round_ = Store(project.config()).series(read_json(b)['seal'])['rounds'][0]
     assert round_['source_selection']['first_paths'] == ['src/app.py']
     foreign, _ = project.original('Dependency', ['src/dependency.py'])

@@ -55,11 +55,13 @@ class ProposeTests(ProjectCase):
         self.assertIn("Records live in one table.", prompt)
         self.assertIn("docs/decisions/0001.md", prompt)
 
-    def test_high_finding_rejects_and_writes_no_spec(self):
+    def test_high_finding_is_a_corral_carried_in_the_sealed_spec(self):
         result, _ = self.propose(proposal_answer(findings=[finding("high")]))
-        self.assertEqual(result["verdict"], "REJECTED")
-        self.assertNotIn("spec", result)
-        self.assertEqual(steps.exit_code(result), 1)
+        self.assertEqual(result["verdict"], "APPROVED")
+        self.assertEqual(steps.exit_code(result), 0)
+        document = read_json(Path(result["spec"]))
+        self.assertEqual([(f["risk"], f["state"]) for f in document["findings"]], [("high", "open")])
+        self.assertEqual(specs.verify(document, self.config), [])
 
     def test_medium_finding_does_not_block(self):
         result, _ = self.propose(proposal_answer(findings=[finding("medium")]))
@@ -145,8 +147,9 @@ class ReviewTests(ProjectCase):
     def test_findings_are_stable_across_rounds(self):
         path = self.approved_spec()
         first, _ = self.review(path, review_answer([finding("high")]))
-        self.assertEqual(first["verdict"], "REJECTED")
+        self.assertEqual(first["verdict"], "APPROVED", "an open high finding is carried forward, never a rejection")
         self.assertEqual([f["id"] for f in first["findings"]], ["F001"])
+        self.assertEqual(read_json(Path(first["receipt"]))["open_findings"], ["F001"])
         self.project.write("src/app.py", "def add(a, b):\n    return int(a) + int(b)\n")
         self.project.commit("repair")
         second, engine = self.review(path, review_answer(
@@ -171,12 +174,14 @@ class ReviewTests(ProjectCase):
         self.assertNotIn("repeat", second)
         self.assertIn(first["run"], read_json(self.config.state / "runs" / second["run"] / "run.json")["related"])
 
-    def test_repair_plan_requested_after_two_rejections(self):
+    def test_repair_plan_requested_after_two_rounds_with_open_high_findings(self):
         path = self.approved_spec()
         for _ in range(2):
             self.review(path, review_answer([finding("high")]))
         _, engine = self.review(path, review_answer())
         self.assertIn("repair plan required", engine.requests[0].prompt)
+        self.assertEqual(steps.status(self.config)["quality"]["first_pass_approved"], 0,
+                         "a first round that left a high finding open is not a first pass")
 
     def test_status_reports_quality(self):
         path = self.approved_spec()

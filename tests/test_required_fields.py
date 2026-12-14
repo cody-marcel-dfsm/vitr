@@ -84,7 +84,7 @@ def test_propose_prompt_carries_the_declared_fields(case):
     prompt = engine.requests[0].prompt
     assert '"required_spec_fields": {\n    "first_release": "Who receives the change first.",' in prompt
     flat = " ".join(prompt.split())
-    assert "In every complete answer, blocking or not, answer `fields` with one entry per field" in flat
+    assert "In every complete answer, whatever its findings, answer `fields` with one entry per field" in flat
     assert "Answer an empty list when none are declared." in flat
     assert ("When neither states a declared field, leave its entry out and invent no value; Vitr raises that "
             "`requirement_gap` itself, so report no finding of your own for it.") in flat

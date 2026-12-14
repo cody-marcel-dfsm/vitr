@@ -6,7 +6,7 @@ Status: implemented in 0.0.1.dev0.
 
 Vitr is a project's architect. It holds what the project knows about itself (its constitution, architecture, decisions, history and code patterns) and uses a language model to apply that knowledge to change. It answers questions, turns a proposed change into a sealed specification, and reviews the finished change against that specification and the project's knowledge.
 
-Vitr's goal is to keep work moving while protecting what matters. It reports every established problem at once, blocks only on high-risk findings, and re-examines only what changed.
+Vitr's goal is to keep work moving while protecting what matters. It reports every established problem at once as corrals that steer the change, never blockers, and re-examines only what changed (owner direction, Cody, 2026-12-14: "Vitr should output corrals, not blockers, not gates, not restrictions, not obstructions").
 
 Each project supplies its own knowledge. Vitr supplies the process.
 
@@ -23,17 +23,17 @@ Each project supplies its own knowledge. Vitr supplies the process.
 ```
 ask ─────────────► guidance (plain text, no verdict)
 
-propose ─► review proposal ─► APPROVED ─► sealed spec ─► implement ─► vitr test
-                         └──► REJECTED (findings)                        │
-                                                                         ▼
-                                        receipt ◄─ APPROVED ◄─ review change
-                                                   REJECTED ─► repair ─┘ (delta round)
+propose ─► review proposal ─► APPROVED ─► sealed spec (findings carried) ─► implement ─► vitr test
+                                                                                    │
+                                                                                    ▼
+                         receipt (open findings carried) ◄─ APPROVED ◄─ review change
+                                     open findings ─► repair forward ─┘ (delta round)
 ```
 
 1. **Ask.** `vitr ask` answers a question from the corpus: how something works, which pattern to follow, whether an approach fits. It returns guidance with sources.
-2. **Propose.** `vitr propose` reviews a proposed change. On approval it writes a sealed specification. On rejection it returns findings. A drafting error is never a round: when Vitr's own deterministic checks refuse the specification the reviewer drafted (a required field, a reconciliation obligation, a test target the runner refuses, a failed specification verification such as an acceptance criterion without a test, or private corpus text), the same run asks a fresh reviewer session once more with the trusted correction instruction, the refused draft and each refusal, and assesses the corrected answer instead. The draft is built and verified even when findings block it, without those blocking findings, so every refusal is known before that one correction. The run keeps both answers (`draft-answer.json`, `answer.json`) and records `draft_correction` (`refused`, `corrected`, `seconds`, `remaining`); a finding that comes from a draft check carries `source: "draft"`. An MCP completion, whose caller is the reviewer, records `{refused, corrected: false}`. The refusals are on the run record before the correction starts; a correction whose reviewer fails or whose answer is invalid keeps them with `corrected: false` and its `error`, and an invalid answer leaves the run open as before. Findings about the proposal alone cause no correction.
+2. **Propose.** `vitr propose` reviews a proposed change. It writes a sealed specification that carries every finding as an open requirement the implementation meets; only Vitr's own refusal of an invalid drafted specification keeps it from sealing. A drafting error is never a round: when Vitr's own deterministic checks refuse the specification the reviewer drafted (a required field, a reconciliation obligation, a test target the runner refuses, a failed specification verification such as an acceptance criterion without a test, or private corpus text), the same run asks a fresh reviewer session once more with the trusted correction instruction, the refused draft and each refusal, and assesses the corrected answer instead. The draft is built and verified even when draft refusals keep it from sealing, without those refusals, so every refusal is known before that one correction. The run keeps both answers (`draft-answer.json`, `answer.json`) and records `draft_correction` (`refused`, `corrected`, `seconds`, `remaining`); a finding that comes from a draft check carries `source: "draft"`. An MCP completion, whose caller is the reviewer, records `{refused, corrected: false}`. The refusals are on the run record before the correction starts; a correction whose reviewer fails or whose answer is invalid keeps them with `corrected: false` and its `error`, and an invalid answer leaves the run open as before. Findings about the proposal alone cause no correction.
 3. **Implement and test.** The implementer builds to the specification and runs `vitr test`, which runs exactly the specification's tests and records the result.
-4. **Review.** `vitr review` reviews the finished change against the specification and the corpus. Each round belongs to a review series. Repairs start a delta round that re-examines only what changed.
+4. **Review.** `vitr review` reviews the finished change against the specification and the corpus. Each round belongs to a review series. A complete review approves and carries its open findings on the receipt as repairs; repairs start a delta round that re-examines only what changed.
 5. **Receipt.** An approved review writes a receipt tied to the candidate's code and the specification.
 
 A proposal returns a sealed specification. A review reviews the code of a change list. Non-code files in a change list (documentation and other material the project classifies as non-code) have no effect on the validity of its code: changing them leaves the review, its receipt and the deterministic tests that validate the build unaffected.
@@ -72,8 +72,8 @@ Every model step returns a status and, when complete, a verdict.
 
 | Status | Verdict | Meaning | Exit code |
 |---|---|---|---|
-| `COMPLETE` | `APPROVED` | The assessment finished and nothing blocks. | 0 |
-| `COMPLETE` | `REJECTED` | The assessment finished with blocking findings. | 1 |
+| `COMPLETE` | `APPROVED` | The assessment finished; its findings are carried as open requirements or repairs. | 0 |
+| `COMPLETE` | `REJECTED` | A deterministic step refused: a propose draft Vitr could not seal, or a failed `verify`, `test` or `check`. Reviewer findings never produce it. | 1 |
 | `AWAITING_REVIEWER` | none | The step assembled and awaits its reviewer. | — |
 | `INCOMPLETE` | none | The assessment did not finish. | 2 |
 | `ERROR` | none | The step failed: the reviewer process failed, the completing answer was malformed, or the run is missing. | 3 |
@@ -89,7 +89,7 @@ A finding is a stable record that persists across rounds of a series.
 |---|---|
 | `id` | Stable identifier, for example `F001`. |
 | `kind` | `design_conflict` (conflicts with a governing design passage, which it identifies by document and section), `requirement_gap` (a requirement the change depends on is missing or ambiguous) or `defect` (every other finding). A `design_conflict` or `requirement_gap` is always `high`. Vitr itself raises a `requirement_gap` for each required specification field the propose answer leaves without one value. Findings recorded without a kind keep their stored risk. |
-| `risk` | `high`, `medium` or `low`. Only `high` blocks. |
+| `risk` | `high`, `medium` or `low`. Risk orders the repairs; no risk blocks. |
 | `origin` | `initial` (recorded in round 1), `missed` (in a later round, present in the previous round's reviewed commit), `repair` (introduced by the diff since that commit) or `unclassified` (presence undecided, and every later-round project-check finding). A later round's origin comes only from `in_previous_candidate`; path overlap never decides it. |
 | `in_previous_candidate` | The reviewer's answer for each review finding: `yes`, `no` or `unknown`. Round 1 answers `unknown`, which Vitr ignores. In a later round the prompt's `candidate` names `previous_round_commit`, the commit the round's diff runs from; `yes` means the failing behavior exists there (the diff does not introduce the code that produces it), `no` means the diff introduces it, and `unknown` means the diff and files cannot decide, with the reason in `reproduction`. Findings from project checks carry no value. |
 | `revisions` | Starts as `[]`; a finding recorded before revisions existed reads as `[]`. When a later round re-reports an open id with a changed `reproduction` or `required_behavior`, Vitr appends the replaced content, then applies the new content; `origin` and `found_in` stay as first recorded. Each entry is exactly `{"replaced_in": <run id of the replacing round>, "summary", "reproduction", "required_behavior", "affected_paths", "acceptance_checks"}`. |
@@ -100,7 +100,7 @@ Each finding names the property that fails and every place in the candidate wher
 
 `vitr status` counts, for each series, `missed` (findings with origin `missed` plus every revision entry) and `unclassified` (findings with origin `unclassified`), resolved findings included; `quality.missed_findings` and `quality.unclassified_findings` sum them. These are the measure of first-pass completeness.
 
-After two rejected repair rounds, the next round first produces a combined repair plan covering every open finding and how the repairs interact.
+After two rounds that left high-risk findings open, the next round first produces a combined repair plan covering every open finding and how the repairs interact.
 
 ## Classifications
 

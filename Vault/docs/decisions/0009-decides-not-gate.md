@@ -6,7 +6,7 @@ Status: accepted, 2026-12-09.
 
 A determinism policy lists, per context, the step classes that may run (`allow`) and the classes whose results decide the verdict and the exit code (`decides`). Propose and review results and receipts carry `decides`, true or false. A result that does not decide reports its status and verdict and exits 0. `vitr check` checks a commit range for a build.
 
-The name says what the setting does. Vitr's processes are corrals that keep work flowing (governance principle 7); only a high-risk finding stops a change (rule 6). A blocking word in the configuration or the contracts would describe a different process, so Vitr's code, contracts and knowledge do not use one.
+The name says what the setting does. Vitr's processes are corrals that keep work flowing (governance principle 7), and findings are corrals that never stop a change (rule 6). A blocking word in the configuration or the contracts would describe a different process, so Vitr's code, contracts and knowledge do not use one.
 
 A `[policy.<context>]` table holds exactly `allow`, `decides`, `change_classes` and `require`. Any other key, including the retired `gate`, fails the configuration with an error naming the key and the accepted keys. Vitr reads no alias for `gate`: a configuration that still carries it fails plainly (rule 7) and its owner renames the key. A review assembled before the rename and completed after it fails plainly and is assembled again.
 

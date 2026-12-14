@@ -167,8 +167,6 @@ def verify(spec: Any, config: Config, check_base: bool = True) -> list[str]:
             problems.append(f"{change_class.name} needs tests in layers: {', '.join(missing_layers)}")
 
     findings = spec["findings"] if isinstance(spec["findings"], list) else []
-    if any(isinstance(f, dict) and f.get("risk") == "high" and f.get("state") != "resolved" for f in findings):
-        problems.append("an approved specification carries an open high-risk finding")
 
     if "replaces" in spec and (not isinstance(spec["replaces"], str)
                                or re.fullmatch(r"[0-9a-f]{64}", spec["replaces"]) is None):

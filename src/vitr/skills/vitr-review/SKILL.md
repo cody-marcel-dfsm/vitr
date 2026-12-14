@@ -15,13 +15,12 @@ description: Request Vitr's review of a finished change against its specificatio
    what needs attention.
 3. Act on the result:
    - `APPROVED` (exit 0): the receipt is at `receipt`. It stays valid for any commit with the same
-     code; changing documentation does not affect it.
-   - `REJECTED` (exit 1): repair every high-risk finding, commit, and review again. The next
-     round re-examines what changed and the open findings. Medium and low findings are real
-     problems that do not block; fix them when you can.
+     code; changing documentation does not affect it. Open findings are listed in `findings` and
+     on the receipt as corrals: repair them in risk order, high first, commit, and review again.
+     The next round re-examines what changed and the open findings.
    - `INCOMPLETE` (exit 2) or `ERROR` (exit 3): read `missing` or `message`, fix the cause, and
      review again.
-4. After two rejected rounds, the result includes `repair_plan`. Follow it; it covers how the
+4. After two rounds that left high-risk findings open, the result includes `repair_plan`. Follow it; it covers how the
    open repairs interact.
 
 Reviewing the same request on the same code again is recorded as a repeat: it means the earlier

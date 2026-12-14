@@ -96,7 +96,7 @@ def test_disposition_mismatch_rejects_before_seal(project):
     assert result["verdict"] == "REJECTED" and "spec" not in result
     assert "disposition does not match" in str(result["findings"])
 
-@pytest.mark.parametrize("status", ["INCOMPLETE", "REJECTED"])
+@pytest.mark.parametrize("status", ["INCOMPLETE", "CORRAL"])
 def test_reviewer_independence_and_raw_answer_retention(project, status):
     _, branches = fork(project)
     answer = answer_for(branches)
@@ -108,8 +108,13 @@ def test_reviewer_independence_and_raw_answer_retention(project, status):
             "acceptance_checks": ["Both branches retained"]}]
     with ScriptedEngine(answer).patch():
         result = steps.propose(project.config(), "Review independently.", "claude", reconcile=branches)
-    assert result["status"] == "INCOMPLETE" if status == "INCOMPLETE" else result["verdict"] == "REJECTED"
-    assert "spec" not in result
+    if status == "INCOMPLETE":
+        assert result["status"] == "INCOMPLETE" and "spec" not in result
+    else:
+        # The reviewer's own finding is a corral: the reconciliation seals and carries it open.
+        assert result["verdict"] == "APPROVED", result
+        assert [(f["summary"], f["state"]) for f in read_json(Path(result["spec"]))["findings"]] == [
+            ("Missing obligation", "open")]
     assert read_json(project.config().state / "runs" / result["run"] / "answer.json") == answer
 
 def test_unknown_source_extension_fields_survive_explicit_assessment(project):

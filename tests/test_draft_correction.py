@@ -65,13 +65,14 @@ def test_uncovered_criterion_is_corrected_instead_of_incomplete(project):
 
 
 def test_proposal_findings_alone_cause_no_correction(project):
-    blocked = proposal_answer(findings=[{"id": None, "kind": "requirement_gap", "risk": "high",
+    gap = proposal_answer(findings=[{"id": None, "kind": "requirement_gap", "risk": "high",
                                          "summary": "gap", "reproduction": "read it", "required_behavior": "state it",
                                          "affected_paths": [], "acceptance_checks": ["stated"]}])
-    engine = ScriptedEngine(blocked)
+    engine = ScriptedEngine(gap)
     with engine.patch():
         result = steps.propose(project.config(), "Add subtraction.", "claude")
-    assert result["verdict"] == "REJECTED" and len(engine.requests) == 1
+    assert result["verdict"] == "APPROVED" and len(engine.requests) == 1
+    assert "spec" in result, "a proposal finding is a corral the sealed spec carries"
     assert "draft_correction" not in result
 
 

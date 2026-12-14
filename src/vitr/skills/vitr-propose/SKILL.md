@@ -32,9 +32,10 @@ scope, acceptance criteria and tests you build to.
    captured value. With `--revise`, retain original seals and compare every obligation field;
    semantic changes receive their own explicit assessment.
 4. Act on the result:
-   - `APPROVED` (exit 0): the specification is at `spec`. Commit it with the change.
-   - `REJECTED` (exit 1): every finding is listed. High-risk findings block. Change the proposal
-     to address them and propose again.
+   - `APPROVED` (exit 0): the specification is at `spec`. Commit it with the change. Every
+     finding is listed and sealed into it as an open requirement; build to it, high risk first.
+   - `REJECTED` (exit 1): Vitr refused its own drafted specification (its `findings` with
+     `source: "draft"` say why). Change the proposal to address it and propose again.
    - `INCOMPLETE` (exit 2) or `ERROR` (exit 3): read `missing` or `message`, fix the cause, and
      propose again. These never approve and never mean the proposal is wrong.
 5. If the direction changes while you build, propose again with `--revise <spec>` (the `revise`
@@ -46,5 +47,5 @@ For an exact base-only recovery, add `--base-only` to `--revise <committed-origi
 asks the independent reviewer to assess a fixed candidate. Approval preserves every content field,
 including purpose strings, array order, references and optional fields. Only base, replaces, actual
 stamp, current findings and seal change. The raw reviewer answer stays recorded. Required semantic
-changes reject this mode and receive an ordinary revision. Compare preserved canonical field values
+changes are reported as findings naming the ordinary revision they need. Compare preserved canonical field values
 before committing the successor and retain original records. Completion uses the captured mode.

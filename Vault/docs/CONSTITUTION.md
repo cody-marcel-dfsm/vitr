@@ -15,8 +15,9 @@ These rules hold for every change to Vitr. A change that breaks one is a high-ri
    they are when a step runs. They are never part of request identity.
 5. **A review binds to code.** A review reads the commit it names, and its identity covers the
    candidate's code paths. Non-code files never affect a review, its receipt or the tests.
-6. **Only high risk blocks.** Every established problem is reported at once. Medium and low
-   findings never block.
+6. **Findings are corrals.** Every established problem is reported at once and carried as an
+   open requirement in the sealed specification and on the review receipt. Risk orders the work;
+   no finding blocks it.
 7. **Failures are honest.** `INCOMPLETE` and `ERROR` never approve and never invent a defect. A
    missing engine, extension or file fails plainly; Vitr never substitutes another.
 8. **The reviewer is isolated.** It runs in its own read-only process with Vitr's reviewer role.
@@ -50,8 +51,7 @@ ten rules prevail.
 6. **No secrets in public source.** The repository, its package and its knowledge contain no
    credentials, tokens, keys or personal data. Configuration names secrets only by reference.
 7. **Corrals guide the flow.** Vitr's processes guide work in the right direction: each reports
-   every finding at once and keeps the work moving, and only a high-risk finding stops a change
-   (rule 6). A design includes the tooling it needs within its own scope. Whatever is found broken
+   every finding at once and keeps the work moving (rule 6). A design includes the tooling it needs within its own scope. Whatever is found broken
    is fixed, whoever last touched it.
 
 ## Knowledge placement
