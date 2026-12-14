@@ -1,0 +1,68 @@
+{
+  "acceptance": [
+    {
+      "criterion": "Every review prompt, including each cohort prompt, contains the test result bound to the specification seal and candidate code digest, or clearly states that no such result is recorded. Included evidence identifies its binding, commit, code digest, specification, verdict, time, context, uncommitted code paths, and per-test id, target, outcome, exit code, and output tail capped at 2,000 characters.",
+      "id": "A1"
+    },
+    {
+      "criterion": "A review policy requiring a passing test continues to refuse review when no passing bound result exists.",
+      "id": "A2"
+    }
+  ],
+  "base": "ffae412d90daf3396b312b9b82d811e0f9165a8c",
+  "change_class": "bug_fix",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": []
+  },
+  "data_types": [],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "Force a review with at least two nonempty cohorts and assert each prompt contains the bound evidence.",
+        "Repeat with no recorded test result and assert each cohort prompt clearly reports its absence."
+      ],
+      "affected_paths": [
+        "tests/test_draft_correction.py"
+      ],
+      "id": "F001",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "The named test checks a single prompt in an ordinary review: it verifies the no-result message and later checks for a passing target and outcome. It does not assemble a split review or inspect multiple cohort prompts.",
+      "required_behavior": "Add coverage in tests/test_draft_correction.py that assembles a split review and verifies every cohort prompt carries the same correctly bound result, including the no-result case.",
+      "risk": "medium",
+      "state": "open",
+      "summary": "The proposed test plan does not cover cohort prompts, although the behavior is required for every cohort."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/design/review-process.md#Delta review",
+    "Vault/docs/decisions/0003-reviews-bind-to-code.md"
+  ],
+  "scope": [
+    "src/vitr/steps.py",
+    "tests/test_draft_correction.py"
+  ],
+  "seal": "222748cc221bfb0d52e4b732e8ea0a2f7b0358150f068d8338d0c52e49199939",
+  "stamp": {
+    "engine": "codex",
+    "model": "gpt-6-luna",
+    "time": "2026-12-14T15:50:28Z",
+    "vitr": "0.0.12"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Verify prompts report absent evidence, include the result after an approved test, preserve the policy refusal, and include the bound evidence in every cohort prompt.",
+      "target": "tests/test_draft_correction.py"
+    }
+  ],
+  "title": "Include bound test results in review prompts",
+  "verdict": "APPROVED"
+}

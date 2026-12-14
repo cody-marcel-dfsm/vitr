@@ -1387,6 +1387,22 @@ def _own_commits(config: Config, path: Path, base: str, commit: str) -> list[tup
     return _source_selection(config, path, read_json(path), commit)["rows"]
 
 
+TEST_OUTPUT_TAIL = 2000
+
+
+def _test_evidence(tested: dict[str, Any] | None) -> dict[str, Any] | str:
+    """The recorded `vitr test` result bound to this specification's seal and the candidate's code."""
+    if not tested:
+        return ("No `vitr test` result is recorded for this specification's seal and this candidate's code; "
+                "acceptance criteria that need execution evidence have none.")
+    return {"binding": "recorded by `vitr test` for this specification's seal and this candidate's code digest",
+            **{key: tested.get(key) for key in ("commit", "code_sha256", "spec", "verdict", "time", "context",
+                                                "uncommitted_code_paths")},
+            "tests": [{**{key: item.get(key) for key in ("id", "target", "outcome", "exit")},
+                       "output_tail": str(item.get("output", ""))[-TEST_OUTPUT_TAIL:]}
+                      for item in tested.get("tests", [])]}
+
+
 def assemble_review(config: Config, path: Path, commit: str = "HEAD", request: str = "",
                     context: str = "implementation", engine: str = "caller") -> dict[str, Any]:
     """Assemble a review: build the reviewer prompts and open the run.
@@ -1413,8 +1429,8 @@ def assemble_review(config: Config, path: Path, commit: str = "HEAD", request: s
         record.update(commit=commit, code_sha256=code_sha, request_sha256=request_sha, spec=document["seal"])
 
         deciding = decides(policy, "model", document["change_class"])
+        tested = store.test_result(document["seal"], code_sha)
         if deciding and "deterministic" in policy.require:
-            tested = store.test_result(document["seal"], code_sha)
             if not tested or tested["verdict"] != "APPROVED":
                 raise PolicyError(f"The {context} policy requires a passing `vitr test` for this code first")
 
@@ -1476,6 +1492,7 @@ def assemble_review(config: Config, path: Path, commit: str = "HEAD", request: s
                     "code they rely on and the downstream consumers they affect, in the whole candidate, and "
                     "every open finding; report no defect that only another commit's change introduced.")
             prompt.data("candidate", candidate)
+            prompt.data("native test result", _test_evidence(tested))
             if owned:
                 wanted = set(paths)
                 diff = "".join(gitio.diff(config.root, sha + "^", sha, [p for p in changes if p in wanted])

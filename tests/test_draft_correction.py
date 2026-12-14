@@ -144,3 +144,40 @@ def test_blocked_answer_still_corrects_its_uncovered_criterion_in_one_run(projec
     assert any("does_not_exist" in item for item in refused) and any("A2" in item for item in refused)
     assert not any("open high-risk finding" in item for item in refused)
     assert result["verdict"] == "REJECTED" and len(engine.requests) == 2
+
+
+def test_review_prompt_carries_the_bound_test_result(project):
+    with ScriptedEngine(target("tests/test_app.py")).patch():
+        proposed = steps.propose(project.config(), "Add subtraction.", "claude")
+    project.write("src/app.py", "def add(a, b):\n    return a + b\n\ndef sub(a, b):\n    return a - b\n")
+    project.commit("subtract")
+    untested = ScriptedEngine(review_answer())
+    with untested.patch():
+        steps.review(project.config(), Path(proposed["spec"]), request="Review.", engine="claude")
+    assert "No `vitr test` result is recorded" in untested.requests[0].prompt
+    assert steps.test(project.config(), Path(proposed["spec"]))["verdict"] == "APPROVED"
+    tested = ScriptedEngine(review_answer())
+    with tested.patch():
+        steps.review(project.config(), Path(proposed["spec"]), request="Review again.", engine="claude")
+    prompt = tested.requests[0].prompt
+    assert "native test result" in prompt and '"outcome": "passed"' in prompt and '"target": "tests/test_app.py"' in prompt
+
+
+def test_every_cohort_prompt_carries_the_bound_test_result():
+    from test_cohorts import CohortReviewCase
+    from helpers import CohortEngine
+
+    class Case(CohortReviewCase):
+        def runTest(self):
+            pass
+    case = Case()
+    case.setUp()
+    try:
+        case.large()
+        engine = CohortEngine({name: review_answer() for name in ("governance", "implementation", "verification")})
+        case.review(engine)
+        assert set(engine.requests) == {"governance", "implementation", "verification"}
+        for request in engine.requests.values():
+            assert "native test result" in request.prompt and "No `vitr test` result is recorded" in request.prompt
+    finally:
+        case.tearDown()
