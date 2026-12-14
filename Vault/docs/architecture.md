@@ -180,7 +180,8 @@ answer and engine output under `runs/<run>/cohorts/<name>/`.
 - The reviewer runs in its own session with read-only tools on the command line, and as the
   calling agent over MCP. Its role comes from Vitr's package data, and every other input is
   fenced as data.
-- A review reads an exported copy of the named commit, never the working tree. The project root
+- A review reads an exported copy of the named commit, never the working tree; the copy is written
+  file by file like the test candidate copy, holding at most one batch of file contents in memory. The project root
   is readable for the corpus.
 - `test` and `check` run tests in a candidate copy of the commit's files, a plain directory, with
   the project's one repository as their Git repository. The copy's files and the commit's index are

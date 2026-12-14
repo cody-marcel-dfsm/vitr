@@ -498,3 +498,39 @@ def test_own_commit_log_preserves_framing_and_rejects_malformed_records():
                    _log((new, 'message', ['src/a.py']))[:-len('src/a.py\0')]):
         with pytest.raises(VitrError):
             gitio.parse_own_commits(broken, 'specs/a.json', ('src/**',), (), ())
+
+
+def test_export_writes_the_commit_without_buffering_an_archive(tmp_path):
+    head = gitio.resolve(ROOT, "HEAD")
+    real = gitio.git
+    calls = []
+
+    def recording(root, *args, **kwargs):
+        calls.append(args[:1])
+        return real(root, *args, **kwargs)
+
+    with mock.patch.object(gitio, "git", recording):
+        gitio.export(ROOT, head, tmp_path / "export")
+    assert ("archive",) not in calls, "the review copy never holds a whole archive in memory"
+    files = gitio.tree(ROOT, head)
+    assert _written(tmp_path / "export") == sorted(files)
+    assert all(fakegit.blob_id((tmp_path / "export" / path).read_bytes()) == blob
+               for path, blob in files.items() if not (tmp_path / "export" / path).is_symlink())
+
+
+def test_write_entries_reads_the_object_store_in_bounded_batches(tmp_path):
+    work, destination = tmp_path / "work", tmp_path / "copy"
+    work.mkdir()
+    count = gitio.READ_BATCH * 2 + 3
+    blobs = {fakegit.blob_id(f"file {n}\n".encode()): f"file {n}\n".encode() for n in range(count)}
+    entries = [("100644", "blob", blob, f"src/f{n}.txt") for n, blob in enumerate(blobs)]
+    requested = []
+
+    def read(ids):
+        requested.append(list(ids))
+        return {blob: blobs[blob] for blob in ids}
+
+    gitio.write_entries(entries, work, destination, read)
+    assert max(len(batch) for batch in requested) <= gitio.READ_BATCH
+    assert sorted(b for batch in requested for b in batch) == sorted(blobs)
+    assert all((destination / path).read_bytes() == blobs[blob] for _, _, blob, path in entries)

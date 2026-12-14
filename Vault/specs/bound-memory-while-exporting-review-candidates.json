@@ -1,0 +1,65 @@
+{
+  "acceptance": [
+    {
+      "criterion": "Review export writes exactly the named commit’s paths and bytes without using git archive or buffering the whole archive.",
+      "id": "A1"
+    },
+    {
+      "criterion": "Object-store blobs are read and written in batches of at most READ_BATCH blobs; working-tree files matching committed blob hashes may be copied directly.",
+      "id": "A2"
+    },
+    {
+      "criterion": "The exported copy preserves committed file modes and symlink behavior supported by the existing materialization path.",
+      "id": "A3"
+    }
+  ],
+  "base": "f2c40bb73a0cf7c1ddffb2342dfd8e7ed49e02b7",
+  "change_class": "bug_fix",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": []
+  },
+  "data_types": [],
+  "findings": [],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/architecture.md — Modules: gitio.py; Trust boundaries: review reads an exported copy.",
+    "Vault/docs/design/review-process.md — Each command is its own run; a review reads the named commit.",
+    "Vault/docs/decisions/0010-one-repository-per-project.md — one repository per project and candidate-copy constraints."
+  ],
+  "scope": [
+    "src/vitr/gitio.py",
+    "tests/test_gitio.py",
+    "Vault/docs/architecture.md"
+  ],
+  "seal": "34cee3675199751361c589a3c474f642815797fc08c225e4fce7ab16db7d8354",
+  "stamp": {
+    "engine": "codex",
+    "model": "gpt-6-luna",
+    "time": "2026-12-14T18:26:42Z",
+    "vitr": "0.0.13"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A3"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Verify export avoids git archive and produces the exact committed tree.",
+      "target": "tests/test_gitio.py"
+    },
+    {
+      "covers": [
+        "A2"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Verify object-store reads stay within READ_BATCH and every entry is written.",
+      "target": "tests/test_gitio.py"
+    }
+  ],
+  "title": "Bound memory while exporting review candidates",
+  "verdict": "APPROVED"
+}

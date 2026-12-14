@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ctypes
 import hashlib
-import io
 import json
 import selectors
 import os
@@ -14,7 +13,6 @@ import shutil
 import stat
 import subprocess
 import sys
-import tarfile
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable
@@ -297,11 +295,12 @@ def diff(root: Path, base: str, commit: str, paths: list[str]) -> str:
 
 
 def export(root: Path, commit: str, destination: Path) -> None:
-    """Write the files of `commit` to `destination`, for the reviewer to read."""
-    archive = git(root, "archive", "--format=tar", commit, binary=True)
-    destination.mkdir(parents=True, exist_ok=True)
-    with tarfile.open(fileobj=io.BytesIO(archive)) as bundle:
-        bundle.extractall(destination, filter="data")
+    """Write the files of `commit` to `destination`, for the reviewer to read.
+
+    The copy is written file by file, like the test candidate copy, holding at
+    most one batch of file contents in memory (the path listing stays).
+    """
+    materialize(root, commit, destination)
 
 
 def _blob_id(path: Path) -> str:
@@ -321,6 +320,9 @@ def materialize(root: Path, commit: str, destination: Path) -> None:
     object store. Uncommitted content never enters `destination`.
     """
     write_entries(_listing(root, commit), root, destination, lambda blobs: _read_blobs(root, blobs))
+
+
+READ_BATCH = 16  # object-store blobs read per batch when writing a copy
 
 
 def write_entries(entries: list[tuple[str, str, str, str]], root: Path, destination: Path,
@@ -349,17 +351,23 @@ def write_entries(entries: list[tuple[str, str, str, str]], root: Path, destinat
                 pass
             target.unlink(missing_ok=True)
         from_store.append((target, blob, mode))
-    if not from_store:
-        return
-    contents = read(sorted({blob for _, blob, _ in from_store}))
+    blobs = sorted({blob for _, blob, _ in from_store})
+    by_blob: dict[str, list[tuple[Path, str]]] = {}
     for target, blob, mode in from_store:
-        content = contents[blob]
-        if mode == "120000":
-            os.symlink(content.decode("utf-8"), target)
-        else:
-            target.write_bytes(content)
-            if mode == "100755":
-                target.chmod(0o755)
+        by_blob.setdefault(blob, []).append((target, mode))
+    # Read and write one bounded batch at a time: file contents in memory stay at one batch.
+    for start in range(0, len(blobs), READ_BATCH):
+        batch = blobs[start:start + READ_BATCH]
+        contents = read(batch)
+        for blob in batch:
+            for target, mode in by_blob[blob]:
+                if mode == "120000":
+                    os.symlink(contents[blob].decode("utf-8"), target)
+                else:
+                    target.write_bytes(contents[blob])
+                    if mode == "100755":
+                        target.chmod(0o755)
+        del contents
 
 
 def _read_blobs(root: Path, blobs: list[str]) -> dict[str, bytes]:
