@@ -1,0 +1,178 @@
+{
+  "acceptance": [
+    {
+      "criterion": "Native large-prompt bootstrap permits bounded random access to required manifest pages, with accurate global indexes, page ranges and cursor results. Reviewers may select pages in any order, revisit them or leave irrelevant pages unread. A cursor conveys location only and establishes no semantic coverage.",
+      "id": "A1"
+    },
+    {
+      "criterion": "Native delivery preserves the exact original prompt, trusted prefix, framed data, manifest binding and complete pre-launch and post-return validation. Missing, altered or malformed artifacts anywhere, including unread pages, produce ERROR before an answer can be accepted or a receipt issued.",
+      "id": "A2"
+    },
+    {
+      "criterion": "The trusted REVIEW workflow directs the reviewer to establish the current assignment from the specification, candidate, test evidence, history and request, independently verify applicable prior observations, and complete all required current source, dependency, authority, retrieval and reviewer-configuration assessment before deciding.",
+      "id": "A3"
+    },
+    {
+      "criterion": "Prior observations carry forward only where their applicability is independently established against current facts. Changed or uncertain inputs receive fresh assessment. Matching code digests, historical verdicts and transport success confer no semantic coverage. Every open finding and relevant production interaction remains in scope.",
+      "id": "A4"
+    },
+    {
+      "criterion": "Current summaries distinguish verified unchanged observations from remaining assessment. Genuine unresolved assessment gaps are reported accurately through existing status and missing fields, preserving the existing independent decision and coverage_gap behavior.",
+      "id": "A5"
+    },
+    {
+      "criterion": "ASK, PROPOSE and REVIEW receive their actual package-owned step guidance. Legacy manifests and direct engine requests retain their supported behavior. Arbitrary request, corpus, source, cursor and prior-report contents remain fenced data and cannot change role, schema, phase, scope or decision authority.",
+      "id": "A6"
+    },
+    {
+      "criterion": "Claude and Codex retain their existing readonly access and bounded page tools. Small prompts retain exact stdin behavior; external engines and MCP retain complete original prompts. Existing candidate selection, request identity, cohort aggregation, finding settlement, test provenance and receipt formats remain unchanged.",
+      "id": "A7"
+    },
+    {
+      "criterion": "The governing design, architecture and applicable transport decision guidance describe selective semantic assessment alongside complete native integrity validation. Package version advances to 0.0.18 with existing public format versions preserved.",
+      "id": "A8"
+    }
+  ],
+  "base": "6b2701789cc89ef48f391560ab5c6d9e68fc6107",
+  "change_class": "bug_fix",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "reviewer-isolation",
+      "determinism-contract"
+    ]
+  },
+  "data_types": [
+    "Private native reviewer delivery instructions",
+    "Private reviewer step guidance"
+  ],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "The decision and governing design consistently distinguish complete byte verification from required semantic assessment.",
+        "The documented reader workflow supports selective page access and preserves independent current assessment."
+      ],
+      "affected_paths": [
+        "Vault/docs/decisions/0011-bounded-review-input-transport.md",
+        "Vault/docs/design/review-process.md",
+        "src/vitr/delivery.py"
+      ],
+      "id": "F001",
+      "kind": "design_conflict",
+      "origin": "initial",
+      "reproduction": "Decision 0011, reviewer delivery guidance, prescribes reading every advertised page once. The proposal permits selective page access. The proposed design update covers the governing design but leaves the accepted decision's operational instruction unresolved.",
+      "required_behavior": "Update the operational guidance in Vault/docs/decisions/0011-bounded-review-input-transport.md to identify the revised semantic-reading policy while retaining its historical decision, complete integrity verification and independent approval requirements.",
+      "risk": "high",
+      "state": "open",
+      "summary": "The proposed selective-reading contract requires an explicit update to the accepted transport decision's sequential-reading instruction."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md#Delta review",
+    "Vault/docs/design/review-process.md#Request identity",
+    "Vault/docs/design/review-process.md#Prompt delivery",
+    "Vault/docs/design/review-process.md#Engines",
+    "Vault/docs/decisions/0002-fresh-assessment-and-repeats.md",
+    "Vault/docs/decisions/0003-reviews-bind-to-code.md",
+    "Vault/docs/decisions/0011-bounded-review-input-transport.md",
+    "Vault/docs/decisions/0013-every-reviewer-answer-decides.md"
+  ],
+  "scope": [
+    "src/vitr/delivery.py",
+    "src/vitr/reviewer/role.md",
+    "src/vitr/reviewer/review.md",
+    "src/vitr/reviewer/ask.md",
+    "src/vitr/reviewer/propose.md",
+    "src/vitr/prompt.py",
+    "src/vitr/steps.py",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/decisions/0011-bounded-review-input-transport.md",
+    "src/vitr/__init__.py",
+    "tests/test_prompt_delivery.py",
+    "tests/test_review_subject_routing.py",
+    "tests/test_cohorts.py",
+    "tests/test_version.py"
+  ],
+  "seal": "8ee1ee7c69e9bd4969d328f797f5cb499f3086ed601c51b591f7bfa3cb310908",
+  "stamp": {
+    "engine": "codex",
+    "model": "gpt-6-luna",
+    "time": "2026-12-16T06:55:38Z",
+    "vitr": "0.0.17"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A6",
+        "A7"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Exercise selective and repeated page access, bounded packets, cursor boundaries, legacy and native step handling, hostile data, exact reconstruction and tampering of unselected chunks before and after engine execution.",
+      "target": "tests/test_prompt_delivery.py"
+    },
+    {
+      "covers": [
+        "A3",
+        "A4",
+        "A5",
+        "A6"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Verify trusted review instructions and attributed history routing preserve fresh assessment, conservative treatment of uncertain observations, selected versus foreign subject boundaries and honest coverage gaps.",
+      "target": "tests/test_review_subject_routing.py"
+    },
+    {
+      "covers": [
+        "A3",
+        "A4",
+        "A5",
+        "A7"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "Verify cohort assignments, independent completion, open findings, incomplete-answer decisions and aggregate receipts remain compatible with selective delivery guidance.",
+      "target": "tests/test_cohorts.py"
+    },
+    {
+      "covers": [
+        "A3",
+        "A4",
+        "A7"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "Confirm review ownership and whole-candidate dependency tracing retain their existing semantics.",
+      "target": "tests/test_review_own_commits.py"
+    },
+    {
+      "covers": [
+        "A8"
+      ],
+      "id": "T5",
+      "layer": "unit",
+      "purpose": "Verify the package patch version and existing version contract.",
+      "target": "tests/test_version.py"
+    },
+    {
+      "covers": [
+        "A2",
+        "A6",
+        "A7"
+      ],
+      "id": "T6",
+      "layer": "unit",
+      "purpose": "Check native engine invocation, readonly delivery access, failure handling and configured engine/model behavior.",
+      "target": "tests/test_engines.py"
+    }
+  ],
+  "title": "Align bounded delivery with independent fresh delta assessment",
+  "verdict": "APPROVED"
+}
