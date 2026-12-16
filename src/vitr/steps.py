@@ -1225,7 +1225,7 @@ def review_identity(spec_seal: str, request: str, code_sha256: str) -> tuple[str
 def _summary(record: dict[str, Any], *, selected: bool) -> dict[str, Any]:
     keys = ("run", "time", "status", "verdict", "commit", "spec", "request_sha256", "code_sha256")
     if selected:
-        keys += ("message", "missing")
+        keys += ("message", "missing", "summary", "coverage_gap")
     return {key: record.get(key) for key in keys} | {"findings": copy.deepcopy(record.get("findings", []))}
 
 

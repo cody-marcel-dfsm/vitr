@@ -319,7 +319,16 @@ Private prompt observations retain each record's actual spec seal, request/code 
 status and complete findings. Exact repeats and changed requests of the selected authenticated
 directed lineage are distinguished from other or unknown subjects. Conservative lineage
 resolution establishes only the current selected seal; absent/malformed historical spec identity
-stays unknown. Foreign/unknown free-form missing/message checklists stay in their unchanged
+stays unknown. Selected subjects include stored `summary` and `coverage_gap` alongside
+`missing` and `message`, for exact repeats and other requests of that lineage. Absent fields
+in older records appear as null. A summary reports prior observations; a coverage gap reports
+remaining assessment. These attributed reports establish no verified coverage, cached answer or
+current approval. The fresh reviewer independently verifies applicable observations against the
+current candidate, dependencies, live authorities and reviewer configuration before carrying
+unchanged coverage forward, and separates verified unchanged observations from remaining
+assessment. `same_code` proves code identity only; changed or uncertain inputs and open findings
+still require examination with all required source and authority coverage.
+Foreign/unknown free-form summary, coverage-gap and missing/message checklists stay in their unchanged
 original records and create no selected obligations. All their actual findings remain available
 with origin and affected paths for fresh shared-dependency/invariant relevance assessment;
 uncertain interactions require examination. Finding IDs stay local to the origin run/spec and

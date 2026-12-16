@@ -64,4 +64,14 @@ checklists create no selected obligations, and their approvals confer no approva
 Independently trace a contextual finding when it affects a selected dependency, invariant or
 acceptance criterion; examine uncertain interactions. Preserve unrelated findings' attribution
 rather than importing them into selected open findings. Missing provenance stays unknown.
-Original run history remains intact; only selected-subject missing/message context is included.
+Original run history remains intact; only selected subjects include free-form assessment context.
+
+Selected-subject `summary` reports earlier observations; `coverage_gap` reports remaining
+assessment. Both are attributed historical reports, not verified coverage or a reused answer.
+Independently verify which observations remain applicable against the current candidate,
+dependencies, live authorities and reviewer configuration before carrying unchanged coverage
+forward. `same_code` establishes code identity only, never unchanged knowledge or configuration.
+Separate verified unchanged observations from remaining assessment in your current summary and
+missing text. Examine changed or uncertain inputs and every open finding; retain all required
+source and authority coverage. Issue a fresh independent decision for this whole current
+assignment. Neither a prior approval nor a completed transport read establishes semantic coverage.

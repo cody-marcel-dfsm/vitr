@@ -114,3 +114,111 @@ def test_shared_findings_and_unknown_provenance_remain_context(project):
     assert (store.run_dir(assembled['run']) / 'candidate' / 'src/shared.py').read_text() == 'VALUE = 7\n'
     for run, content in before.items():
         assert (store.run_dir(run) / 'run.json').read_bytes() == content
+
+
+def test_selected_assessment_context_survives_normalization_and_lineage(project):
+    parent = propose(project, 'Original assessment')
+    answer = review_answer()
+    answer.update(status='INCOMPLETE', missing='Remaining dependency failure paths',
+                  summary='Inspected entry construction; authority checks remain')
+    first, _ = review(project, parent, answer, 'Initial assessment')
+    assert first['missing'] is None and first['coverage_gap'] == answer['missing']
+    store = Store(project.config())
+    stored = store.run_dir(first['run']) / 'run.json'
+    original = stored.read_bytes()
+
+    # The fresh engine fails: prior approval and observations supply no replacement answer.
+    failed, prompt = review(project, parent, EngineTimeout('Fresh engine did not answer'),
+                            'Initial assessment')
+    prior, = section(prompt, 'prior review observations')['earlier attempts at this request']
+    assert prior['summary'] == answer['summary']
+    assert prior['coverage_gap'] == answer['missing']
+    assert prior['missing'] is None and prior['same_code']
+    assert failed['status'] == 'INCOMPLETE' and failed['verdict'] is None
+    assert 'receipt' not in failed
+
+    child = propose(project, 'Successor assessment', revise=parent)
+    _, prompt = review(project, child, review_answer(), 'Assess remaining dependency paths')
+    history = section(prompt, 'prior review observations')
+    prior = next(r for r in history['selected_lineage_other_requests'] if r['run'] == first['run'])
+    assert prior['summary'] == answer['summary'] and prior['coverage_gap'] == answer['missing']
+    assert prior['spec'] == read_json(parent)['seal']
+    assert stored.read_bytes() == original
+
+
+def test_unrelated_and_unknown_assessment_text_never_becomes_selected_coverage(project):
+    selected = propose(project, 'Selected assessment')
+    foreign = propose(project, 'Foreign assessment')
+    answer = review_answer()
+    answer.update(summary='FOREIGN_COVERAGE_189', status='INCOMPLETE', missing='FOREIGN_GAP_189')
+    previous, _ = review(project, foreign, answer)
+    store = Store(project.config())
+    store.save_run({'run': '20000101T000000Z-unknown', 'step': 'review', 'status': 'COMPLETE',
+                    'code_sha256': previous['code_sha256'], 'request_sha256': 'legacy',
+                    'summary': 'UNKNOWN_COVERAGE_189', 'coverage_gap': 'UNKNOWN_GAP_189',
+                    'findings': []})
+    _, prompt = review(project, selected, review_answer())
+    history = section(prompt, 'prior review observations')
+    for group in ('other_subjects_same_code', 'unknown_subject'):
+        prior, = history[group]
+        assert not {'summary', 'coverage_gap', 'missing', 'message'} & prior.keys()
+    for marker in ('FOREIGN_COVERAGE_189', 'FOREIGN_GAP_189', 'UNKNOWN_COVERAGE_189', 'UNKNOWN_GAP_189'):
+        assert marker not in prompt
+
+
+def test_legacy_selected_record_has_no_invented_assessment(project):
+    selected = propose(project, 'Legacy assessment')
+    first, _ = review(project, selected, review_answer())
+    store = Store(project.config())
+    record = read_json(store.run_dir(first['run']) / 'run.json')
+    record.pop('summary', None)
+    record.pop('coverage_gap', None)
+    store.save_run(record)
+    original = (store.run_dir(first['run']) / 'run.json').read_bytes()
+    _, prompt = review(project, selected, review_answer())
+    prior, = section(prompt, 'prior review observations')['earlier attempts at this request']
+    assert prior['summary'] is None and prior['coverage_gap'] is None
+    assert (store.run_dir(first['run']) / 'run.json').read_bytes() == original
+
+
+def test_delta_and_live_authority_keep_fresh_inputs_and_open_findings(project):
+    selected = propose(project, 'Delta assessment')
+    first_answer = review_answer([finding('high')])
+    first_answer['summary'] = 'Prior inspection under the original storage authority'
+    first, _ = review(project, selected, first_answer)
+    project.write('docs/architecture.md', '# Architecture\n\n## Storage\n\nCURRENT_AUTHORITY_512\n')
+    project.write('docs/reviewer.md', 'CURRENT_REVIEWER_CONFIGURATION_512\n')
+    project.write('vitr.toml', (project.root / 'vitr.toml').read_text()
+                  + '\n[reviewer]\ninstructions = "docs/reviewer.md"\n')
+    project.commit('live authority amendment')
+    current_answer = review_answer([finding('high', id='F001')], presence='yes')
+    current_answer['summary'] = 'Fresh current-authority assessment'
+    current, prompt = review(project, selected, current_answer)
+    prior, = section(prompt, 'prior review observations')['earlier attempts at this request']
+    assert prior['summary'] == first_answer['summary'] and prior['same_code']
+    assert 'CURRENT_AUTHORITY_512' in prompt
+    assert 'CURRENT_REVIEWER_CONFIGURATION_512' in prompt
+    assert current['request_sha256'] == first['request_sha256']
+    assert section(prompt, 'candidate')['changed_code_paths'] == []
+    assert section(prompt, 'open findings')[0]['id'] == 'F001'
+    assert current['summary'] == current_answer['summary']
+
+    project.write('src/app.py', 'def add(a, b):\n    return b + a\n')
+    project.commit('implementation delta')
+    changed, prompt = review(project, selected, review_answer())
+    assert changed['code_sha256'] != current['code_sha256']
+    assert section(prompt, 'candidate')['changed_code_paths'] == ['src/app.py']
+    assert re.search(r'<<<DATA \S+ prior review observations>>>', prompt) is None
+    assert section(prompt, 'open findings')[0]['id'] == 'F001'
+    assert 'CURRENT_AUTHORITY_512' in prompt
+    assert 'CURRENT_REVIEWER_CONFIGURATION_512' in prompt
+
+
+def test_review_instruction_separates_reports_from_verified_current_coverage():
+    from vitr import __version__
+    text = (Path(__file__).resolve().parents[1] / 'src/vitr/reviewer/review.md').read_text()
+    assert 'attributed historical reports, not verified coverage or a reused answer' in text
+    assert 'live authorities and reviewer configuration' in text
+    assert 'Separate verified unchanged observations from remaining assessment' in text
+    assert 'Issue a fresh independent decision' in text
+    assert __version__ == '0.0.17'

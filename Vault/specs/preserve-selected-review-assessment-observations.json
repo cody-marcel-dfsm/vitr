@@ -1,0 +1,120 @@
+{
+  "acceptance": [
+    {
+      "criterion": "Prior observations include stored summary and coverage_gap only for authenticated selected-lineage subjects, for both exact repeats and other requests.",
+      "id": "A1"
+    },
+    {
+      "criterion": "Unrelated and unknown subjects retain existing contextual fields and exclude free-form summary, coverage_gap, missing and message.",
+      "id": "A2"
+    },
+    {
+      "criterion": "Reviewer instructions identify prior observations as reports requiring current source, authority and configuration verification before carrying coverage forward.",
+      "id": "A3"
+    },
+    {
+      "criterion": "Every review remains a fresh assessment of the current candidate and live knowledge, preserving open findings and dependency tracing.",
+      "id": "A4"
+    },
+    {
+      "criterion": "Public result schemas, request identity, receipts and verdict policy remain unchanged. Existing records remain intact and older records without observation fields remain readable.",
+      "id": "A5"
+    },
+    {
+      "criterion": "Package version advances from 0.0.16 to 0.0.17 and format versions remain unchanged.",
+      "id": "A6"
+    }
+  ],
+  "base": "ecb00110c74a18008d32b59e218752dc263a929a",
+  "change_class": "feature",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "reviewer-isolation"
+    ]
+  },
+  "data_types": [
+    "Private review observation projection"
+  ],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "Verify references identify the governing design and decisions.",
+        "Verify the updated design and reviewer instructions agree on selected observations and fresh assessment."
+      ],
+      "affected_paths": [
+        "Vault/docs/design/review-process.md",
+        "src/vitr/reviewer/review.md"
+      ],
+      "id": "F001",
+      "kind": "requirement_gap",
+      "origin": "initial",
+      "reproduction": "The proposal describes the projection change without identifying its governing passages. Vault/docs/design/review-process.md, Request identity and Delta review, and Vault/docs/decisions/0002-fresh-assessment-and-repeats.md, Decision, govern fresh assessment and historical context.",
+      "required_behavior": "Record the governing document paths and sections in the sealed specification references and update the review-process subject attribution passage to define selected summary and coverage-gap handling.",
+      "risk": "high",
+      "state": "open",
+      "summary": "The proposal omits explicit governing-document citations and passages."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md#Request identity",
+    "Vault/docs/design/review-process.md#Delta review",
+    "Vault/docs/decisions/0002-fresh-assessment-and-repeats.md",
+    "Vault/docs/decisions/0003-reviews-bind-to-code.md",
+    "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md",
+    "Vault/docs/decisions/0013-every-reviewer-answer-decides.md"
+  ],
+  "scope": [
+    "src/vitr/steps.py",
+    "src/vitr/reviewer/review.md",
+    "src/vitr/__init__.py",
+    "tests/test_review_subject_routing.py",
+    "Vault/docs/design/review-process.md"
+  ],
+  "seal": "ea127601e471b2a3043a0e0cfd1419760ea81e1f969db94c4f7e5550aa149029",
+  "stamp": {
+    "engine": "codex",
+    "model": "gpt-6-luna",
+    "time": "2026-12-16T05:39:37Z",
+    "vitr": "0.0.16"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A4",
+        "A5"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Exercise native prompt assembly for exact repeats, selected ancestors, unrelated and unknown subjects, changed code, live authority changes and legacy records.",
+      "target": "tests/test_review_subject_routing.py"
+    },
+    {
+      "covers": [
+        "A4",
+        "A5"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Verify cohort assessment and coverage-gap verdict behavior remain compatible.",
+      "target": "tests/test_cohorts.py"
+    },
+    {
+      "covers": [
+        "A3",
+        "A6"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "Add assertions for the package-owned review instructions and package version increment.",
+      "target": "tests/test_review_subject_routing.py"
+    }
+  ],
+  "title": "Preserve selected review assessment observations",
+  "verdict": "APPROVED"
+}
