@@ -12,6 +12,7 @@ Two ranking engines rank the same items against the same criteria:
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from typing import Any
 
@@ -21,7 +22,9 @@ from .errors import ConfigError, VitrError
 MIN_ITEMS, MAX_ITEMS = 2, 25
 MAX_BRIEF_CHARACTERS = 8192
 MAX_REQUEST_BYTES = 65536
-MAX_REASON_CHARACTERS = 500
+# A command reports why it failed as a closed reason code; Vitr reproduces no other command text,
+# so command output can never carry a credential into a result or a run record.
+REASON_CODE = re.compile(r"[a-z][a-z0-9_]{0,63}")
 
 
 class RankingError(VitrError):
@@ -94,14 +97,20 @@ def run_jev(config: Config, request: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _reported_error(stdout: bytes) -> str | None:
-    """The `{"error": "..."}` a failing command may write to its standard output, bounded."""
+    """The reason code in the `{"error": "<code>"}` a failing command may write to its standard output.
+
+    Only a code matching `[a-z][a-z0-9_]{0,63}` is reproduced; any other error text is withheld.
+    """
     try:
         value = json.loads(stdout)
     except ValueError:
         return None
-    if isinstance(value, dict) and isinstance(value.get("error"), str):
-        return value["error"][:MAX_REASON_CHARACTERS]
-    return None
+    if not isinstance(value, dict) or "error" not in value:
+        return None
+    reason = value["error"]
+    if isinstance(reason, str) and REASON_CODE.fullmatch(reason):
+        return reason
+    return "its reason is withheld because it is not a lowercase reason code"
 
 
 def jev_ranking(result: Any, ids: list[str]) -> list[dict[str, Any]]:
@@ -112,13 +121,15 @@ def jev_ranking(result: Any, ids: list[str]) -> list[dict[str, Any]]:
     ranked = []
     for entry in entries:
         item = entry.get("item") if isinstance(entry, dict) else None
-        if not isinstance(item, dict) or not isinstance(entry.get("rank"), int):
-            raise RankingError("Each Jev result item needs rank and item")
+        rank = entry.get("rank") if isinstance(entry, dict) else None
+        if not isinstance(item, dict) or not isinstance(item.get("id"), str) \
+                or not isinstance(rank, int) or isinstance(rank, bool):
+            raise RankingError("Each Jev result item needs an integer rank and an item with a string id")
         score = entry.get("score")
         scores = entry.get("criterion_scores", {})
         if not isinstance(score, (int, float)) or isinstance(score, bool) or not isinstance(scores, dict):
             raise RankingError("Each Jev result item needs a numeric score and criterion_scores")
-        ranked.append({"id": item.get("id"), "rank": entry["rank"], "score": score,
+        ranked.append({"id": item["id"], "rank": rank, "score": score,
                        "criterion_scores": dict(scores)})
     _check_permutation([entry["id"] for entry in ranked], ids, "The Jev result")
     ranked.sort(key=lambda entry: entry["rank"])
@@ -136,9 +147,10 @@ def reviewer_ranking(answer: dict[str, Any], ids: list[str]) -> list[dict[str, A
 
 
 def _check_permutation(order: list[Any], ids: list[str], what: str) -> None:
-    if sorted(map(str, order)) != sorted(ids) or len(set(order)) != len(order):
+    if sorted(order) != sorted(ids) or len(set(order)) != len(order):
+        named = [entry for entry in order if entry in ids]
         raise RankingError(f"{what} must rank each of {', '.join(ids)} exactly once; it ranked "
-                           f"{', '.join(map(str, order)) or 'nothing'}")
+                           f"{len(order)} entries, of which {', '.join(named) or 'none'} are submitted ids")
 
 
 def ranked(ranking: list[dict[str, Any]], alternatives: list[dict[str, str]]) -> list[dict[str, Any]]:

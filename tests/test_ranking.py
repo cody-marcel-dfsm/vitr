@@ -19,8 +19,14 @@ if mode == "fail":
     sys.stderr.write("token=SECRET-VALUE")
     sys.exit(7)
 if mode == "report":
-    print(json.dumps({"error": "Jev access is not configured"}))
+    print(json.dumps({"error": "access_unavailable"}))
     sys.exit(2)
+if mode == "leak":
+    print(json.dumps({"error": "credential=SECRET-VALUE"}))
+    sys.exit(2)
+if mode == "leak_ok":
+    print(json.dumps({"error": "token SECRET-VALUE"}))
+    sys.exit(0)
 if mode == "garbage":
     print("not json")
     sys.exit(0)
@@ -30,6 +36,18 @@ if mode == "sleep":
 ids = [item["id"] for item in request["items"]]
 if mode == "duplicate":
     ids = [ids[0]] * len(ids)
+if mode == "array_id":
+    print(json.dumps({"items": [{"rank": n, "item": {"id": ["SECRET-VALUE"]}, "score": 0.5,
+                                 "criterion_scores": {}} for n in (1, 2)]}))
+    sys.exit(0)
+if mode == "bool_rank":
+    print(json.dumps({"items": [{"rank": True, "item": {"id": "P1"}, "score": 0.5, "criterion_scores": {}},
+                                {"rank": 2, "item": {"id": "P2"}, "score": 0.4, "criterion_scores": {}}]}))
+    sys.exit(0)
+if mode == "unknown_id":
+    print(json.dumps({"items": [{"rank": n, "item": {"id": i}, "score": 0.5, "criterion_scores": {}}
+                                for n, i in ((1, "P1"), (2, "SECRET-VALUE"))]}))
+    sys.exit(0)
 ranked = list(reversed(ids))
 print(json.dumps({"items": [{"rank": n, "item": {"id": i, "content": "x"}, "score": 1 - n / 10,
                              "criterion_scores": {"fit": 0.5}} for n, i in enumerate(ranked, 1)],
@@ -192,14 +210,24 @@ class JevRankingTests(RankingCase):
     def test_command_failures_are_errors_without_standard_error(self):
         import os
         from unittest import mock
-        cases = {"fail": "exited with status 7", "report": "Jev access is not configured",
-                 "garbage": "not JSON", "duplicate": "exactly once", "sleep": "within 2 seconds"}
+        cases = {"fail": "exited with status 7", "report": "status 2: access_unavailable",
+                 "leak": "withheld", "leak_ok": "withheld", "garbage": "not JSON", "duplicate": "exactly once",
+                 "sleep": "within 2 seconds", "array_id": "string id", "bool_rank": "integer rank",
+                 "unknown_id": "exactly once"}
         for mode, message in cases.items():
             with self.subTest(mode=mode), mock.patch.dict(os.environ, {"FAKE_JEV_MODE": mode}):
                 result = steps.rank(self.config, self.proposals)
                 self.assertEqual(result["status"], "ERROR")
                 self.assertIn(message, result["message"])
                 self.assertNotIn("SECRET-VALUE", json.dumps(result))
+                stored = (self.project.root / ".vitr" / "runs" / result["run"] / "run.json").read_text()
+                self.assertNotIn("SECRET-VALUE", stored)
+                mcp_result = mcp.call(self.project.root, "rank", {"proposals": [t for _, t in self.proposals]})
+                self.assertEqual(mcp_result["status"], "ERROR")
+                self.assertNotIn("SECRET-VALUE", json.dumps(mcp_result))
+                proposed = steps.propose_alternatives(self.config, self.proposals, "claude")
+                self.assertEqual((proposed["step"], proposed["status"]), ("rank", "ERROR"))
+                self.assertNotIn("SECRET-VALUE", json.dumps(proposed))
 
     def test_an_oversized_request_is_refused_before_the_command_runs(self):
         result = steps.rank(self.config, [("a.md", "x" * 40000), ("b.md", "y" * 40000)])
