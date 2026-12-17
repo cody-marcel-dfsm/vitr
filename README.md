@@ -69,10 +69,12 @@ engine = "jev"             # makes Jev the default ranking engine; omit to keep 
 
 [ranking.jev]
 command = ["tools/jev-rank"]
-timeout = 120
+timeout = 25              # seconds, 1 through 25; default 25
 ```
 
-With `[ranking.jev]` alone, Jev runs only when a call asks for it with `--ranker jev`. The
+With `[ranking.jev]` alone, Jev runs only when a call asks for it with `--ranker jev`. A Jev
+ranking stops within its timeout, at most 25 seconds: Vitr then stops the command and every process
+it started and reports `ERROR`. The
 [Ranking design](Vault/docs/design/review-process.md#ranking) gives the command contract, the
 criteria and the limits.
 

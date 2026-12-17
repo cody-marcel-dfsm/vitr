@@ -30,7 +30,9 @@ RANKING_ENGINES = ("reviewer", "jev")
 RANKING_KEYS = ("engine", "criteria", "jev")
 JEV_KEYS = ("command", "timeout")
 CRITERION_KEYS = ("id", "instruction", "levels", "weight")
-DEFAULT_JEV_TIMEOUT = 120
+# Owner direction, Cody, 2026-12-17: "25s is what call to Vitr must stop in."
+MAX_JEV_TIMEOUT = 25
+DEFAULT_JEV_TIMEOUT = MAX_JEV_TIMEOUT
 # Vitr's default ranking criteria: how well an alternative serves the project, in Jev's criterion shape.
 DEFAULT_CRITERIA = (
     {"id": "fit", "instruction": "How well does the proposal follow the project's constitution, architecture and "
@@ -307,8 +309,8 @@ def _ranking(table: dict[str, Any]) -> Ranking:
     if any(not part for part in command):
         raise ConfigError("[ranking.jev] command must hold non-empty strings")
     timeout = jev.get("timeout", DEFAULT_JEV_TIMEOUT)
-    if not isinstance(timeout, int) or isinstance(timeout, bool) or timeout <= 0:
-        raise ConfigError("[ranking.jev] timeout must be a positive number of seconds")
+    if not isinstance(timeout, int) or isinstance(timeout, bool) or not 0 < timeout <= MAX_JEV_TIMEOUT:
+        raise ConfigError(f"[ranking.jev] timeout must be a whole number of seconds from 1 through {MAX_JEV_TIMEOUT}")
     if engine == "jev" and not command:
         raise ConfigError("[ranking] engine = \"jev\" needs [ranking.jev] command: the operator's command that "
                           "reaches Jev")

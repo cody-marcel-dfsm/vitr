@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
+import signal
 import subprocess
 from typing import Any
 
@@ -78,27 +80,55 @@ def jev_request(config: Config, ranked: list[dict[str, str]]) -> dict[str, Any]:
 
 
 def run_jev(config: Config, request: dict[str, Any]) -> list[dict[str, Any]]:
-    """Send `request` through the operator's Jev command and return its ranking, best first."""
+    """Send `request` through the operator's Jev command and return its ranking, best first.
+
+    The command runs in its own process group. When `[ranking.jev] timeout` passes, Vitr kills that
+    whole group, reaps the command and returns at once without reading the pipes further, so the
+    call stops within the timeout even when a process the command started still holds a pipe.
+    """
     command = list(config.ranking.jev_command)
+    timeout = config.ranking.jev_timeout
     try:
-        completed = subprocess.run(command, input=json.dumps(request).encode("utf-8"), capture_output=True,
-                                   cwd=config.root, timeout=config.ranking.jev_timeout, check=False)
-    except subprocess.TimeoutExpired:
-        raise RankingError(f"The Jev command did not answer within {config.ranking.jev_timeout} seconds") from None
+        process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, cwd=config.root, start_new_session=True)
     except OSError as error:
         raise RankingError(f"The Jev command could not start: {error.strerror or error}") from None
-    reported = _reported_error(completed.stdout)
-    if completed.returncode != 0:
+    try:
+        stdout, _ = process.communicate(json.dumps(request).encode("utf-8"), timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _stop(process)
+        raise RankingError(f"The Jev command did not answer within {timeout} seconds") from None
+    except BaseException:
+        _stop(process)
+        raise
+    returncode = process.returncode
+    reported = _reported_error(stdout)
+    if returncode != 0:
         reason = f": {reported}" if reported else "; its standard error is not reproduced"
-        raise RankingError(f"The Jev command exited with status {completed.returncode}{reason}")
+        raise RankingError(f"The Jev command exited with status {returncode}{reason}")
     if reported:
         raise RankingError(f"The Jev command reported: {reported}")
     try:
-        result = json.loads(completed.stdout)
+        result = json.loads(stdout)
     except ValueError:
         raise RankingError("The Jev command's output is not JSON") from None
     return jev_ranking(result, [item["id"] for item in request["items"]],
                        [criterion["id"] for criterion in request["criteria"]])
+
+
+def _stop(process: subprocess.Popen) -> None:
+    """Kill the command's process group, reap the command and close Vitr's pipe ends unread."""
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+    process.wait()
+    for pipe in (process.stdin, process.stdout, process.stderr):
+        if pipe is not None:
+            try:
+                pipe.close()
+            except OSError:
+                pass
 
 
 def _reported_error(stdout: bytes) -> str | None:

@@ -536,11 +536,11 @@ criteria = [                       # optional; Vitr's defaults when absent
 
 [ranking.jev]
 command = ["tools/jev-rank"]       # an argument list, run from the project root
-timeout = 120                      # seconds; default 120
+timeout = 25                       # seconds, 1 through 25; default 25
 ```
 
 `[ranking]` holds exactly `engine`, `criteria` and `jev`; `[ranking.jev]` holds exactly `command`
-(non-empty strings) and `timeout` (a positive integer). `engine` is `reviewer` or `jev`, and
+(non-empty strings) and `timeout` (a whole number of seconds from 1 through 25). `engine` is `reviewer` or `jev`, and
 `engine = "jev"` without `[ranking.jev] command` fails the configuration plainly. `criteria`, when
 present, lists one through six criteria in Jev's shape, each with a unique non-empty `id`, an
 `instruction`, two through ten non-empty `levels` lowest first, and a `weight` above 0 and at most
@@ -555,6 +555,15 @@ credentials held where that environment keeps them; a command that reads a Jev r
 writes a Jev rank result using that access; and `[ranking.jev] command` naming it. Adding
 `[ranking] engine = "jev"` makes Jev the project's default ranking engine; without it Jev runs only
 for a call that passes `--ranker jev`.
+
+**The 25-second bound.** Owner direction, Cody, 2026-12-17: "25s is what call to Vitr must stop
+in." A Jev ranking stops within `[ranking.jev] timeout`, which defaults to 25 seconds and is at
+most 25; a larger value fails the configuration plainly. The bound covers the Jev command from its
+start: Vitr starts it in its own process group, and when the timeout passes it kills that whole
+group, reaps the command, closes its own pipe ends without reading further and returns `ERROR`
+with the reason "The Jev command did not answer within <n> seconds", recording the run. A process
+that the command moved into another session or process group is outside the group Vitr kills; Vitr
+never waits on it, so it cannot hold the call open, and it stays the command's responsibility.
 
 **The Jev command contract.** Vitr runs the command from the project root with the operator's
 environment, writes one JSON request to its standard input and reads its standard output:

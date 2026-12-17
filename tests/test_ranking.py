@@ -55,6 +55,13 @@ if mode == "garbage":
 if mode == "sleep":
     import time
     time.sleep(5)
+if mode in ("grandchild", "escaped"):
+    import subprocess, time
+    extra = {"start_new_session": True} if mode == "escaped" else {}
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], **extra)
+    with open("grandchild.pid", "w") as out:
+        out.write(str(child.pid))
+    time.sleep(30)
 ids = [item["id"] for item in request["items"]]
 if mode == "duplicate":
     ids = [ids[0]] * len(ids)
@@ -121,12 +128,17 @@ class ConfigurationTests(RankingCase):
                '\n[ranking]\nengine = "other"\n',
                '\n[ranking]\nmode = "x"\n',
                '\n[ranking.jev]\ncommand = ["x"]\ntimeout = 0\n',
+               '\n[ranking.jev]\ncommand = ["x"]\ntimeout = 26\n',
                '\n[ranking]\ncriteria = []\n',
                '\n[ranking]\ncriteria = [{id = "a", instruction = "x", levels = ["one"]}]\n',
                '\n[ranking]\ncriteria = [{id = "a", instruction = "x", levels = ["l", "h"], weight = 101}]\n']
         for extra in bad:
             with self.subTest(extra=extra), self.assertRaises(ConfigError):
                 self.configure(extra)
+
+    def test_jev_calls_stop_within_25_seconds_by_default_and_at_most(self):
+        self.assertEqual(self.configure('\n[ranking.jev]\ncommand = ["x"]\n').ranking.jev_timeout, 25)
+        self.assertEqual(self.configure('\n[ranking.jev]\ncommand = ["x"]\ntimeout = 25\n').ranking.jev_timeout, 25)
 
     def test_configured_criteria_replace_the_defaults(self):
         config = self.configure('\n[ranking]\ncriteria = [{id = "speed", instruction = "How fast?", '
@@ -276,6 +288,37 @@ class JevRankingTests(RankingCase):
             self.assertEqual(result["status"], "ERROR")
             self.assertIn("finite score", result["message"])
             self.assertTrue((self.project.root / ".vitr" / "runs" / result["run"] / "run.json").is_file())
+
+    def test_a_timeout_stops_the_command_and_every_process_it_started(self):
+        import os, signal, time
+        from unittest import mock
+        for mode in ("grandchild", "escaped"):
+            with self.subTest(mode=mode), mock.patch.dict(os.environ, {"FAKE_JEV_MODE": mode}):
+                started = time.monotonic()
+                result = steps.rank(self.config, self.proposals)
+                elapsed = time.monotonic() - started
+                self.assertEqual(result["status"], "ERROR")
+                self.assertIn("did not answer within 2 seconds", result["message"])
+                self.assertLess(elapsed, 4)
+                stored = (self.project.root / ".vitr" / "runs" / result["run"] / "run.json").read_text()
+                self.assertIn("did not answer within 2 seconds", stored)
+                pid = int((self.project.root / "grandchild.pid").read_text())
+                if mode == "grandchild":
+                    deadline = time.monotonic() + 2
+                    while time.monotonic() < deadline:
+                        try:
+                            os.kill(pid, 0)
+                        except ProcessLookupError:
+                            break
+                        try:
+                            os.waitpid(pid, os.WNOHANG)
+                        except ChildProcessError:
+                            pass
+                        time.sleep(0.05)
+                    with self.assertRaises(ProcessLookupError):
+                        os.kill(pid, 0)
+                else:
+                    os.kill(pid, signal.SIGKILL)
 
     def test_an_oversized_request_is_refused_before_the_command_runs(self):
         result = steps.rank(self.config, [("a.md", "x" * 40000), ("b.md", "y" * 40000)])

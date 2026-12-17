@@ -1,0 +1,86 @@
+{
+  "acceptance": [
+    {
+      "criterion": "A Jev ranking call observes a hard 25-second upper bound, including when a configured timeout is greater than 25 seconds; timeout is reported as ERROR and the run is recorded on every entry point: CLI rank, MCP rank, and propose --alternative.",
+      "id": "A1"
+    },
+    {
+      "criterion": "When the Jev command times out, Vitr terminates and reaps the direct command, terminates its ordinary child processes in the command's process group, and returns without waiting for descendants that keep the output pipes open.",
+      "id": "A2"
+    },
+    {
+      "criterion": "The default Jev timeout is 25 seconds, and the ranking design, decision record, and README describe the implemented timeout behavior consistently.",
+      "id": "A3"
+    }
+  ],
+  "base": "c7c28ea9f53234e79c211f9110426f020797f6ab",
+  "change_class": "bug_fix",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": []
+  },
+  "data_types": [],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "With omitted timeout, the effective Jev timeout is 25 seconds.",
+        "With a configured timeout above 25 seconds, the call still returns within the stated hard bound, or the design explicitly narrows the owner direction and proposal promise.",
+        "A descendant in the command's process group that keeps stdout or stderr open does not make timeout handling wait beyond the bound.",
+        "The design states the supported behavior and limits for descendants that leave the command's process group.",
+        "CLI rank, MCP rank, and propose --alternative return ERROR and record the timed-out run consistently."
+      ],
+      "affected_paths": [
+        "src/vitr/config.py",
+        "src/vitr/ranking.py",
+        "Vault/docs/design/review-process.md",
+        "Vault/docs/decisions/0014-optional-ranking-engines.md",
+        "README.md"
+      ],
+      "id": "F001",
+      "kind": "requirement_gap",
+      "origin": "initial",
+      "reproduction": "The proposal says the Vitr call must stop within 25 seconds, but recommends changing only the default. The existing configuration accepts any positive integer timeout (src/vitr/config.py), while the Ranking design documents a configurable timeout (Vault/docs/design/review-process.md#Ranking). A command or descendant can also leave the process group, so killing that group cannot establish the unqualified promise to stop every process it started.",
+      "required_behavior": "State in the Ranking section of Vault/docs/design/review-process.md whether 25 seconds is a hard maximum even when configuration specifies a larger timeout, and define the bound's scope. Specify that timeout cleanup kills the direct command and its process group, closes the ranking call without waiting on inherited pipes, and describe the supported behavior for descendants that leave that group. Align the decision record and README with that behavior.",
+      "risk": "high",
+      "state": "open",
+      "summary": "The hard 25-second call bound is underspecified for configured timeouts and process descendants."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md#Ranking",
+    "Vault/docs/decisions/0014-optional-ranking-engines.md"
+  ],
+  "scope": [
+    "src/vitr/config.py",
+    "src/vitr/ranking.py",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0014-optional-ranking-engines.md",
+    "README.md",
+    "tests/test_ranking.py"
+  ],
+  "seal": "c45377297db9f7d696db3da6309eeb7077355924e0beb68fb4a7e86abd589c20",
+  "stamp": {
+    "engine": "codex",
+    "model": "gpt-6-luna",
+    "time": "2026-12-17T19:54:50Z",
+    "vitr": "0.0.19"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Cover default and oversized configured timeouts, process-group child cleanup when a descendant holds a pipe, bounded return and error reporting, and the timeout behavior exposed through ranking entry points.",
+      "target": "tests/test_ranking.py"
+    }
+  ],
+  "title": "Bound Jev ranking calls to 25 seconds",
+  "verdict": "APPROVED"
+}
