@@ -11,6 +11,9 @@ language model to apply that knowledge to change:
   checks a commit range for a build: changed code needs a specification, changed in the range or
   named by a `Spec:` line of one of its code commits, that verifies and passes its tests. `vitr check --metadata-only` projects the same authenticated structural
   roles without running tests or models; its null verdict grants no test or source approval.
+- `vitr rank` ranks alternative proposals for one problem, best first, and `vitr propose <proposal>
+  --alternative <proposal>...` ranks them and reviews the top-ranked one. See
+  [Ranking alternatives](#ranking-alternatives).
 - `vitr review` reviews the finished change against the specification and the knowledge, reports
   every problem at once as a corral carried forward on its receipt, never a block, and
   re-examines only what changed.
@@ -47,6 +50,31 @@ vitr propose proposal.md
 `vitr init` writes a starter `vitr.toml` and reviewer instructions and installs the client skills
 for Claude Code and Codex. `vitr mcp` serves the same steps as MCP tools, with the model tools in
 two phases: a call without an answer assembles the step, and a call with the answer completes it.
+
+## Ranking alternatives
+
+`vitr rank a.md b.md c.md` ranks two through 25 alternative proposals for the same problem
+against the project's ranking criteria and returns them best first. The project's reviewer ranks
+them by default; that needs no configuration.
+
+Jev, TypeSafe's hosted scoring service, is an optional ranking engine. Vitr never requires it and
+installs nothing for it: an instance uses Jev only when its operator has Jev access configured in
+their own environment and names, in `vitr.toml`, a command that ranks through that access. Vitr
+sends the command a Jev rank request as JSON on standard input and reads the Jev rank result from
+standard output; the command keeps the credentials, and Vitr passes, stores and prints none.
+
+```toml
+[ranking]
+engine = "jev"             # makes Jev the default ranking engine; omit to keep the reviewer
+
+[ranking.jev]
+command = ["tools/jev-rank"]
+timeout = 120
+```
+
+With `[ranking.jev]` alone, Jev runs only when a call asks for it with `--ranker jev`. The
+[Ranking design](Vault/docs/design/review-process.md#ranking) gives the command contract, the
+criteria and the limits.
 
 ## Vitr reviews itself
 

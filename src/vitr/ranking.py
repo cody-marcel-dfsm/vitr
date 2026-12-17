@@ -1,0 +1,147 @@
+"""Rank alternative proposals for one problem.
+
+Two ranking engines rank the same items against the same criteria:
+
+- `reviewer` (the default): the configured reviewer engine answers the `rank` model step.
+- `jev`: the operator's command named in `[ranking.jev] command` receives a Jev rank request as
+  JSON on its standard input and writes the Jev rank result to its standard output. The command
+  holds the operator's Jev access; Vitr passes, stores and prints no credentials and never
+  reproduces the command's standard error.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from typing import Any
+
+from .config import Config
+from .errors import ConfigError, VitrError
+
+MIN_ITEMS, MAX_ITEMS = 2, 25
+MAX_BRIEF_CHARACTERS = 8192
+MAX_REQUEST_BYTES = 65536
+MAX_REASON_CHARACTERS = 500
+
+
+class RankingError(VitrError):
+    """A ranking that could not complete: a refused input, a failed command or a malformed result."""
+
+
+def items(proposals: list[tuple[str, str]]) -> list[dict[str, str]]:
+    """The alternatives as ranked items: id `P1`..`Pn` in the order given, the source and the text."""
+    if not MIN_ITEMS <= len(proposals) <= MAX_ITEMS:
+        raise RankingError(f"Ranking takes {MIN_ITEMS} through {MAX_ITEMS} alternative proposals; "
+                           f"{len(proposals)} were given")
+    out = []
+    for number, (source, text) in enumerate(proposals, 1):
+        if not isinstance(text, str) or not text.strip():
+            raise RankingError(f"Alternative {number} ({source}) is empty")
+        out.append({"id": f"P{number}", "source": source, "text": text})
+    return out
+
+
+def engine_name(config: Config, ranker: str | None) -> str:
+    """The ranking engine for one call: `ranker` when given, else `[ranking] engine`."""
+    name = ranker or config.ranking.engine
+    if name not in ("reviewer", "jev"):
+        raise ConfigError(f"Ranking engine {name!r} is not one of reviewer, jev")
+    if name == "jev" and not config.ranking.jev_command:
+        raise ConfigError("Ranking with jev needs [ranking.jev] command in vitr.toml: the operator's command "
+                          "that reaches Jev")
+    return name
+
+
+def brief(config: Config) -> str:
+    return (f"Rank alternative proposals for one change to the project {config.name!r}. Each item is one "
+            "complete proposal (problem, cause, recommended change) for the same problem. Prefer the proposal "
+            "that best serves the project as its criteria describe.")
+
+
+def jev_request(config: Config, ranked: list[dict[str, str]]) -> dict[str, Any]:
+    """The Jev rank request: items with id and content, the configured criteria and a brief."""
+    request = {"items": [{"id": item["id"], "content": item["text"]} for item in ranked],
+               "criteria": [dict(criterion) for criterion in config.ranking.criteria],
+               "brief": brief(config)[:MAX_BRIEF_CHARACTERS]}
+    size = len(json.dumps(request, ensure_ascii=False).encode("utf-8"))
+    if size > MAX_REQUEST_BYTES:
+        raise RankingError(f"The Jev rank request is {size} UTF-8 bytes; Jev accepts at most {MAX_REQUEST_BYTES}. "
+                           "Shorten the alternatives or rank fewer at once")
+    return request
+
+
+def run_jev(config: Config, request: dict[str, Any]) -> list[dict[str, Any]]:
+    """Send `request` through the operator's Jev command and return its ranking, best first."""
+    command = list(config.ranking.jev_command)
+    try:
+        completed = subprocess.run(command, input=json.dumps(request).encode("utf-8"), capture_output=True,
+                                   cwd=config.root, timeout=config.ranking.jev_timeout, check=False)
+    except subprocess.TimeoutExpired:
+        raise RankingError(f"The Jev command did not answer within {config.ranking.jev_timeout} seconds") from None
+    except OSError as error:
+        raise RankingError(f"The Jev command could not start: {error.strerror or error}") from None
+    reported = _reported_error(completed.stdout)
+    if completed.returncode != 0:
+        reason = f": {reported}" if reported else "; its standard error is not reproduced"
+        raise RankingError(f"The Jev command exited with status {completed.returncode}{reason}")
+    if reported:
+        raise RankingError(f"The Jev command reported: {reported}")
+    try:
+        result = json.loads(completed.stdout)
+    except ValueError:
+        raise RankingError("The Jev command's output is not JSON") from None
+    return jev_ranking(result, [item["id"] for item in request["items"]])
+
+
+def _reported_error(stdout: bytes) -> str | None:
+    """The `{"error": "..."}` a failing command may write to its standard output, bounded."""
+    try:
+        value = json.loads(stdout)
+    except ValueError:
+        return None
+    if isinstance(value, dict) and isinstance(value.get("error"), str):
+        return value["error"][:MAX_REASON_CHARACTERS]
+    return None
+
+
+def jev_ranking(result: Any, ids: list[str]) -> list[dict[str, Any]]:
+    """Check a Jev rank result ranks every submitted id exactly once, with consecutive ranks."""
+    entries = result.get("items") if isinstance(result, dict) else None
+    if not isinstance(entries, list):
+        raise RankingError("The Jev result has no items list")
+    ranked = []
+    for entry in entries:
+        item = entry.get("item") if isinstance(entry, dict) else None
+        if not isinstance(item, dict) or not isinstance(entry.get("rank"), int):
+            raise RankingError("Each Jev result item needs rank and item")
+        score = entry.get("score")
+        scores = entry.get("criterion_scores", {})
+        if not isinstance(score, (int, float)) or isinstance(score, bool) or not isinstance(scores, dict):
+            raise RankingError("Each Jev result item needs a numeric score and criterion_scores")
+        ranked.append({"id": item.get("id"), "rank": entry["rank"], "score": score,
+                       "criterion_scores": dict(scores)})
+    _check_permutation([entry["id"] for entry in ranked], ids, "The Jev result")
+    ranked.sort(key=lambda entry: entry["rank"])
+    if [entry["rank"] for entry in ranked] != list(range(1, len(ids) + 1)):
+        raise RankingError("The Jev result's ranks are not consecutive from 1")
+    return ranked
+
+
+def reviewer_ranking(answer: dict[str, Any], ids: list[str]) -> list[dict[str, Any]]:
+    """The reviewer's ranking, best first, after checking it ranks every id exactly once."""
+    order = [entry["id"] for entry in answer["ranking"]]
+    _check_permutation(order, ids, "The reviewer's ranking")
+    return [{"id": entry["id"], "rank": number, "rationale": entry["rationale"]}
+            for number, entry in enumerate(answer["ranking"], 1)]
+
+
+def _check_permutation(order: list[Any], ids: list[str], what: str) -> None:
+    if sorted(map(str, order)) != sorted(ids) or len(set(order)) != len(order):
+        raise RankingError(f"{what} must rank each of {', '.join(ids)} exactly once; it ranked "
+                           f"{', '.join(map(str, order)) or 'nothing'}")
+
+
+def ranked(ranking: list[dict[str, Any]], alternatives: list[dict[str, str]]) -> list[dict[str, Any]]:
+    """The ranking with each alternative's source added, best first."""
+    sources = {item["id"]: item["source"] for item in alternatives}
+    return [{**entry, "source": sources[entry["id"]]} for entry in ranking]

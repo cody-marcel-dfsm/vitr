@@ -1,0 +1,172 @@
+{
+  "acceptance": [
+    {
+      "criterion": "The CLI and MCP expose ranking for 2–25 proposals and return the same JSON result shape, with each submitted proposal represented exactly once in ranked order and associated rank, id, source, and score or rationale.",
+      "id": "A1"
+    },
+    {
+      "criterion": "Ranking uses the configured reviewer engine by default and honors the project's model-step policy, determinism/provenance, and fresh-assessment behavior; MCP supports the established two-phase caller-as-reviewer flow.",
+      "id": "A2"
+    },
+    {
+      "criterion": "Jev runs only when selected by configuration or the per-call ranker option. Vitr sends the documented JSON request to the configured argument-list command, enforces input limits and timeout, validates the complete result, and reports failures as ERROR without substituting another engine.",
+      "id": "A3"
+    },
+    {
+      "criterion": "Jev credentials remain operator-managed; Vitr does not store, pass, or print credentials, and command failure handling does not expose captured standard error.",
+      "id": "A4"
+    },
+    {
+      "criterion": "`propose --alternative` ranks the primary proposal together with its alternatives, reviews only the top-ranked proposal through the existing propose flow, and returns ranking details alongside the propose result.",
+      "id": "A5"
+    },
+    {
+      "criterion": "Configuration validates the default engine, optional criteria, Jev command, and timeout; selecting Jev without its required command reports a clear configuration error.",
+      "id": "A6"
+    },
+    {
+      "criterion": "Documentation explains ranking, engine selection, Jev setup and how to configure Jev as the default, and the package version advances only its final component.",
+      "id": "A7"
+    }
+  ],
+  "base": "4aeda684487d2e4f4935240356f12654e8e4084c",
+  "change_class": "feature",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract",
+      "determinism-contract"
+    ]
+  },
+  "data_types": [
+    "Ranking configuration (`engine`, `criteria`, Jev command and timeout).",
+    "Ranking request and result structures, including ranked item identity, source and score or rationale."
+  ],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "The design defines closed request and result shapes, including criteria/levels and tie behavior.",
+        "Malformed, partial, duplicate-id, and out-of-range Jev results have specified outcomes.",
+        "The public CLI and MCP result shape and safe failure details are specified.",
+        "The proposal references an existing decision record or includes the cited decision in scope."
+      ],
+      "affected_paths": [
+        "Vault/docs/design/review-process.md",
+        "Vault/docs/decisions/"
+      ],
+      "id": "F001",
+      "kind": "requirement_gap",
+      "origin": "initial",
+      "reproduction": "The proposal's “Two ranking engines” section describes request fields and a partial Jev response shape, but does not define criterion and level schemas, whether ranks must be unique and contiguous, how ties or missing scores are represented, or the exact public result shape and error reasons. The proposal cites `Vault/docs/decisions/0026`, but that decision is absent from the current `Vault/docs/decisions/` listing.",
+      "required_behavior": "State the exact request, configuration, public result, validation, tie, and failure contracts in `Vault/docs/design/review-process.md#Ranking`; cite only decision records that exist or add the intended decision record to the change.",
+      "risk": "high",
+      "state": "open",
+      "summary": "The Jev ranking contract is underspecified."
+    },
+    {
+      "acceptance_checks": [
+        "Ranking is explicitly classified and policy-checked before either engine runs.",
+        "Each completed ranking records engine/model and request identity as required by the design.",
+        "Repeated requests are freshly assessed and handled under the established repeat policy.",
+        "The Jev engine cannot be selected implicitly when absent from configuration or per-call input."
+      ],
+      "affected_paths": [
+        "Vault/docs/design/review-process.md",
+        "Vault/docs/architecture.md",
+        "vitr/steps.py",
+        "vitr/ranking.py"
+      ],
+      "id": "F002",
+      "kind": "requirement_gap",
+      "origin": "initial",
+      "reproduction": "The proposal adds a model-based reviewer ranking step and an external Jev command, but does not specify how ranking is classified and recorded for policy, determinism, request identity, repeat detection, or result provenance, nor how Jev's operator command is governed by model-step policy.",
+      "required_behavior": "`Vault/docs/design/review-process.md#Ranking` must define ranking's determinism class, policy context and deciding authority, provenance, fresh request identity/repeat behavior, and how both reviewer and Jev execution follow those rules.",
+      "risk": "high",
+      "state": "open",
+      "summary": "The ranking step's policy and assessment identity requirements are not stated."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0001-model-steps-governed-by-policy.md",
+    "Vault/docs/decisions/0002-fresh-assessment-and-repeats.md",
+    "Vault/docs/decisions/0007-calling-agent-is-the-engine.md",
+    "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md",
+    "Vault/docs/decisions/0013-every-reviewer-answer-decides.md"
+  ],
+  "scope": [
+    "vitr/steps.py",
+    "vitr/cli.py",
+    "vitr/mcp.py",
+    "vitr/config.py",
+    "vitr/extensions.py",
+    "vitr/ranking.py",
+    "vitr/reviewer/rank.md",
+    "vitr/schemas/rank.json",
+    "vitr/skills/",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/decisions/",
+    "README.md",
+    "pyproject.toml",
+    "vitr/version.py",
+    "tests/test_ranking.py"
+  ],
+  "seal": "a56c0c03d7726482bdc95e092e7e5c510367805795229b382719c4b18e41303c",
+  "stamp": {
+    "engine": "codex",
+    "model": "gpt-6-luna",
+    "time": "2026-12-17T18:25:40Z",
+    "vitr": "0.0.18"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Verify request/result validation, limits, engine selection and failures, policy/provenance behavior, CLI/MCP parity, and propose integration.",
+      "target": "tests/test_ranking.py"
+    },
+    {
+      "covers": [
+        "A1",
+        "A5"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Verify CLI argument parsing and ranked-proposal selection in the propose flow.",
+      "target": "tests/test_cli.py"
+    },
+    {
+      "covers": [
+        "A1",
+        "A2"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "Verify the MCP ranking contract and two-phase reviewer completion.",
+      "target": "tests/test_mcp.py"
+    },
+    {
+      "covers": [
+        "A7"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "Verify the package version increments only its final component.",
+      "target": "tests/test_version.py"
+    }
+  ],
+  "title": "Rank alternative proposals with an optional Jev engine",
+  "verdict": "APPROVED"
+}

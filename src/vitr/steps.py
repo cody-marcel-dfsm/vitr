@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from . import __version__, actors, diagnostics, execution_source, corpus, extensions, gitio, indexes, records, spec as specs
+from . import __version__, actors, diagnostics, execution_source, corpus, extensions, gitio, indexes, ranking, records, spec as specs
 from .answer import validate as validate_answer
 from .canonical import canonical, read_json, sha256, utc_now, write_json
 from .config import Config, Policy
@@ -25,7 +25,7 @@ from .errors import (EXIT_APPROVED, EXIT_ERROR, EXIT_INCOMPLETE, EXIT_POLICY, EX
 from .prompt import Prompt, schema
 
 DIFF_LIMIT = 200_000
-MODEL_STEPS = ("ask", "propose", "review")
+MODEL_STEPS = ("ask", "propose", "review", "rank")
 
 
 # Policy -----------------------------------------------------------------
@@ -430,6 +430,143 @@ def ask(config: Config, question: str, engine: str | None = None, context: str =
     except VitrError as error:
         result = _cli_failure(store, "ask", run_id, name, error)
     return timing.record(store, result)
+
+
+# rank -------------------------------------------------------------------
+
+def _rank_identity(alternatives: list[dict[str, str]], ranker: str, criteria) -> str:
+    """The rank request's identity: the ranking engine, the criteria and the alternatives' texts in order."""
+    return sha256("vitr-rank/1\0", canonical({"ranker": ranker, "criteria": list(criteria),
+                                              "alternatives": [item["text"] for item in alternatives]}))
+
+
+def _rank_result(record: dict[str, Any], run_id: str, ranked: list[dict[str, Any]], alternatives,
+                 **extra: Any) -> dict[str, Any]:
+    result = {"step": "rank", "class": "model", "status": "COMPLETE", "verdict": None,
+              "ranker": record["ranker"], "engine": record["engine"], "model": extra.pop("model", None),
+              "ranking": ranking.ranked(ranked, alternatives), "request_sha256": record["request_sha256"],
+              "run": run_id, **extra}
+    if "repeat" in record:
+        result["repeat"] = record["repeat"]
+    return result
+
+
+def assemble_rank(config: Config, proposals: list[tuple[str, str]], context: str = "implementation",
+                  engine: str = "caller", ranker: str | None = None) -> dict[str, Any]:
+    """Assemble a ranking of alternative proposals for one problem.
+
+    `proposals` are (source, text) pairs, in the order given. The ranking engine is `ranker`, or
+    `[ranking] engine` (reviewer by default). With the reviewer engine this returns the reviewer's
+    call, and `complete_rank` completes it. With jev the operator's Jev command ranks the
+    alternatives now and the result is complete. Either way the step is policy-checked as a model
+    step before any engine runs, and a request matching earlier rank runs is recorded as a repeat
+    and ranked fresh.
+    """
+    store = records.Store(config)
+    run_id, record = _open_run(store, "rank", context)
+    record["engine"] = engine
+    try:
+        require(config, context, "model")
+        name = ranking.engine_name(config, ranker)
+        alternatives = ranking.items(proposals)
+        request_sha = _rank_identity(alternatives, name, config.ranking.criteria)
+        record.update(ranker=name, request_sha256=request_sha,
+                      alternatives=[{"id": item["id"], "source": item["source"],
+                                     "text_sha256": sha256(item["text"])} for item in alternatives])
+        same = [r for r in store.runs("rank") if r.get("request_sha256") == request_sha and r.get("run") != run_id]
+        if same:
+            record["repeat"] = store.record_repeat(run_id, same, records.initial_cause(same))
+        if name == "jev":
+            record["engine"] = "jev"
+            ranked = ranking.run_jev(config, ranking.jev_request(config, alternatives))
+            result = _rank_result(record, run_id, ranked, alternatives, model="jev")
+            store.save_run({**record, **result})
+            return result
+        prompt = Prompt(config, "rank")
+        prompt.corpus(config, corpus.gather(config, "\n\n".join(item["text"] for item in alternatives)))
+        prompt.data("ranking criteria", list(config.ranking.criteria))
+        for item in alternatives:
+            prompt.data(f"alternative {item['id']} ({item['source']})", item["text"])
+        _save_pending(store, run_id, {"record": record, "inputs": {"alternatives": alternatives}},
+                      [(None, prompt)])
+    except VitrError as error:
+        result = failure("rank", "model", error)
+        result["run"] = run_id
+        store.save_run({**record, **result})
+        return result
+    store.save_run({**record, "status": "AWAITING_REVIEWER", "verdict": None})
+    return _awaiting_result("rank", run_id, engine, [(None, prompt)])
+
+
+def complete_rank(config: Config, run: str, answer: dict[str, Any], model: str | None = None) -> dict[str, Any]:
+    """Complete a reviewer ranking with the reviewer's structured answer.
+
+    An answer that does not match the schema, or does not rank every alternative exactly once,
+    leaves the run open for a corrected answer.
+    """
+    store = records.Store(config)
+    pending = _load_pending(store, run, "rank")
+    record, alternatives = pending["record"], pending["inputs"]["alternatives"]
+    problems = validate_answer("rank", answer)
+    if problems:
+        raise InvalidAnswer("The answer is not a valid rank answer: " + "; ".join(problems))
+    try:
+        ranked = ranking.reviewer_ranking(answer, [item["id"] for item in alternatives])
+    except ranking.RankingError as error:
+        raise InvalidAnswer(str(error)) from None
+    write_json(store.run_dir(run) / "answer.json", answer)
+    answer, coverage_gap = _decided(answer)
+    result = _rank_result(record, run, ranked, alternatives, model=model, references=answer["references"],
+                          coverage_gap=coverage_gap)
+    store.save_run({**record, **result})
+    _drop_pending(store, run)
+    return result
+
+
+def rank(config: Config, proposals: list[tuple[str, str]], engine: str | None = None,
+         context: str = "implementation", ranker: str | None = None) -> dict[str, Any]:
+    """Rank from the command line: Jev through the operator's command, or a fresh reviewer session."""
+    store = records.Store(config)
+    try:
+        require(config, context, "model")
+        name = ranking.engine_name(config, ranker)
+        reviewer = _engine_name(config, engine) if name == "reviewer" else "jev"
+    except VitrError as error:
+        return _open_failure(store, "rank", context, error)
+    timing = _Timing()
+    assembled = assemble_rank(config, proposals, context, engine=reviewer, ranker=name)
+    if name == "jev" or assembled["status"] != "AWAITING_REVIEWER":
+        timing.phase("jev" if name == "jev" else "assemble")
+        return timing.record(store, assembled)
+    timing.phase("assemble")
+    run_id = assembled["run"]
+    try:
+        answer, model = _run_engine(config, "rank", reviewer, assembled["prompts"][0]["prompt"],
+                                    store.run_dir(run_id), delivery_sha256=_delivery_binding(_load_pending(store, run_id, "rank")))
+        timing.phase("reviewer")
+        result = complete_rank(config, run_id, answer, model=model)
+        timing.phase("complete")
+    except VitrError as error:
+        result = _cli_failure(store, "rank", run_id, reviewer, error)
+    return timing.record(store, result)
+
+
+def propose_alternatives(config: Config, proposals: list[tuple[str, str]], engine: str | None = None,
+                         context: str = "implementation", ranker: str | None = None, **options: Any) -> dict[str, Any]:
+    """`vitr propose <proposal> --alternative <proposal>...`: rank them, then propose the top-ranked one.
+
+    The proposal step runs exactly as `propose` does on the top-ranked text, with `options`; its
+    result gains `ranking` and `ranking_run`. A ranking that does not complete is returned as is,
+    and nothing is proposed.
+    """
+    ranked = rank(config, proposals, engine, context, ranker)
+    if ranked.get("status") != "COMPLETE":
+        return ranked
+    texts = {f"P{number}": text for number, (_, text) in enumerate(proposals, 1)}
+    top = ranked["ranking"][0]
+    result = propose(config, texts[top["id"]], engine, context=context, **options)
+    return {**result, "proposal_source": top["source"], "ranking": ranked["ranking"], "ranking_run": ranked["run"],
+            "ranker": ranked["ranker"]}
 
 
 # propose ----------------------------------------------------------------

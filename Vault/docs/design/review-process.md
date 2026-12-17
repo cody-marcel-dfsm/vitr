@@ -45,7 +45,7 @@ Every Vitr step declares its determinism class, and every result records it.
 | Class | Steps | Property |
 |---|---|---|
 | `deterministic` | `verify`, `test`, `check`, request identity, seal checks, project checks | The same inputs always produce the same result. |
-| `model` | `ask`, `propose`, `review` | A model produces the result. Vitr records the request, engine and model it was produced from. Every request runs a fresh assessment against the current knowledge. |
+| `model` | `ask`, `propose`, `review`, `rank` | A model produces the result. Vitr records the request, engine and model it was produced from. Every request runs a fresh assessment against the current knowledge. |
 
 The project's determinism policy states, for each context, which classes may run and which decide the verdict (`decides`). Contexts are `implementation` (before submission) and each named build stage. Nothing in Vitr's architecture prevents a model step in any context; the policy governs where model steps run and what authority their results carry.
 
@@ -493,6 +493,99 @@ Large candidates are split into cohorts that review in parallel. `[review] cohor
 - The result, run record and receipt list each cohort's name, engine and model. The top-level `model` is the one model used, or the distinct models in cohort order.
 - Cohorts never affect request identity.
 
+## Ranking
+
+Decision record: [0014](../decisions/0014-optional-ranking-engines.md).
+
+An agent that has drafted several alternative proposals for one problem asks Vitr to rank them.
+`vitr rank <proposal> <proposal>...` (the MCP `rank` tool, with `proposals`, a list of texts) takes
+two through 25 alternatives and returns them best first. `vitr propose <proposal> --alternative
+<proposal>...` ranks the proposal and its alternatives, then runs the propose step exactly as
+`vitr propose` does on the top-ranked text, with the same `--revise`, `--out`, `--base`,
+`--base-only` and `--reconcile`; its result adds `proposal_source`, `ranking`, `ranking_run` and
+`ranker`. A ranking that does not complete is returned as the result and nothing is proposed.
+
+**Class and policy.** `rank` is a `model` step under every engine, and it is policy-checked for its
+context before any engine runs: a context whose policy does not allow `model` returns `POLICY`
+and runs nothing. Ranking has no verdict and decides nothing; it orders alternatives for the agent.
+
+**Engines.** The ranking engine is `--ranker` (MCP `ranker`, assembly only) when given, else
+`[ranking] engine`, else `reviewer`. Jev runs only when one of those names it.
+
+- `reviewer`: the project's configured reviewer ranks the alternatives in its own isolated session
+  with the reviewer role, the project's reviewer instructions, `reviewer/rank.md`, the corpus
+  gathered for the alternatives, the ranking criteria and each alternative as a labelled data item.
+  From the command line it is a fresh agent-CLI session within `[budgets] rank_seconds` (default
+  180); over MCP it is two-phase like `ask`. The answer (`schemas/rank.json`) is `status`,
+  `ranking` (every alternative's id exactly once, best first, each with a `rationale`),
+  `references` and `missing`. An answer that does not match the schema or ranks any id other than
+  exactly once leaves the run open for a corrected answer. An answer marked `INCOMPLETE` ranks like
+  a complete one and its `missing` text is reported as `coverage_gap` (decision 0013).
+- `jev`: the operator's command ranks through Jev. Jev is never a requirement or dependency of
+  Vitr: a Vitr instance can use it only when its operator has Jev access configured in their own
+  environment, and names the command that uses that access in `vitr.toml`.
+
+**Configuration.**
+
+```toml
+[ranking]
+engine = "jev"                     # the default ranking engine; "reviewer" when absent
+criteria = [                       # optional; Vitr's defaults when absent
+  { id = "fit", instruction = "How well does it follow the architecture?", levels = ["Conflicts", "Partly", "Fully"], weight = 2 },
+]
+
+[ranking.jev]
+command = ["tools/jev-rank"]       # an argument list, run from the project root
+timeout = 120                      # seconds; default 120
+```
+
+`[ranking]` holds exactly `engine`, `criteria` and `jev`; `[ranking.jev]` holds exactly `command`
+(non-empty strings) and `timeout` (a positive integer). `engine` is `reviewer` or `jev`, and
+`engine = "jev"` without `[ranking.jev] command` fails the configuration plainly. `criteria`, when
+present, lists one through six criteria in Jev's shape, each with a unique non-empty `id`, an
+`instruction`, two through ten non-empty `levels` lowest first, and a `weight` above 0 and at most
+100 (default 1). Vitr's default criteria are `fit` (the constitution, architecture and decisions,
+weight 35), `correct` (solves the stated problem for its cause, 30), `complete` (behavior, paths and
+tests, 20) and `simple` (small for what it achieves, 15). Both engines rank against the same
+criteria.
+
+**What an operator configures to use Jev.** Access to a Jev rank operation in their own
+environment, such as a Jev account or a platform service that publishes Jev ranking, with its
+credentials held where that environment keeps them; a command that reads a Jev rank request and
+writes a Jev rank result using that access; and `[ranking.jev] command` naming it. Adding
+`[ranking] engine = "jev"` makes Jev the project's default ranking engine; without it Jev runs only
+for a call that passes `--ranker jev`.
+
+**The Jev command contract.** Vitr runs the command from the project root with the operator's
+environment, writes one JSON request to its standard input and reads its standard output:
+
+- Request: exactly `items` (one per alternative, `{"id": "P<n>", "content": "<text>"}`, in the order
+  given), `criteria` (the configured criteria) and `brief` (Vitr's statement of the ranking task, at
+  most 8,192 characters). Vitr refuses a request over 65,536 UTF-8 bytes before the command runs.
+- Result: a JSON object whose `items` holds one entry per submitted id, each with an integer `rank`,
+  `item` with its `id`, a numeric `score` and a `criterion_scores` object. Ranks are consecutive
+  from 1 and each id appears exactly once; Jev itself orders equal scores by input order, and Vitr
+  keeps Jev's ranks. Other fields are ignored.
+- Failure: the command exits non-zero, or writes `{"error": "<reason>"}`. Vitr reports `ERROR`
+  with the exit status and that reason, at most 500 characters. A command that cannot start,
+  exceeds its `timeout`, writes anything but JSON, or returns a result that misses, repeats or
+  invents an id or whose ranks are not consecutive is also `ERROR` with its reason. Vitr never
+  reproduces the command's standard error, passes no credentials to it, stores none in its records
+  and substitutes no other engine.
+
+**Result.** `step` `rank`, `class` `model`, `status` `COMPLETE` (or `ERROR`, `POLICY`, and
+`AWAITING_REVIEWER` while an MCP reviewer ranking is assembled), `verdict` null, `ranker`, `engine`
+(the reviewer engine, `caller` over MCP, or `jev`), `model` (the reviewer's model, or `jev`),
+`ranking` (best first: `rank`, `id`, `source`, and `rationale` from the reviewer or `score` and
+`criterion_scores` from Jev), `request_sha256`, `run`, and for the reviewer `references` and
+`coverage_gap`. A source is the proposal's file path on the command line and `proposal <n>` over MCP.
+
+**Provenance and identity.** Every rank run records its engine, model, the alternatives' ids,
+sources and text digests, and `request_sha256`, the SHA-256 of `vitr-rank/1`, the ranking engine,
+the criteria and the alternatives' texts in order. Every rank request is assessed fresh. A request
+whose `request_sha256` matches earlier rank runs is recorded as a repeat linked to them (see
+Request identity), and the result carries the repeat event.
+
 ## Project configuration
 
 A project describes itself in `vitr.toml` at its root.
@@ -553,6 +646,8 @@ allow = ["deterministic"]
 decides = ["deterministic"]
 ```
 
+`[ranking]` is optional and selects the ranking engine; see Ranking.
+
 `[spec.required_fields]` is optional. It maps each field every specification must carry to a description of what it holds, for example:
 
 ```toml
@@ -592,6 +687,7 @@ Vitr discovers extensions through Python entry points:
 - `vitr.retrievers`: index kinds, such as vector indexes (`chroma` ships with Vitr). See Indexes.
 - `vitr.runners`: test runners that run a specification's tests and record per-test results; an optional callable attribute `validate_target(config, target, scope) -> list[str]` defines that runner's pre-seal target contract without executing tests (`pytest` and `node --test` ship with Vitr; `pytest` starts `[tests] python` when it is set). Runner-owned optional `diagnostic_files` and `allow_diagnostic` attributes follow the failed-diagnostic contract; they supply exact generated log declarations and private-value approval, with framework-owned capture/publication.
 
+- Jev ranking is not an extension: it is the `jev` ranking engine, reached through the operator's command (see Ranking).
 - `vitr.checks`: deterministic checks a project adds to proposal and review steps. Their findings carry no `in_previous_candidate`: origin `initial` in round 1 and `unclassified` after.
 
 ## Commands
@@ -601,6 +697,8 @@ Vitr discovers extensions through Python entry points:
 | `vitr init` | Writes a starter `vitr.toml` and reviewer instructions, and installs the client skills. |
 | `vitr ask "<question>"` | Answers from the corpus with sources. |
 | `vitr propose <file> [--base <revision>] [--revise <original> --base-only] [--reconcile <source>]...` | Reviews a proposal and writes a sealed specification on approval. |
+| `vitr rank <proposal>... [--ranker reviewer\|jev]` | Ranks two through 25 alternative proposals for one problem, best first. See Ranking. |
+| `vitr propose <file> --alternative <file>...` | Ranks the proposal and its alternatives, then reviews the top-ranked one. See Ranking. |
 | `vitr verify <spec>` | Checks a specification's shape, seal, coverage and base. Deterministic. |
 | `vitr test <spec>` | Runs the specification's tests on the code committed at `HEAD`, in a plain copy of the commit's files served by the project's one repository, and records the result against its code digest; uncommitted code paths are listed and never refuse the run. Deterministic. |
 | `vitr check --base <commit> [--commit <commit>] [--metadata-only]` | Checks the range from `base` to `--commit` (`HEAD` by default) for a build. Deterministic. See The range check. |
@@ -610,7 +708,7 @@ Vitr discovers extensions through Python entry points:
 | `vitr skills install` | Installs the client skills into the project's agent skill directories. |
 | `vitr skills check` | Reports installed client skills older than the installed Vitr. |
 | `vitr skills bundle <claude\|codex> <dir>` | Builds a plugin holding the client skills and the MCP server. |
-| `vitr mcp` | Serves `ask`, `propose`, `verify`, `test`, `check`, `review`, `reindex` and `status` as MCP tools. The model tools are two-phase: a call without an answer assembles the step, and a call with the answer completes it; the calling agent is the engine. |
+| `vitr mcp` | Serves `ask`, `propose`, `rank`, `verify`, `test`, `check`, `review`, `reindex` and `status` as MCP tools. The model tools are two-phase: a call without an answer assembles the step, and a call with the answer completes it; the calling agent is the engine. |
 
 ### Round trip timing
 

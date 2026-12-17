@@ -33,6 +33,15 @@ def _parser() -> argparse.ArgumentParser:
     propose.add_argument("--out", type=Path, help="where to write the specification")
     propose.add_argument("--base-only", action="store_true", help="review an exact committed revision; requires --revise and --base")
     propose.add_argument("--base", help="comparison commit; must be an ancestor of captured HEAD (default: HEAD)")
+    propose.add_argument("--alternative", type=Path, action="append",
+                         help="an alternative proposal for the same problem; repeat for each. Vitr ranks the "
+                              "proposal and its alternatives, then reviews the top-ranked one")
+    propose.add_argument("--ranker", choices=("reviewer", "jev"), help="ranking engine for --alternative "
+                         "(default: [ranking] engine, else reviewer)")
+    rank = model_step("rank", "rank alternative proposals for one problem, best first")
+    rank.add_argument("proposals", type=Path, nargs="+", help="two through 25 proposal files")
+    rank.add_argument("--ranker", choices=("reviewer", "jev"), help="ranking engine (default: [ranking] engine, "
+                      "else reviewer)")
     for name, help_text in (("verify", "check a specification's shape, seal, coverage and base"),
                             ("test", "run a specification's tests and record the result")):
         command = sub.add_parser(name, help=help_text)
@@ -81,7 +90,17 @@ def main(argv: list[str] | None = None) -> int:
             result = steps.ask(config, args.question, args.engine, args.context)
         elif args.command == "propose":
             text = sys.stdin.read() if str(args.proposal) == "-" else args.proposal.read_text(encoding="utf-8")
+            if args.alternative:
+                proposals = [(str(args.proposal), text)] + [(str(path), path.read_text(encoding="utf-8"))
+                                                            for path in args.alternative]
+                result = steps.propose_alternatives(
+                    config, proposals, args.engine, args.context, args.ranker, revise=args.revise, out=args.out,
+                    base=args.base, base_only=args.base_only, reconcile=args.reconcile)
+                return _emit(result)
             result = steps.propose(config, text, args.engine, args.revise, args.out, args.context, base=args.base, base_only=args.base_only, reconcile=args.reconcile)
+        elif args.command == "rank":
+            proposals = [(str(path), path.read_text(encoding="utf-8")) for path in args.proposals]
+            result = steps.rank(config, proposals, args.engine, args.context, args.ranker)
         elif args.command == "verify":
             result = steps.verify(config, args.spec, args.context)
         elif args.command == "test":

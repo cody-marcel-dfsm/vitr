@@ -27,7 +27,7 @@ config  corpus   prompt   records   indexes, spec, gitio   support
 
 - **Transports** parse arguments and print the result. They hold no behavior, so the command line
   and the MCP tools always return the same JSON.
-- **`steps.py`** owns every step: `ask`, `propose`, `verify`, `test`, `check`, `review`, `status` and
+- **`steps.py`** owns every step: `ask`, `propose`, `rank`, `verify`, `test`, `check`, `review`, `status` and
   `reindex`. Each returns one result object with `step`, `class`, `status` and `verdict`.
 - **Support modules** each own one concern, listed below.
 - **Extensions** are found through entry points, so a project adds engines, runners, retrievers
@@ -44,6 +44,7 @@ config  corpus   prompt   records   indexes, spec, gitio   support
 | `engines/` | Launching one isolated reviewer process and returning its schema-checked answer and model. |
 | `gitio.py` | Reading a commit without touching the working tree: its file tree, blobs, diffs, authenticated source ownership, an exported copy, an exact candidate copy of the commit's files in a plain directory, the candidate's Git environment in the project's one repository (an index file of the commit beside the copy; the refs, branch and remote settings are the project's environment, outside the code digest), and `confine`, which runs a candidate's tests in a forked child where the project root and the repository's directories (`repository_paths`) are read-only and only the run directory is writable; the project's listed paths; the uncommitted code paths; code path matching and the code digest. |
 | `spec.py` | The seal, the privacy scan and verification of a specification, candidate replacement-graph resolution, lazy same-path historical predecessor identity resolution and default-strict component validation with explicit range-only retired-base semantics, and `field_values`, which maps a propose answer's `fields` to the sealed `fields` object and names each declared field without one value. |
+| `ranking.py` | Ranking alternative proposals: the ranked items, the ranking engine for a call, the Jev rank request and its limits, running the operator's Jev command without reproducing its standard error, and checking that a Jev result or a reviewer answer ranks every alternative exactly once. `config.py` parses `[ranking]`; `steps.py` owns the `rank` step. See [Ranking](design/review-process.md#ranking). |
 | `records.py` | The `.vitr/` store: runs, review series, repeats, test results and receipts. |
 | `execution_source.py` | The stdlib native immutable execution-source facts descriptor, closed parser/reader, scoped original FD registration, nested restoration and backing cleanup; no domain authority or arbitrary-launcher attestation. See [native source facts](design/review-process.md#native-execution-source-facts). |
 | `diagnostics.py` | Bounded pipe draining, scoped private staging, runner-owned log/privacy hooks and immutable hash-bound failed evidence publication. |
@@ -57,6 +58,12 @@ config  corpus   prompt   records   indexes, spec, gitio   support
 
 **ask.** Check the policy for a model step, gather the corpus for the question, build the prompt,
 and open the run. The reviewer answers the prompt and the run completes with the answer.
+
+**rank.** Check the policy for a model step, choose the ranking engine, build the items and the
+request identity and record a repeat. With jev, run the operator's command and complete the run;
+with the reviewer, gather the corpus for the alternatives, build the prompt and open the run, which
+completes with the reviewer's checked ranking. `propose_alternatives` ranks, then runs propose on
+the top-ranked text.
 
 **propose.** Check the policy and capture integrated HEAD as proposal_commit and the selected
 known-ancestor comparison base (default captured HEAD). Gather the live corpus. Ordinary mode uses

@@ -26,6 +26,35 @@ INDEX_LOCATION_KEYS = ("path", "collection")
 FIELD_NAME = re.compile(r"^[a-z][a-z0-9_]*\Z")
 
 
+RANKING_ENGINES = ("reviewer", "jev")
+RANKING_KEYS = ("engine", "criteria", "jev")
+JEV_KEYS = ("command", "timeout")
+CRITERION_KEYS = ("id", "instruction", "levels", "weight")
+DEFAULT_JEV_TIMEOUT = 120
+# Vitr's default ranking criteria: how well an alternative serves the project, in Jev's criterion shape.
+DEFAULT_CRITERIA = (
+    {"id": "fit", "instruction": "How well does the proposal follow the project's constitution, architecture and "
+     "decisions?", "levels": ["Conflicts with them", "Follows some", "Follows most", "Follows them fully"],
+     "weight": 35},
+    {"id": "correct", "instruction": "How likely is the proposed change to solve the stated problem correctly, "
+     "for its stated cause?", "levels": ["Unlikely", "Partly", "Mostly", "Fully, with evidence"], "weight": 30},
+    {"id": "complete", "instruction": "How completely does it specify behavior, affected paths and the tests that "
+     "prove it?", "levels": ["Vague", "Partly specified", "Mostly specified", "Fully specified and testable"],
+     "weight": 20},
+    {"id": "simple", "instruction": "How small and simple is the change for what it achieves?",
+     "levels": ["Much larger than needed", "Larger than needed", "Close to minimal", "Minimal"], "weight": 15},
+)
+
+
+@dataclass(frozen=True)
+class Ranking:
+    """`[ranking]`: the default ranking engine, the criteria and the operator's optional Jev command."""
+    engine: str = "reviewer"
+    criteria: tuple[dict[str, Any], ...] = DEFAULT_CRITERIA
+    jev_command: tuple[str, ...] = ()
+    jev_timeout: int = DEFAULT_JEV_TIMEOUT
+
+
 @dataclass(frozen=True)
 class ChangeClass:
     name: str
@@ -91,6 +120,7 @@ class Config:
     required_fields: dict[str, str] = field(default_factory=dict)
 
     actors: dict[str, ActorProfile] = field(default_factory=dict)
+    ranking: Ranking = field(default_factory=Ranking)
     configuration_sha256: str | None = None
 
     @property
@@ -120,7 +150,7 @@ def is_index_source(name: Any) -> bool:
     return name in INDEX_SOURCES
 
 
-DEFAULT_BUDGETS = {"ask_seconds": 120, "propose_seconds": 180, "review_seconds": 180}
+DEFAULT_BUDGETS = {"ask_seconds": 120, "propose_seconds": 180, "review_seconds": 180, "rank_seconds": 180}
 
 
 def find_root(start: Path) -> Path:
@@ -252,7 +282,63 @@ def parse(root: Path, data: dict[str, Any]) -> Config:
         indexes=indexes,
         documents=documents,
         required_fields=_required_fields(_table(data, "spec")),
+        ranking=_ranking(_table(data, "ranking")),
     )
+
+
+def _ranking(table: dict[str, Any]) -> Ranking:
+    """`[ranking]`: `engine` (default reviewer), optional `criteria`, and `[ranking.jev]` command and timeout.
+
+    Jev is used only when this table names its command; Vitr itself holds no Jev access.
+    """
+    unknown = [key for key in table if key not in RANKING_KEYS]
+    if unknown:
+        raise ConfigError(f"[ranking] has unknown key {unknown[0]!r}; its keys are {', '.join(RANKING_KEYS)}")
+    engine = table.get("engine", "reviewer")
+    if engine not in RANKING_ENGINES:
+        raise ConfigError(f"[ranking] engine must be one of {', '.join(RANKING_ENGINES)}")
+    jev = table.get("jev", {})
+    if not isinstance(jev, dict):
+        raise ConfigError("[ranking.jev] must be a table")
+    unknown = [key for key in jev if key not in JEV_KEYS]
+    if unknown:
+        raise ConfigError(f"[ranking.jev] has unknown key {unknown[0]!r}; its keys are {', '.join(JEV_KEYS)}")
+    command = _strings(jev, "command", "ranking.jev")
+    if any(not part for part in command):
+        raise ConfigError("[ranking.jev] command must hold non-empty strings")
+    timeout = jev.get("timeout", DEFAULT_JEV_TIMEOUT)
+    if not isinstance(timeout, int) or isinstance(timeout, bool) or timeout <= 0:
+        raise ConfigError("[ranking.jev] timeout must be a positive number of seconds")
+    if engine == "jev" and not command:
+        raise ConfigError("[ranking] engine = \"jev\" needs [ranking.jev] command: the operator's command that "
+                          "reaches Jev")
+    criteria = table.get("criteria")
+    return Ranking(engine, DEFAULT_CRITERIA if criteria is None else _criteria(criteria), command, timeout)
+
+
+def _criteria(value: Any) -> tuple[dict[str, Any], ...]:
+    """Ranking criteria in Jev's shape: 1-6 tables of unique id, instruction, 2-10 levels and weight 1-100."""
+    if not isinstance(value, list) or not 1 <= len(value) <= 6:
+        raise ConfigError("[ranking] criteria must list one through six criteria")
+    criteria, seen = [], set()
+    for number, item in enumerate(value, 1):
+        where = f"[ranking] criteria {number}"
+        if not isinstance(item, dict) or set(item) - set(CRITERION_KEYS):
+            raise ConfigError(f"{where} must be a table with keys {', '.join(CRITERION_KEYS)}")
+        ident, instruction, levels = item.get("id"), item.get("instruction"), item.get("levels")
+        weight = item.get("weight", 1)
+        if not isinstance(ident, str) or not ident or ident in seen:
+            raise ConfigError(f"{where} needs a unique non-empty id")
+        if not isinstance(instruction, str) or not instruction.strip():
+            raise ConfigError(f"{where} needs an instruction")
+        if (not isinstance(levels, list) or not 2 <= len(levels) <= 10
+                or not all(isinstance(level, str) and level.strip() for level in levels)):
+            raise ConfigError(f"{where} levels must list two through ten descriptions, lowest first")
+        if isinstance(weight, bool) or not isinstance(weight, (int, float)) or not 0 < weight <= 100:
+            raise ConfigError(f"{where} weight must be above 0 and at most 100")
+        seen.add(ident)
+        criteria.append({"id": ident, "instruction": instruction, "levels": list(levels), "weight": weight})
+    return tuple(criteria)
 
 
 def _required_fields(spec: dict[str, Any]) -> dict[str, str]:

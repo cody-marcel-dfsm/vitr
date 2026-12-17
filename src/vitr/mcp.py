@@ -40,6 +40,17 @@ TOOLS = [
                                     "base_only": {"type": "boolean", "description": "assembly-only exact committed-content revision; requires revise and base"},
                                     "out": {"type": "string"}, "answer": _ANSWER, "run": _RUN,
                                     "model": _MODEL, "context": _CONTEXT}}},
+    {"name": "rank", "description": "Rank two through 25 alternative proposals for one problem, best first. "
+                                     "With the reviewer ranking engine (the default) it is a model step in two calls, like "
+                                     "ask: call without answer to assemble, give only the prompt and schema to an isolated "
+                                     "reviewer session, then call again with run and its answer. With the jev ranking "
+                                     "engine, which vitr.toml [ranking] configures, one call returns the ranking.",
+     "inputSchema": {"type": "object",
+                     "properties": {"proposals": {"type": "array", "items": {"type": "string"},
+                                                  "description": "the alternative proposal texts, in order"},
+                                    "ranker": {"type": "string", "enum": ["reviewer", "jev"],
+                                               "description": "assembly-only ranking engine (default: [ranking] engine)"},
+                                    "answer": _ANSWER, "run": _RUN, "model": _MODEL, "context": _CONTEXT}}},
     {"name": "verify", "description": "Check a specification's shape, seal, coverage and base. Deterministic.",
      "inputSchema": {"type": "object", "required": ["spec"], "properties": {"spec": _SPEC, "context": _CONTEXT}}},
     {"name": "test", "description": "Run exactly the specification's tests on the committed code. Deterministic.",
@@ -80,7 +91,9 @@ TOOLS = [
 def call(root: Path, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     started = time.time()
     result = _call(root, name, arguments)
-    if name in steps.MODEL_STEPS and isinstance(result, dict):
+    one_call = name == "rank" and "answer" not in arguments and isinstance(result, dict) \
+        and result.get("status") != "AWAITING_REVIEWER"
+    if name in steps.MODEL_STEPS and isinstance(result, dict) and not one_call:
         result = steps.record_caller_timing(configuration.load(root), result, "answer" in arguments,
                                             started, time.time())
     return result
@@ -116,6 +129,17 @@ def _call(root: Path, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
             return steps.complete_propose(config, run(), arguments["answer"], arguments.get("model"))
         return steps.assemble_propose(config, needs("proposal"), path("revise"), path("out"), context,
                                       base=arguments.get("base"), base_only=arguments.get("base_only", False), reconcile=arguments.get("reconcile"))
+    if name == "rank":
+        if "answer" in arguments:
+            if "ranker" in arguments or "proposals" in arguments:
+                raise VitrError("Rank completion uses its captured alternatives and engine; proposals and ranker "
+                                "are assembly-only inputs")
+            return steps.complete_rank(config, run(), arguments["answer"], arguments.get("model"))
+        proposals = needs("proposals")
+        if not isinstance(proposals, list) or not all(isinstance(item, str) for item in proposals):
+            raise VitrError("proposals is a list of proposal texts")
+        return steps.assemble_rank(config, [(f"proposal {number}", text) for number, text in enumerate(proposals, 1)],
+                                   context, ranker=arguments.get("ranker"))
     if name == "verify":
         return steps.verify(config, path("spec"), context)
     if name == "test":

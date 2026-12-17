@@ -19,6 +19,13 @@ scope, acceptance criteria and tests you build to.
    change follows.
    When the project's `vitr.toml` declares `[spec.required_fields]`, state a value for each
    declared field in the proposal.
+   When you have drafted more than one way to solve the problem, write each as its own proposal
+   and rank them first: `vitr rank a.md b.md` (the `rank` tool with `proposals`) returns them best
+   first, and `vitr propose a.md --alternative b.md` ranks them and reviews the top-ranked one.
+   The project's reviewer ranks by default; the project's `vitr.toml` `[ranking]` may make Jev the
+   ranking engine, which works only where the operator has configured Jev access. Over MCP, the
+   reviewer ranking is two calls like `propose`; a Jev ranking returns in one call. Then propose
+   the first-ranked text.
 3. Call the `propose` MCP tool with the proposal text. It returns the prompt, the answer schema
    and the run id. To answer it, start a fresh, isolated reviewer session, such as a new sub-
    agent, and give it only the prompt and the answer schema, with none of your instructions or
