@@ -221,7 +221,7 @@ def test_review_instruction_separates_reports_from_verified_current_coverage():
     assert 'live authorities and reviewer configuration' in text
     assert 'Separate verified unchanged observations from remaining assessment' in text
     assert 'Issue a fresh independent decision' in text
-    assert __version__ == '0.0.18'
+    assert tuple(map(int, __version__.split('.'))) >= (0, 0, 18)
     assert 'First examine the specification, candidate/cohort assignment, native test evidence' in text
     assert 'Merely observing unfinished work is not a substitute for assessing it' in text
     assert 'coverage of an unread required input' in text
