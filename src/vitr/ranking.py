@@ -12,6 +12,7 @@ Two ranking engines rank the same items against the same criteria:
 from __future__ import annotations
 
 import json
+import math
 import re
 import subprocess
 from typing import Any
@@ -22,9 +23,12 @@ from .errors import ConfigError, VitrError
 MIN_ITEMS, MAX_ITEMS = 2, 25
 MAX_BRIEF_CHARACTERS = 8192
 MAX_REQUEST_BYTES = 65536
-# A command reports why it failed as a closed reason code; Vitr reproduces no other command text,
-# so command output can never carry a credential into a result or a run record.
-REASON_CODE = re.compile(r"[a-z][a-z0-9_]{0,63}")
+# A command reports why it failed with one reason from this closed vocabulary, or `http_<status>`.
+# Vitr reproduces no other command text, so command output never carries a credential into a
+# result or a run record.
+REASONS = ("access_unavailable", "unauthorized", "forbidden", "not_found", "rate_limited",
+           "service_unavailable", "timeout", "invalid_request", "invalid_response", "unexpected_error")
+HTTP_REASON = re.compile(r"http_[1-5][0-9][0-9]")
 
 
 class RankingError(VitrError):
@@ -93,13 +97,14 @@ def run_jev(config: Config, request: dict[str, Any]) -> list[dict[str, Any]]:
         result = json.loads(completed.stdout)
     except ValueError:
         raise RankingError("The Jev command's output is not JSON") from None
-    return jev_ranking(result, [item["id"] for item in request["items"]])
+    return jev_ranking(result, [item["id"] for item in request["items"]],
+                       [criterion["id"] for criterion in request["criteria"]])
 
 
 def _reported_error(stdout: bytes) -> str | None:
-    """The reason code in the `{"error": "<code>"}` a failing command may write to its standard output.
+    """The reason in the `{"error": "<reason>"}` a failing command may write to its standard output.
 
-    Only a code matching `[a-z][a-z0-9_]{0,63}` is reproduced; any other error text is withheld.
+    Only a reason from `REASONS` or `http_<status>` is reproduced; any other error text is withheld.
     """
     try:
         value = json.loads(stdout)
@@ -108,13 +113,21 @@ def _reported_error(stdout: bytes) -> str | None:
     if not isinstance(value, dict) or "error" not in value:
         return None
     reason = value["error"]
-    if isinstance(reason, str) and REASON_CODE.fullmatch(reason):
+    if isinstance(reason, str) and (reason in REASONS or HTTP_REASON.fullmatch(reason)):
         return reason
-    return "its reason is withheld because it is not a lowercase reason code"
+    return "its reason is withheld because it is not one of Vitr's Jev reasons"
 
 
-def jev_ranking(result: Any, ids: list[str]) -> list[dict[str, Any]]:
-    """Check a Jev rank result ranks every submitted id exactly once, with consecutive ranks."""
+def _number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def jev_ranking(result: Any, ids: list[str], criteria: list[str]) -> list[dict[str, Any]]:
+    """Check a Jev rank result ranks every submitted id exactly once, with consecutive ranks.
+
+    Each entry is projected to its id, rank, score and one finite score per configured criterion,
+    so no other result content reaches a ranking or a run record.
+    """
     entries = result.get("items") if isinstance(result, dict) else None
     if not isinstance(entries, list):
         raise RankingError("The Jev result has no items list")
@@ -126,11 +139,13 @@ def jev_ranking(result: Any, ids: list[str]) -> list[dict[str, Any]]:
                 or not isinstance(rank, int) or isinstance(rank, bool):
             raise RankingError("Each Jev result item needs an integer rank and an item with a string id")
         score = entry.get("score")
-        scores = entry.get("criterion_scores", {})
-        if not isinstance(score, (int, float)) or isinstance(score, bool) or not isinstance(scores, dict):
-            raise RankingError("Each Jev result item needs a numeric score and criterion_scores")
+        scores = entry.get("criterion_scores")
+        if not _number(score) or not isinstance(scores, dict) \
+                or not all(_number(scores.get(criterion)) for criterion in criteria):
+            raise RankingError("Each Jev result item needs a finite score and a finite score for each configured "
+                               f"criterion ({', '.join(criteria)})")
         ranked.append({"id": item["id"], "rank": rank, "score": score,
-                       "criterion_scores": dict(scores)})
+                       "criterion_scores": {criterion: scores[criterion] for criterion in criteria}})
     _check_permutation([entry["id"] for entry in ranked], ids, "The Jev result")
     ranked.sort(key=lambda entry: entry["rank"])
     if [entry["rank"] for entry in ranked] != list(range(1, len(ids) + 1)):

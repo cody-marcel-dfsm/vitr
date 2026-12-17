@@ -24,6 +24,21 @@ if mode == "report":
 if mode == "leak":
     print(json.dumps({"error": "credential=SECRET-VALUE"}))
     sys.exit(2)
+if mode == "leak_code":
+    print(json.dumps({"error": "lowercasecredential"}))
+    sys.exit(2)
+if mode == "leak_scores":
+    print(json.dumps({"items": [{"rank": n, "item": {"id": i}, "score": 0.5,
+                                 "criterion_scores": {"fit": "credential=SECRET-VALUE"}}
+                                for n, i in ((1, "P1"), (2, "P2"))]}))
+    sys.exit(0)
+if mode == "extra_scores":
+    print(json.dumps({"items": [{"rank": n, "item": {"id": i, "note": "SECRET-VALUE"}, "score": 0.5,
+                                 "note": "SECRET-VALUE",
+                                 "criterion_scores": {c: 0.5 for c in ("fit", "correct", "complete", "simple")}
+                                                     | {"SECRET-VALUE": 1}}
+                                for n, i in ((1, "P1"), (2, "P2"))]}))
+    sys.exit(0)
 if mode == "leak_ok":
     print(json.dumps({"error": "token SECRET-VALUE"}))
     sys.exit(0)
@@ -45,12 +60,14 @@ if mode == "bool_rank":
                                 {"rank": 2, "item": {"id": "P2"}, "score": 0.4, "criterion_scores": {}}]}))
     sys.exit(0)
 if mode == "unknown_id":
-    print(json.dumps({"items": [{"rank": n, "item": {"id": i}, "score": 0.5, "criterion_scores": {}}
+    print(json.dumps({"items": [{"rank": n, "item": {"id": i}, "score": 0.5,
+                                 "criterion_scores": {c["id"]: 0.5 for c in request["criteria"]}}
                                 for n, i in ((1, "P1"), (2, "SECRET-VALUE"))]}))
     sys.exit(0)
 ranked = list(reversed(ids))
 print(json.dumps({"items": [{"rank": n, "item": {"id": i, "content": "x"}, "score": 1 - n / 10,
-                             "criterion_scores": {"fit": 0.5}} for n, i in enumerate(ranked, 1)],
+                             "criterion_scores": {c["id"]: 0.5 for c in request["criteria"]}}
+                            for n, i in enumerate(ranked, 1)],
                   "elapsed_ms": 3}))
 """
 
@@ -190,7 +207,8 @@ class JevRankingTests(RankingCase):
         self.assertEqual((result["ranker"], result["engine"], result["model"]), ("jev", "jev", "jev"))
         self.assertEqual([(r["rank"], r["id"], r["source"]) for r in result["ranking"]],
                          [(1, "P2", "b.md"), (2, "P1", "a.md")])
-        self.assertEqual(result["ranking"][0]["criterion_scores"], {"fit": 0.5})
+        self.assertEqual(result["ranking"][0]["criterion_scores"],
+                         {"fit": 0.5, "correct": 0.5, "complete": 0.5, "simple": 0.5})
         request = self.jev_request()["request"]
         self.assertEqual(set(request), {"items", "criteria", "brief"})
         self.assertEqual(request["items"], [{"id": "P1", "content": self.proposals[0][1]},
@@ -210,7 +228,8 @@ class JevRankingTests(RankingCase):
     def test_command_failures_are_errors_without_standard_error(self):
         import os
         from unittest import mock
-        cases = {"fail": "exited with status 7", "report": "status 2: access_unavailable",
+        cases = {"fail": "exited with status 7", "report": "status 2: access_unavailable", "leak_code": "withheld",
+                 "leak_scores": "finite score for each configured criterion",
                  "leak": "withheld", "leak_ok": "withheld", "garbage": "not JSON", "duplicate": "exactly once",
                  "sleep": "within 2 seconds", "array_id": "string id", "bool_rank": "integer rank",
                  "unknown_id": "exactly once"}
@@ -228,6 +247,17 @@ class JevRankingTests(RankingCase):
                 proposed = steps.propose_alternatives(self.config, self.proposals, "claude")
                 self.assertEqual((proposed["step"], proposed["status"]), ("rank", "ERROR"))
                 self.assertNotIn("SECRET-VALUE", json.dumps(proposed))
+
+    def test_a_successful_result_is_projected_to_its_documented_fields(self):
+        import os
+        from unittest import mock
+        with mock.patch.dict(os.environ, {"FAKE_JEV_MODE": "extra_scores"}):
+            result = steps.rank(self.config, self.proposals)
+        self.assertEqual(result["status"], "COMPLETE", result)
+        self.assertEqual(set(result["ranking"][0]), {"id", "rank", "score", "criterion_scores", "source"})
+        self.assertNotIn("SECRET-VALUE", json.dumps(result))
+        stored = (self.project.root / ".vitr" / "runs" / result["run"] / "run.json").read_text()
+        self.assertNotIn("SECRET-VALUE", stored)
 
     def test_an_oversized_request_is_refused_before_the_command_runs(self):
         result = steps.rank(self.config, [("a.md", "x" * 40000), ("b.md", "y" * 40000)])

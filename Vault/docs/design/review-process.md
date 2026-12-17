@@ -563,14 +563,19 @@ environment, writes one JSON request to its standard input and reads its standar
   given), `criteria` (the configured criteria) and `brief` (Vitr's statement of the ranking task, at
   most 8,192 characters). Vitr refuses a request over 65,536 UTF-8 bytes before the command runs.
 - Result: a JSON object whose `items` holds one entry per submitted id, each with an integer `rank`
-  (never a boolean), `item` with its string `id`, a numeric `score` and a `criterion_scores` object. Ranks are consecutive
+  (never a boolean), `item` with its string `id`, a finite numeric `score` and a `criterion_scores`
+  object holding a finite number for every configured criterion id. Vitr keeps only those fields:
+  each ranked entry is its id, rank, score and the configured criteria's scores, and nothing else
+  from the result reaches a ranking or a run record. Ranks are consecutive
   from 1 and each id appears exactly once; Jev itself orders equal scores by input order, and Vitr
   keeps Jev's ranks. Other fields are ignored.
-- Failure: the command exits non-zero, or writes `{"error": "<code>"}`, where the code is a
-  lowercase reason code matching `[a-z][a-z0-9_]{0,63}` (for example `access_unavailable` or
-  `http_403`). Vitr reports `ERROR` with the exit status and the code. It reproduces no other text
-  from the command: error text that is not such a code is reported as withheld, and a result that
-  names an id Vitr did not submit is reported by count, never by its text, so command output never
+- Failure: the command exits non-zero, or writes `{"error": "<reason>"}`, where the reason is one
+  of `access_unavailable`, `unauthorized`, `forbidden`, `not_found`, `rate_limited`,
+  `service_unavailable`, `timeout`, `invalid_request`, `invalid_response`, `unexpected_error`, or
+  `http_<status>` with a three-digit HTTP status. Vitr reports `ERROR` with the exit status and the
+  reason. It reproduces no other text from the command: any other error text is reported as
+  withheld, and a result that names an id Vitr did not submit is reported by count, never by its
+  text, so command output never
   carries a credential into a result or a run record. A command that cannot start, exceeds its
   `timeout`, writes anything but JSON, or returns a result with a missing, repeated or unsubmitted
   id, a non-string id, a non-integer rank or ranks that are not consecutive is also `ERROR` with
