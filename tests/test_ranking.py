@@ -39,6 +39,13 @@ if mode == "extra_scores":
                                                      | {"SECRET-VALUE": 1}}
                                 for n, i in ((1, "P1"), (2, "P2"))]}))
     sys.exit(0)
+if mode in ("huge_score", "infinite_score"):
+    score = 10 ** 400 if mode == "huge_score" else float("inf")
+    print(json.dumps({"items": [{"rank": n, "item": {"id": i}, "score": score if mode == "infinite_score" else 0.5,
+                                 "criterion_scores": {c["id"]: (score if mode == "huge_score" else 0.5)
+                                                      for c in request["criteria"]}}
+                                for n, i in ((1, "P1"), (2, "P2"))]}))
+    sys.exit(0)
 if mode == "leak_ok":
     print(json.dumps({"error": "token SECRET-VALUE"}))
     sys.exit(0)
@@ -258,6 +265,17 @@ class JevRankingTests(RankingCase):
         self.assertNotIn("SECRET-VALUE", json.dumps(result))
         stored = (self.project.root / ".vitr" / "runs" / result["run"] / "run.json").read_text()
         self.assertNotIn("SECRET-VALUE", stored)
+
+    def test_number_range_never_escapes_validation(self):
+        import os
+        from unittest import mock
+        with mock.patch.dict(os.environ, {"FAKE_JEV_MODE": "huge_score"}):
+            self.assertEqual(steps.rank(self.config, self.proposals)["status"], "COMPLETE")
+        with mock.patch.dict(os.environ, {"FAKE_JEV_MODE": "infinite_score"}):
+            result = steps.rank(self.config, self.proposals)
+            self.assertEqual(result["status"], "ERROR")
+            self.assertIn("finite score", result["message"])
+            self.assertTrue((self.project.root / ".vitr" / "runs" / result["run"] / "run.json").is_file())
 
     def test_an_oversized_request_is_refused_before_the_command_runs(self):
         result = steps.rank(self.config, [("a.md", "x" * 40000), ("b.md", "y" * 40000)])

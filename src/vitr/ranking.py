@@ -119,7 +119,10 @@ def _reported_error(stdout: bytes) -> str | None:
 
 
 def _number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    """A JSON number that is finite: any integer (never a boolean), or a finite float."""
+    if isinstance(value, bool):
+        return False
+    return isinstance(value, int) or (isinstance(value, float) and math.isfinite(value))
 
 
 def jev_ranking(result: Any, ids: list[str], criteria: list[str]) -> list[dict[str, Any]]:
