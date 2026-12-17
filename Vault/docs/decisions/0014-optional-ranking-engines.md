@@ -22,7 +22,9 @@ through configuration it is done so."
 - A failed Jev ranking is an `ERROR` with its reason. Vitr never substitutes another engine.
 - A Jev ranking stops within 25 seconds (owner direction, Cody, 2026-12-17: "25s is what call to
   Vitr must stop in"). `[ranking.jev] timeout` defaults to 25 and is at most 25; at the timeout
-  Vitr kills the command's process group and returns `ERROR` without waiting on its pipes.
+  Vitr kills the command's process group and returns `ERROR` without waiting on its pipes. A
+  process the command moved into another session or process group stays the command's
+  responsibility; Vitr never waits on it.
 
 ## Consequences
 
