@@ -289,7 +289,10 @@ class JevRankingTests(RankingCase):
             self.assertIn("finite score", result["message"])
             self.assertTrue((self.project.root / ".vitr" / "runs" / result["run"] / "run.json").is_file())
 
-    def test_a_timeout_stops_the_command_and_every_process_it_started(self):
+    def test_a_timeout_kills_the_command_group_and_never_waits_on_an_escaped_child(self):
+        """At the timeout Vitr kills the command's process group (`grandchild` mode) and returns
+        within the bound. A child the command moved into its own session (`escaped` mode) is outside
+        that group: Vitr does not kill it and never waits on it, so the test removes it itself."""
         import os, signal, time
         from unittest import mock
         for mode in ("grandchild", "escaped"):
@@ -318,6 +321,7 @@ class JevRankingTests(RankingCase):
                     with self.assertRaises(ProcessLookupError):
                         os.kill(pid, 0)
                 else:
+                    os.kill(pid, 0)  # still running: escaped children stay the command's responsibility
                     os.kill(pid, signal.SIGKILL)
 
     def test_an_oversized_request_is_refused_before_the_command_runs(self):
