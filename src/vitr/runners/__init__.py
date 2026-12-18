@@ -52,6 +52,9 @@ def _pytest_config(root: Path) -> str:
     return os.devnull
 
 
+DURATIONS = ("--durations=20", "--durations-min=1.0")
+
+
 def pytest(config: Config, target: str) -> dict:
     """Run one pytest target with its root directory, configuration and conftest files taken from
     `config.root` only: nothing above it, such as a working tree around the candidate copy, is read."""
@@ -60,8 +63,9 @@ def pytest(config: Config, target: str) -> dict:
         return {"outcome": "failed", "exit": 2, "output": "; ".join(unsafe)}
     root = str(config.root)
     pinned = ["--rootdir", root, "--confcutdir", root, "-c", _pytest_config(config.root)]
+    # The slowest tests of one second or more close the output, so the recorded tail names them.
     return _run(config, [config.python or sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
-                         *pinned, target])
+                         *pinned, *DURATIONS, target])
 
 
 def node(config: Config, target: str) -> dict:

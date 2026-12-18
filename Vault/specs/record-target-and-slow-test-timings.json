@@ -1,0 +1,88 @@
+{
+  "acceptance": [
+    {
+      "criterion": "Each recorded target outcome includes seconds as a non-negative float, measured from runner start through diagnostics.finish and rounded to milliseconds, in both test and check results.",
+      "id": "A1"
+    },
+    {
+      "criterion": "The pytest runner requests the 20 slowest tests and includes only tests taking at least one second in its duration report.",
+      "id": "A2"
+    },
+    {
+      "criterion": "The review-process design documents the per-target and per-test timing contract, including where timing appears in recorded results.",
+      "id": "A3"
+    },
+    {
+      "criterion": "Verdicts, target selection, confinement, diagnostic manifests, and unrelated result fields retain their existing behavior.",
+      "id": "A4"
+    }
+  ],
+  "base": "c5d0ab8cb6cbf010d9671fa7346246ceedb3eecb",
+  "change_class": "bug_fix",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract"
+    ]
+  },
+  "data_types": [
+    "Test target outcome record: adds a seconds float."
+  ],
+  "findings": [],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md — rules 1, 6, 8, and 10",
+    "Vault/docs/architecture.md — runners and test execution in steps._run_targets",
+    "Vault/docs/design/review-process.md — Determinism contract, test result records, pytest runner, and extension points",
+    "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md"
+  ],
+  "scope": [
+    "src/vitr/steps.py",
+    "src/vitr/runners/__init__.py",
+    "tests/test_check.py",
+    "tests/test_failed_diagnostics.py",
+    "Vault/docs/design/review-process.md",
+    "tests/test_review_process.py"
+  ],
+  "seal": "9f668146cd53534dcd5557ce32cddeb93a7402760b10a23f96560608b56911c9",
+  "stamp": {
+    "engine": "codex",
+    "model": "gpt-6-luna",
+    "time": "2026-12-18T05:13:55Z",
+    "vitr": "0.0.20"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A4"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Verify pytest arguments and non-negative float timing on recorded check targets while checking existing result behavior.",
+      "target": "tests/test_check.py"
+    },
+    {
+      "covers": [
+        "A1",
+        "A4"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Verify the compact recorded result shape includes seconds and preserves diagnostic failure behavior.",
+      "target": "tests/test_failed_diagnostics.py"
+    },
+    {
+      "covers": [
+        "A3"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "Verify the design documents the timing fields and where target and slow-test timing is reported.",
+      "target": "tests/test_review_process.py"
+    }
+  ],
+  "title": "Record target and slow-test timings",
+  "verdict": "APPROVED"
+}

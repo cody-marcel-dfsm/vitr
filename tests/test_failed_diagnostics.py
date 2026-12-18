@@ -330,7 +330,7 @@ def test_compact_result_shapes_unchanged(project):
     result = execute(project, "import sys;sys.stdout.buffer.write(b'one\\r\\ntwo\\rthree\\n');sys.stderr.buffer.write(b'err\\r\\nend\\r');sys.exit(1)")
     item = result["tests"][0]
     assert item["output"] == "one\ntwo\nthree\nerr\nend\n"
-    assert set(item) == {"id", "target", "outcome", "exit", "output", "diagnostics"}
+    assert set(item) == {"id", "target", "outcome", "exit", "output", "seconds", "diagnostics"}
     path, manifest = bundle(project, item["diagnostics"])
     stdout = next(a for a in manifest["artifacts"] if a["kind"] == "stdout")
     assert (path.parent / stdout["name"]).read_bytes() == b"one\r\ntwo\rthree\n"

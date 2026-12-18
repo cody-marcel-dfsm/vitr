@@ -278,7 +278,7 @@ def fake_interpreter(directory: Path, name: str) -> Path:
 def test_pytest_runner_uses_configured_interpreter(project, tmp_path):
     root = str(project.root)
     arguments = ["-m", "pytest", "-q", "-p", "no:cacheprovider", "--rootdir", root, "--confcutdir", root,
-                 "-c", os.devnull, "tests/test_app.py"]
+                 "-c", os.devnull, "--durations=20", "--durations-min=1.0", "tests/test_app.py"]
     script = fake_interpreter(project.root, "env/bin/python")
     project.write("vitr.toml", CONFIG.replace('runner = "pytest"', 'runner = "pytest"\npython = "env/bin/python"'))
     outcome = runners.pytest(project.config(), "tests/test_app.py")
@@ -362,6 +362,9 @@ def test_each_distinct_target_runs_once_and_every_specification_is_recorded(proj
     assert {seal: [t["target"] for t in record["tests"]] for seal, record in recorded.items()} == {
         read_json(project.root / first)["seal"]: ["tests/test_app.py"],
         read_json(project.root / revised)["seal"]: ["tests/test_app.py", "tests/test_other.py"]}
+    timed = [t for record in recorded.values() for t in record["tests"]]
+    assert all(isinstance(t["seconds"], float) and t["seconds"] >= 0 for t in timed), \
+        "every recorded target carries its own wall time"
 
 
 def test_unavailable_confinement_is_error_for_test_and_check(project):

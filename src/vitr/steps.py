@@ -1124,10 +1124,12 @@ def _run_targets(config: Config, commit: str, candidate: Path, targets: list[str
         outcomes, failed = {}, 0
         for target in distinct:
             context = execution.context(target, quota, failed)
+            started = time.monotonic()
             with diagnostics.staging(context):
                 outcome = runner(in_candidate, target)
                 outcome = diagnostics.finish(context, in_candidate, runner, outcome, execution.tracked)
-            outcomes[target] = outcome
+            # Each target's wall time is part of its recorded outcome, so a slow target is named by the run itself.
+            outcomes[target] = {**outcome, "seconds": round(time.monotonic() - started, 3)}
             if outcome.get("outcome") == "failed":
                 failed += 1
             else:
