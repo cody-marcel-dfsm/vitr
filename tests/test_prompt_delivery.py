@@ -348,3 +348,32 @@ def test_unread_chunk_mutation_rejects_a_selective_engine_answer(tmp_path, monke
     with pytest.raises(EngineError):
         engine.run(request)
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize("batch", [1, 2, 4])
+def test_native_review_command_from_candidate_and_continuation_integrity(tmp_path, batch, monkeypatch):
+    import time
+    import shlex
+    _, request = built(tmp_path / "run with spaces")
+    candidate = tmp_path / "candidate"
+    candidate.mkdir()
+    request = replace(request, cwd=candidate, review_deadline=time.monotonic()+30, review_progress="{}")
+    with delivery.prepared(request) as prepared:
+        prompt = codex._assessment_prompt(prepared)
+        command = shlex.split(next(line for line in prompt.splitlines() if line.endswith(" 0 0 4")))
+        command[-1] = str(batch)
+        output = subprocess.run(command, cwd=candidate, capture_output=True, check=True)
+        assert json.loads(output.stderr)["pages_read"] == batch
+        assert 0 < len(output.stdout) <= batch * delivery.PAGE_BYTES
+        assert prepared.prompt in prompt
+    file = next((request.run_dir / "delivery").glob("*.txt"))
+
+    def change(_):
+        rewrite(file, b"changed")
+
+    monkeypatch.setattr(codex, "_run", change)
+    with pytest.raises(EngineError):
+        codex.run(request)
+    monkeypatch.setattr(codex, "_run", lambda _: pytest.fail("invalid input launched"))
+    with pytest.raises(EngineError):
+        codex.run(request)

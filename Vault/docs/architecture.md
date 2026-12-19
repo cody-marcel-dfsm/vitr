@@ -246,3 +246,11 @@ the existing bounded blob reader. Each assessment builds fresh tables; no persis
 working-tree metadata supplies source authority.
 
 The review assembler attributes source through the selected sealed directed lineage and the actual regular Spec blob at each historical owner commit. It keeps the whole current candidate available for dependency/interaction tracing and leaves unrelated ownership separate. Existing cohort assignments constrain each semantic COMPLETE; the native core aggregates all cohorts into the whole-current verdict. Source/corpus/input-delivery locations have distinct purposes, with no additional source checkout or partial-verdict cache.
+
+### Native Codex review completion
+
+The review step owns eligibility, the shared deadline, finding reconciliation and the final
+decision for each assignment. The Codex adapter owns isolated attempt directories, absolute
+packet navigation, progress framing and process time remaining. Delivery owns the package
+reader and validates all bound bytes around each attempt. A continuation receives exactly the
+same candidate, inputs and permissions. An incomplete assessment cannot create a receipt.

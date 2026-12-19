@@ -1759,7 +1759,7 @@ def complete_review(config: Config, run: str, outcomes: dict[str | None, dict[st
         split = inputs["split"]
         if not split:
             outcome = outcomes[None]
-            if outcome["status"] == "ERROR":
+            if outcome["status"] == "ERROR" and "answer" not in outcome:
                 raise VitrError(outcome["message"])
             if outcome["status"] == "INCOMPLETE" and "answer" not in outcome:
                 raise EngineTimeout(outcome["message"])
@@ -1784,11 +1784,15 @@ def complete_review(config: Config, run: str, outcomes: dict[str | None, dict[st
         if unfinished:
             failed = any(o["status"] == "ERROR" for o in outcomes.values())
             result.update(status="ERROR" if failed else "INCOMPLETE")
+            if name == "codex":
+                result["findings"] = [f for o in outcomes.values() for f in o.get("answer", {}).get("findings", [])]
             if split:
                 details = "; ".join(f"{c}: {outcomes[c].get('message') or outcomes[c].get('missing')}" for c in unfinished)
                 result["message" if failed else "missing"] = f"Cohorts did not complete: {details}"
             else:
                 result.update(missing=outcomes[None].get("missing"), summary=outcomes[None]["answer"].get("summary"))
+                if outcomes[None].get("message"):
+                    result["message" if failed else "missing"] = outcomes[None]["message"]
         else:
             answer = combine([o["answer"] for o in outcomes.values()])
             series = store.series(document["seal"])
@@ -1835,6 +1839,44 @@ def _unsettled(round_: dict[str, Any]) -> bool:
     return round_.get("verdict") == "REJECTED" or bool(round_.get("open_high"))
 
 
+def _continued_assessment(first, final):
+    """Retain established instances in first-seen order, accepting revised evidence."""
+    result = combine([first, final])
+    instances = {}
+    for item in result["findings"]:
+        key = item["id"] or (item["kind"], tuple(sorted(item["affected_paths"])),
+                             item["reproduction"], item["required_behavior"])
+        instances[key] = item
+    result.update(status=final["status"], missing=final["missing"], findings=list(instances.values()),
+                  summary=final["summary"])
+    return result
+
+
+def _codex_review(config, prompt, directory, candidate, binding, started):
+    run = extensions.engine("codex")
+    deadline = started + config.budget("review")
+    request = EngineRequest(prompt, schema("review"), candidate, directory, config.budget("review"),
+                            model=config.models.get("codex"), effort=config.efforts.get("codex"),
+                            read_dirs=(config.root,), delivery_sha256=binding, review_deadline=deadline)
+    first = run(request)
+    if validate_answer("review", first.answer) or first.answer["status"] != "INCOMPLETE":
+        return first.answer, first.model, None
+    try:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise EngineTimeout("Codex source review deadline exhausted before continuation")
+        progress = json.dumps(first.answer, ensure_ascii=True).replace("<", r"\u003c")
+        final = run(dataclasses.replace(request, timeout=remaining, review_progress=progress))
+        problems = validate_answer("review", final.answer)
+        if problems:
+            raise EngineError("Invalid continuation answer: " + "; ".join(problems))
+    except (VitrError, OSError, ValueError) as error:
+        # The failed attempt has no decision authority. Keep the validated assessment
+        # and the failure together so whole and split results retain its evidence.
+        return first.answer, first.model, error
+    return _continued_assessment(first.answer, final.answer), final.model, None
+
+
 def review(config: Config, path: Path, commit: str = "HEAD", request: str = "",
            engine: str | None = None, context: str = "implementation") -> dict[str, Any]:
     """Review from the command line: assemble, then fresh agent-CLI sessions answer."""
@@ -1862,8 +1904,17 @@ def review(config: Config, path: Path, commit: str = "HEAD", request: str = "",
         started = time.monotonic()
         try:
             directory.mkdir(parents=True, exist_ok=True)
-            answer, model = _run_engine(config, "review", name, prompts[cohort], directory, cwd=candidate_dir,
-                                        delivery_sha256=_delivery_binding(pending, cohort))
+            binding = _delivery_binding(pending, cohort)
+            if name == "codex":
+                answer, model, failure = _codex_review(config, prompts[cohort], directory, candidate_dir, binding, started)
+                if failure is not None:
+                    status = "INCOMPLETE" if isinstance(failure, EngineTimeout) else "ERROR"
+                    return {"status": status, "message": "After initial/answer.json: " + str(failure),
+                            "answer": answer, "model": model, "missing": answer["missing"],
+                            "reviewer_seconds": round(time.monotonic() - started, 3)}
+            else:
+                answer, model = _run_engine(config, "review", name, prompts[cohort], directory, cwd=candidate_dir,
+                                            delivery_sha256=binding)
         except EngineTimeout as error:
             return {"status": "INCOMPLETE", "message": str(error), "model": None,
                     "reviewer_seconds": round(time.monotonic() - started, 3)}
@@ -1875,6 +1926,10 @@ def review(config: Config, path: Path, commit: str = "HEAD", request: str = "",
         # validation, which keeps the run open for a corrected answer.
         if not isinstance(answer, dict):
             return {"status": None, "answer": answer, "model": model, "missing": None, "reviewer_seconds": seconds}
+        if name == "codex":
+            status = "INCOMPLETE" if answer.get("missing") else answer.get("status")
+            return {"status": status, "answer": answer, "model": model, "missing": answer.get("missing"),
+                    "reviewer_seconds": seconds}
         answer, coverage_gap = _decided(answer)
         return {"status": answer.get("status"), "answer": answer, "model": model, "missing": None,
                 "coverage_gap": coverage_gap, "reviewer_seconds": seconds}

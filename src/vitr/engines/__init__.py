@@ -29,6 +29,8 @@ class EngineRequest:
     effort: str | None = None
     read_dirs: tuple[Path, ...] = field(default_factory=tuple)
     delivery_sha256: str | None = None
+    review_deadline: float | None = None
+    review_progress: str | None = None
 
 
 @dataclass(frozen=True)

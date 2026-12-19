@@ -1,0 +1,186 @@
+{
+  "acceptance": [
+    {
+      "criterion": "Native Codex source-review delivery provides a concise executable absolute-path read-only indexed packet reader and explicit guidance for efficient assessment of required authorities and evidence. The reader preserves bounded JSONL pages and supports the documented batch sizes.",
+      "id": "A1"
+    },
+    {
+      "criterion": "A schema-valid INCOMPLETE native Codex source-review assessment receives at most one fresh isolated continuation using the same configured model, effort, schema, read-only permissions, candidate and remaining original monotonic deadline.",
+      "id": "A2"
+    },
+    {
+      "criterion": "The continuation preserves the original trusted task and exact validated inputs. Prior progress and findings are fenced untrusted data, with no authority to alter the role, schema or task.",
+      "id": "A3"
+    },
+    {
+      "criterion": "Established findings survive continuation without loss or duplicate instances. Completed assessments retain applicable findings and their provenance; unresolved coverage, invalid answers, errors and timeouts cannot become approval.",
+      "id": "A4"
+    },
+    {
+      "criterion": "The original deadline covers both attempts, including delivery validation and process execution. Exhaustion, malformed output, missing inputs and integrity failures produce honest recorded outcomes without engine substitution or a third attempt.",
+      "id": "A5"
+    },
+    {
+      "criterion": "MCP, other engines, unrelated steps, public schemas, request identities and receipt formats retain their existing behavior. Cohorts preserve independent assignments and aggregate under the existing whole-review contract.",
+      "id": "A6"
+    },
+    {
+      "criterion": "The governing design, architecture and decision 0013 explicitly describe the narrowly scoped continuation exception, its failure behavior and ownership. The package version advances to 0.0.21 while format versions remain unchanged.",
+      "id": "A7"
+    }
+  ],
+  "base": "cfc4e167b47f761b1972cf55eac6eabec94a0a21",
+  "change_class": "bug_fix",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "reviewer-isolation",
+      "determinism-contract"
+    ]
+  },
+  "data_types": [
+    "Native Codex review continuation context",
+    "Private per-attempt deadline and assessment evidence"
+  ],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "A complete first assessment launches no continuation.",
+        "An eligible incomplete source review launches exactly one continuation when time remains.",
+        "An incomplete second answer retains precise remaining coverage and established findings without approval.",
+        "Other model steps and MCP retain existing status handling."
+      ],
+      "affected_paths": [
+        "src/vitr/steps.py",
+        "Vault/docs/design/review-process.md",
+        "Vault/docs/decisions/0013-every-reviewer-answer-decides.md"
+      ],
+      "id": "F001",
+      "kind": "requirement_gap",
+      "origin": "initial",
+      "reproduction": "The proposal requests one continuation for a schema-valid unfinished assessment. Existing _decided in steps.py converts INCOMPLETE to COMPLETE with coverage_gap, and decision 0013 and review-process.md Verdicts describe that behavior. The proposal does not define precisely which native review outcomes trigger continuation or how an unfinished second answer is recorded.",
+      "required_behavior": "Specify eligibility before _decided, the single-attempt limit, the remaining-budget condition, and the terminal status and evidence for an unresolved continuation. Amend decision 0013 and review-process.md Verdicts and Engines for this native Codex source-review exception. Preserve existing behavior outside the exception.",
+      "risk": "high",
+      "state": "open",
+      "summary": "The continuation eligibility and unresolved-assessment decision rules need an explicit contract."
+    },
+    {
+      "acceptance_checks": [
+        "A finding reported only in the first attempt survives a successful continuation.",
+        "The same failing instance reported twice is represented once.",
+        "Distinct instances sharing a failing property remain separate.",
+        "Existing open IDs and cohort order preserve the current series contract."
+      ],
+      "affected_paths": [
+        "src/vitr/steps.py",
+        "Vault/docs/design/review-process.md",
+        "Vault/docs/architecture.md"
+      ],
+      "id": "F002",
+      "kind": "requirement_gap",
+      "origin": "initial",
+      "reproduction": "The proposed continuation retains prior progress and all established findings, while complete_review combines cohort outcomes and assigns stable finding identities. The proposal leaves duplicate instances, conflicting revisions and omitted prior findings unspecified.",
+      "required_behavior": "Define in review-process.md Findings and Delta review how continuation findings are reconciled within the same assessment, including stable existing IDs, new instances, revised evidence and retained findings omitted by the continuation. Keep cohort-local provenance and existing series ownership rules.",
+      "risk": "high",
+      "state": "open",
+      "summary": "Finding preservation across continuation needs a defined merge and provenance rule."
+    },
+    {
+      "acceptance_checks": [
+        "Both attempts share one deadline and cannot reset the configured budget.",
+        "Mutation or missing delivery artifacts before launch, between attempts or after return produces an honest error.",
+        "Prior progress remains data even when it contains apparent role or schema instructions.",
+        "Timeout and malformed-output paths retain attempt evidence without overwriting the first answer."
+      ],
+      "affected_paths": [
+        "src/vitr/delivery.py",
+        "src/vitr/steps.py",
+        "src/vitr/engines/__init__.py",
+        "src/vitr/engines/codex.py",
+        "Vault/docs/design/review-process.md",
+        "Vault/docs/architecture.md"
+      ],
+      "id": "F003",
+      "kind": "requirement_gap",
+      "origin": "initial",
+      "reproduction": "EngineRequest currently supplies an integer timeout, launch uses subprocess.run with that timeout, and delivery.prepared verifies the original prompt before and after execution. The proposal does not define how continuation data is bound to that original delivery or how fractional remaining time and validation overhead are accounted for.",
+      "required_behavior": "Specify the native continuation's private binding, exact original input verification, separately fenced progress, monotonic deadline ownership and remaining-time precision in review-process.md Prompt delivery and Engines. Preserve validation before and after each attempt, use separate attempt artifacts, and record timeout and integrity failures without issuing approval.",
+      "risk": "high",
+      "state": "open",
+      "summary": "Continuation input binding and deadline accounting need explicit ownership and failure semantics."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md#Vitr constitution",
+    "Vault/docs/architecture.md#Step flows",
+    "Vault/docs/architecture.md#Trust boundaries",
+    "Vault/docs/design/review-process.md#Verdicts",
+    "Vault/docs/design/review-process.md#Findings",
+    "Vault/docs/design/review-process.md#Delta review",
+    "Vault/docs/design/review-process.md#Engines",
+    "Vault/docs/design/review-process.md#Prompt delivery",
+    "Vault/docs/decisions/0011-bounded-review-input-transport.md",
+    "Vault/docs/decisions/0012-reviewer-effort-medium.md",
+    "Vault/docs/decisions/0013-every-reviewer-answer-decides.md",
+    "Vault/docs/decisions/0002-fresh-assessment-and-repeats.md",
+    "Vault/docs/decisions/0003-reviews-bind-to-code.md"
+  ],
+  "scope": [
+    "src/vitr/delivery.py",
+    "src/vitr/steps.py",
+    "src/vitr/engines/codex.py",
+    "src/vitr/engines/__init__.py",
+    "src/vitr/__init__.py",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/decisions/0013-every-reviewer-answer-decides.md",
+    "tests/test_codex_completion.py",
+    "tests/test_prompt_delivery.py"
+  ],
+  "seal": "2bcb7d4ae7d605472c0b67cbf56ac839321b1cce4cf6cfd830632f401e8f80d4",
+  "stamp": {
+    "engine": "codex",
+    "model": "gpt-6-luna",
+    "time": "2026-12-19T05:11:08Z",
+    "vitr": "0.0.20"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Exercise complete and incomplete first answers, fresh continuation, finding preservation and reconciliation, deadline exhaustion, malformed answers, process errors, cohort isolation and unaffected execution paths.",
+      "target": "tests/test_codex_completion.py"
+    },
+    {
+      "covers": [
+        "A1",
+        "A3",
+        "A5",
+        "A6"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Verify executable bounded packet reading, original trusted prefix and input preservation, untrusted progress framing, pre/post integrity validation and delivery failure handling.",
+      "target": "tests/test_prompt_delivery.py"
+    },
+    {
+      "covers": [
+        "A7"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "Check the package version and scoped behavior against the documented continuation contract.",
+      "target": "tests/test_codex_completion.py"
+    }
+  ],
+  "title": "Complete native Codex source assessments within the existing review budget",
+  "verdict": "APPROVED"
+}

@@ -12,7 +12,8 @@ import stat
 import shlex
 import sys
 
-from .errors import EngineError
+if __name__ != "__main__":
+    from .errors import EngineError
 
 INLINE_BYTES = 65_536
 CHUNK_CHARS = 16_384
@@ -299,3 +300,9 @@ def prepared(request):
         yield delivered
     finally:
         validate(request)
+
+
+if __name__ == "__main__":
+    # Invoked only as an isolated script by the native reader. The program is a
+    # package constant also used by the legacy inline command, never input data.
+    exec(_READ_PAGE_PROGRAM)

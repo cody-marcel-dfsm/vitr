@@ -23,3 +23,11 @@ which stopped a publication.
   note on that specification and runs its tests.
 - Standalone `verify`, `test`, `review` and base-only revision still need their base, because
   they compute from it.
+
+## Native Codex source review amendment, 0.0.21
+
+An unfinished native Codex source assessment is progress within one review. One independent
+continuation can finish the same assignment within its original deadline. Only a complete
+assessment with no residual missing text decides. Exhaustion or unresolved work remains
+INCOMPLETE, process failure remains ERROR, and neither produces a receipt. All other engines,
+MCP and other steps retain the original decision.

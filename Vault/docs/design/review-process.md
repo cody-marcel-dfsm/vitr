@@ -68,6 +68,14 @@ A project enables model-based validation in a build by adding `model` to that st
 
 ## Verdicts
 
+Native Codex source review has one exception to decision 0013. A schema-valid INCOMPLETE
+answer triggers at most one isolated continuation before normalization while time remains.
+A final INCOMPLETE or any COMPLETE with nonempty missing text yields INCOMPLETE with no
+verdict or receipt. A complete first answer never relaunches. Existing validation handles
+malformed answers. Deadline exhaustion yields INCOMPLETE, engine or integrity failure ERROR.
+These rules apply per cohort before aggregation. Other engines, MCP and other steps keep
+their decision contract.
+
 Every model step returns a status and, when complete, a verdict.
 
 | Status | Verdict | Meaning | Exit code |
@@ -82,6 +90,13 @@ Every model step returns a status and, when complete, a verdict.
 `INCOMPLETE` and `ERROR` never approve and never invent a defect. A result whose class the context's policy does not list in `decides` carries `"decides": false`: it reports its status and verdict, and exits 0.
 
 ## Findings
+
+Within a native Codex continuation retain every first-pass finding omitted by the final
+answer. Reconcile existing findings by stable ID and anonymous instances by kind, sorted
+affected paths, reproduction and required behavior. A repeated instance keeps its first
+position and latest evidence. Distinct reproductions remain separate. The two raw attempt
+records preserve provenance. Classification and reference unions and the existing series
+merge retain the normal cohort order and reported-finding precedence over resolution.
 
 A finding is a stable record that persists across rounds of a series.
 
@@ -470,6 +485,11 @@ Vitr rejects any other result plainly and never substitutes another retriever or
 
 ## Delta review
 
+A continuation belongs to the same assignment and round. Its findings are reconciled as
+specified in Findings before the usual cohort and series processing. Partial progress never
+advances a series. The final reviewer independently verifies applicability and completes the
+whole current assignment.
+
 A review series keeps, for every code path and validation, the content digest it was reviewed at. A later round re-examines code paths whose content changed, along with the paths that depend on them, and every open finding. Unchanged coverage and passing validations carry forward with their original evidence. The final approval covers the specification's changes as they stand in the whole current candidate.
 
 A specification's `base` remains the first review comparison/ownership boundary, including when selected explicitly at proposal assembly; later rounds retain their recorded boundaries. The reviewer assesses the current full candidate and its production dependencies, and selecting an older ancestor grants no obligation, source, test or class exemption.
@@ -683,6 +703,13 @@ Vitr keeps its run records, review series and indexes under `.vitr/` in the proj
 
 ## Engines
 
+Native Codex source reviews bind an internal monotonic deadline at assessment start. Both
+attempts include delivery preparation, process launch and return validation in this deadline.
+The adapter supplies remaining fractional seconds at each launch and checks time again after
+validation. Each attempt uses its own initial or continuation directory under its assignment,
+the same configured model, effort, schema, ephemeral read-only sandbox and candidate.
+Process errors, missing evidence and timeouts never trigger substitution or a third call.
+
 The engine is the agent running Vitr. A model step runs in two phases: assembling builds the reviewer prompt from the project's corpus and opens the run, and completing takes the reviewer's structured answer and runs the step's result processing. The reviewer is whoever answers the prompt, in its own isolated session, with Vitr's reviewer role and the project's reviewer instructions and no other context.
 
 - **Over MCP, the engine is the calling agent.** A model tool called without an answer assembles the step and returns the prompt, the answer schema and the run id; called again with the run and the answer, it completes the run. The server runs no reviewer process. The run records the engine as `caller` and the model the caller reports.
@@ -813,6 +840,14 @@ The parent additionally supplies `VITR_ACTOR_SOURCE_ROOT` as immutable original-
 Configured interpreter launchers bind both selected file and observed native process image. Fixed isolated parent metadata confirms direct-image execution with unchanged logical argv0 and stdlib paths; site-packages remains excluded. The child executes only that exact image with fork denial intact. Captured working directories are metadata addresses independent of narrow content-read roots; unadmitted regular-file data remains denied. The literal captured CWD permits immediate entry-name enumeration as declared metadata required by Darwin getcwd; other ancestors receive no read grant. CWD must be a configured source descendant or its captured in-root ancestor, or an owned actor-inputs descendant. Actor-inputs retains its existing synthetic-data read scope. Owned run/candidate/input/output directory identities and readonly-root ancestors are checked before launch and protected against replacement, while writable temporary descendants remain available.
 
 ## Prompt delivery
+
+For Codex source review the installed delivery module offers the fixed indexed reader by
+absolute path with isolated Python, the exact manifest path and index, page and count
+arguments. Counts 1, 2 and 4 retain the 8192-byte JSONL page bound. The original prompt and
+private native manifest digest stay fixed in memory. Revalidate the entire delivery before
+and after each attempt. Encode the first schema-valid assessment separately as JSON data
+with escaped opening angle brackets and a fresh random fence. Carry it only into its own
+assignment. Earlier text has no role, schema, tool or decision authority.
 
 Transport preserves the exact prefix of each captured assembled request. Reviewed package steps may add fixed native process context before capture: propose adds false, or admitted true plus its package resource and validated binding digest. Arbitrary project/request/source/corpus/path/target values remain fenced data. Small/large delivery and existing pre/post integrity checks preserve this complete captured prefix and data; no engine or policy behavior changes.
 
