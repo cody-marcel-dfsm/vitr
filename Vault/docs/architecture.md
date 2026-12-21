@@ -254,3 +254,12 @@ decision for each assignment. The Codex adapter owns isolated attempt directorie
 packet navigation, progress framing and process time remaining. Delivery owns the package
 reader and validates all bound bytes around each attempt. A continuation receives exactly the
 same candidate, inputs and permissions. An incomplete assessment cannot create a receipt.
+
+### Revalidating completed cohort observations
+
+The steps module owns the private contract in the review-process design under
+Revalidating completed cohort observations. A split native Codex INCOMPLETE run
+retains exact assignment and answer hashes. A fresh matching reviewer receives
+at most one 8192-byte untrusted packet from the newest eligible run per cohort.
+Missing or inconsistent evidence is omitted. Independent assessment, open
+findings, timing, validation and whole-candidate decision remain mandatory.

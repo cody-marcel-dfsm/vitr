@@ -1,0 +1,141 @@
+{
+  "acceptance": [
+    {
+      "criterion": "A split native Codex review ending INCOMPLETE records bounded observations for fully completed cohorts, with deterministic bindings to all assignment inputs specified in the proposal.",
+      "id": "A1"
+    },
+    {
+      "criterion": "A fresh matching native Codex review delivers at most one observation packet per cohort as untrusted data alongside normal history, findings and the complete fresh assignment.",
+      "id": "A2"
+    },
+    {
+      "criterion": "Changed inputs, missing evidence, malformed or inconsistent records and tampering prevent packet delivery while fresh assessment proceeds.",
+      "id": "A3"
+    },
+    {
+      "criterion": "Every cohort independently verifies applicable observations, investigates disagreements and remaining obligations, and contributes to a fresh whole-candidate decision under existing deadline and finding reconciliation rules.",
+      "id": "A4"
+    },
+    {
+      "criterion": "MCP, other engines, public JSON contracts, request identity and approval rules remain unchanged. Package version advances to 0.0.22.",
+      "id": "A5"
+    },
+    {
+      "criterion": "The architecture and review-process design document the binding, bounds, eligibility, selection, trust boundary and failure behavior.",
+      "id": "A6"
+    }
+  ],
+  "base": "e74422e8919737168676ffd5e460db31dbb385b4",
+  "change_class": "feature",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "reviewer-isolation",
+      "determinism-contract"
+    ]
+  },
+  "data_types": [
+    "Private native run-record cohort observation packet",
+    "Private deterministic assignment binding"
+  ],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "Oversized observations remain bounded and cannot imply complete coverage.",
+        "Findings remain available when observation packets are omitted or truncated."
+      ],
+      "affected_paths": [
+        "src/vitr/steps.py",
+        "Vault/docs/design/review-process.md"
+      ],
+      "id": "F001",
+      "kind": "requirement_gap",
+      "origin": "initial",
+      "reproduction": "The proposal's Recommended change leaves the size and contents of a bounded packet unspecified. Review-process.md, Request identity and Subject attribution distinguish observations from coverage authority.",
+      "required_behavior": "Specify the private packet fields, byte limits, deterministic handling of oversized observations and references, and explicit residual-work treatment in Vault/docs/design/review-process.md. Preserve findings independently of packet truncation.",
+      "risk": "high",
+      "state": "open",
+      "summary": "The proposal names bounded observations and checked references without defining their representation, limits or truncation semantics."
+    },
+    {
+      "acceptance_checks": [
+        "Changing each bound input invalidates the packet.",
+        "Changing only attempt history or random delimiters preserves matching.",
+        "Corrupt, ambiguous and inconsistent records yield no packet."
+      ],
+      "affected_paths": [
+        "src/vitr/steps.py",
+        "Vault/docs/design/review-process.md",
+        "Vault/docs/architecture.md"
+      ],
+      "id": "F002",
+      "kind": "requirement_gap",
+      "origin": "initial",
+      "reproduction": "Recommended change requires deterministic binding and tamper omission. Review-process.md, Request identity and Prompt delivery require fresh assessment and preserved trust boundaries. steps.py constructs cohort prompts and stores run results separately.",
+      "required_behavior": "Define canonical binding inputs and serialization, exclusion of changing history and random fences, record integrity verification, cohort identity and deterministic selection among matching records in Vault/docs/design/review-process.md. Keep these bindings private and separate from request identity.",
+      "risk": "high",
+      "state": "open",
+      "summary": "The exact binding lists input categories but leaves canonicalization and record authentication unspecified, including which history-derived fields are excluded."
+    },
+    {
+      "acceptance_checks": [
+        "Design identifies governing passages and describes eligibility, fresh revalidation and all omission paths.",
+        "A new review receives its own deadline; within-review continuation retains the original deadline."
+      ],
+      "affected_paths": [
+        "Vault/docs/design/review-process.md",
+        "Vault/docs/architecture.md"
+      ],
+      "id": "F003",
+      "kind": "requirement_gap",
+      "origin": "initial",
+      "reproduction": "Recommended change cites Constitution 3–8 and decision 0002. Constitution, Governance of changes to Vitr, principle 3 requires contract-first design. Review-process.md, Delta review, Engines and Prompt delivery define fresh assignment, deadline and data handling.",
+      "required_behavior": "Cite and amend the applicable sections of Vault/docs/design/review-process.md with the private retry observation contract, explaining how it preserves fresh independent decisions and existing native Codex continuation semantics.",
+      "risk": "high",
+      "state": "open",
+      "summary": "The proposal omits the explicit governing review-process passages required for contract-first design."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0002-fresh-assessment-and-repeats.md",
+    "Vault/docs/decisions/0003-reviews-bind-to-code.md",
+    "Vault/docs/decisions/0011-bounded-review-input-transport.md",
+    "Vault/docs/decisions/0013-every-reviewer-answer-decides.md"
+  ],
+  "scope": [
+    "src/vitr/steps.py",
+    "src/vitr/__init__.py",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "tests/test_codex_completion.py"
+  ],
+  "seal": "41e1e334f536e705cf07d29855253377f42f962e6ef5fade808943e45757fa19",
+  "stamp": {
+    "engine": "codex",
+    "model": "gpt-6-luna",
+    "time": "2026-12-21T05:29:06Z",
+    "vitr": "0.0.21"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Exercise genuine split retries, binding invalidation and tampering, missing evidence, preserved findings, independent disagreement and whole-review decisions. Check that both design documents describe the implemented private contract, including bounds, eligibility, selection, trust boundaries and omission behavior.",
+      "target": "tests/test_codex_completion.py"
+    }
+  ],
+  "title": "Carry bounded cohort observations into fresh native Codex reviews",
+  "verdict": "APPROVED"
+}

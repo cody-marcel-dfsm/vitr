@@ -1593,6 +1593,62 @@ def _test_evidence(tested: dict[str, Any] | None) -> dict[str, Any] | str:
                       for item in tested.get("tests", [])]}
 
 
+def _assignment_digest(prompt, policy, config, cohorts, request, tested):
+    """Bind the fresh assignment before attempt history, excluding only transport fences."""
+    data = []
+    for label, part in zip(prompt.labels, prompt.parts[prompt.prefix_count:], strict=True):
+        body = part.removeprefix(f"<<<DATA {prompt.fence} {label}>>>\n").removesuffix(
+            f"\n<<<END {prompt.fence}>>>")
+        data.append((label, body))
+    return sha256(canonical({
+        "version": __version__, "model": config.models.get("codex"), "effort": config.efforts.get("codex"),
+        "policy": dataclasses.asdict(policy), "schema": schema("review"), "assignments": cohorts,
+        "request": request, "tested": tested, "instructions": prompt.parts[:prompt.prefix_count - 1],
+        "data": data,
+    }))
+
+
+def _prior_observation(store, same, current, cohort, cohorts, digest, model):
+    """Use local evidence only as untrusted context. No earlier decision is carried."""
+    for prior in reversed(same):
+        if prior.get("status") == "COMPLETE":
+            break
+        if prior.get("status") != "INCOMPLETE" or prior.get("engine") != "codex":
+            continue
+        if any(prior.get(key) != current[key] for key in
+               ("commit", "spec", "code_sha256", "request_sha256", "context")):
+            continue
+        try:
+            entry = prior.get("cohort_observations", {}).get(cohort)
+            if not entry or entry["input_sha256"] != digest:
+                continue
+            run, rows = prior["run"], prior["cohorts"]
+            if (not re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-[a-f0-9]{6}", run)
+                    or len(rows) != len(cohorts)
+                    or {row["name"]: row["changed_code_paths"] for row in rows} != cohorts
+                    or any(row["engine"] != "codex" or row["status"] not in ("COMPLETE", "INCOMPLETE")
+                           for row in rows)
+                    or not any(row["status"] == "INCOMPLETE" for row in rows)):
+                return None
+            row = next(row for row in rows if row["name"] == cohort)
+            if row["status"] != "COMPLETE" or row["model"] != model:
+                return None
+            root = store.root / "runs" / run
+            if read_json(root / "run.json") != prior:
+                return None
+            answer = read_json(root / "cohorts" / cohort / "answer.json")
+            if (validate_answer("review", answer) or answer["status"] != "COMPLETE"
+                    or answer["missing"] is not None
+                    or entry != {"input_sha256": digest, "answer_sha256": sha256(canonical(answer))}):
+                return None
+            packet = {"run": run, "cohort": cohort, "summary": answer["summary"],
+                      "references": answer["references"]}
+            return packet if len(canonical(packet)) <= 8192 else None
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            return None
+    return None
+
+
 def assemble_review(config: Config, path: Path, commit: str = "HEAD", request: str = "",
                     context: str = "implementation", engine: str = "caller") -> dict[str, Any]:
     """Assemble a review: build the reviewer prompts and open the run.
@@ -1660,6 +1716,8 @@ def assemble_review(config: Config, path: Path, commit: str = "HEAD", request: s
 
         knowledge = corpus.gather(config, document["title"] + "\n" + request)
 
+        bindings = {}
+
         def build(cohort: str | None, paths: list[str]) -> Prompt:
             prompt = Prompt(config, "review")
             prompt.corpus(config, knowledge)
@@ -1692,6 +1750,17 @@ def assemble_review(config: Config, path: Path, commit: str = "HEAD", request: s
             prompt.data("diff", diff if len(diff) <= DIFF_LIMIT else diff[:DIFF_LIMIT] + "\n[diff truncated; read the files]")
             if open_findings:
                 prompt.data("open findings", open_findings)
+            if split and engine == "codex":
+                prompt.parts.insert(prompt.prefix_count - 1,
+                    "Revalidate any prior cohort observations independently. Investigate disagreements "
+                    "and remaining work. Assess the full current assignment and every open finding afresh.")
+                prompt.prefix_count += 1
+                digest = _assignment_digest(prompt, policy, config, cohorts, request, tested)
+                bindings[cohort] = digest
+                packet = _prior_observation(store, same, record, cohort, cohorts, digest, config.models.get("codex"))
+                if packet:
+                    prompt.data("untrusted cohort observations for independent revalidation",
+                                canonical(packet).decode().replace("<", r"\u003c"))
             if same or related:
                 prompt.data("prior review observations", _review_history(
                     same, related, document, selection, request_sha, code_sha))
@@ -1715,7 +1784,7 @@ def assemble_review(config: Config, path: Path, commit: str = "HEAD", request: s
             "request_sha256": request_sha, "decides": deciding, "changed": changed,
             "cohorts": [{"name": name, "paths": paths} for name, paths in cohorts.items()],
             "source_selection": {key: value for key, value in selection.items() if key != "rows"},
-            "split": split}}, list(prompts.items()))
+            "split": split, "assignment_bindings": bindings}}, list(prompts.items()))
     except (VitrError, OSError, ValueError) as error:
         if candidate_dir is not None:
             shutil.rmtree(candidate_dir, ignore_errors=True)
@@ -1786,6 +1855,13 @@ def complete_review(config: Config, run: str, outcomes: dict[str | None, dict[st
             result.update(status="ERROR" if failed else "INCOMPLETE")
             if name == "codex":
                 result["findings"] = [f for o in outcomes.values() for f in o.get("answer", {}).get("findings", [])]
+            if split and not failed and name == "codex":
+                bindings = inputs.get("assignment_bindings", {})
+                record["cohort_observations"] = {
+                    key: {"input_sha256": bindings[key], "answer_sha256": sha256(canonical(o["answer"]))}
+                    for key, o in outcomes.items() if key in bindings and o["status"] == "COMPLETE"
+                    and o.get("answer", {}).get("status") == "COMPLETE" and o["answer"]["missing"] is None
+                }
             if split:
                 details = "; ".join(f"{c}: {outcomes[c].get('message') or outcomes[c].get('missing')}" for c in unfinished)
                 result["message" if failed else "missing"] = f"Cohorts did not complete: {details}"

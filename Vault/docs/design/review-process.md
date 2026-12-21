@@ -981,3 +981,35 @@ profile/runtime roots, sandbox, time/output limits and cleanup. Their closed chi
 and descriptor set omit the facts locator/FD. Ordinary runners and source-observer descendants
 are the initial consumers; no strict-actor metadata-slot extension is provided. Existing public
 result, receipt and specification versions are unchanged.
+
+### Revalidating completed cohort observations
+
+This private contract refines Request identity (Subject attribution), Delta review,
+Engines and Prompt delivery under Constitution 3–8 and decision 0002. A fresh
+native Codex split review has its own deadline. Its isolated continuation retains
+that same deadline. Each reviewer independently checks every assigned obligation,
+including findings, disagreements, remaining work and any earlier observations.
+The complete candidate requires all current decisions. A prior result has no vote.
+
+Only a split INCOMPLETE native Codex run records observations for its COMPLETE
+cohorts with null missing. Each private run entry identifies the cohort by name
+and contains input and answer SHA-256 digests. The input hashes canonical sorted
+compact UTF-8 JSON of the package version, configured model and effort, context
+policy, answer schema, complete assignment map, full test record, literal request
+and the ordered trusted instructions and labelled data through open findings.
+These bind the candidate commit, spec, selection, diff, authority and retrieved
+text. Random fence markers, the fence explanation and changing attempt history
+are excluded. The digest is separate from request identity.
+
+Scan identical requests newest first by run identifier. Require matching native
+context, commit, spec, code and request, exact assignment rows, an incomplete
+sibling and one matching completed row. Reopen the recorded cohort answer and
+check its canonical hash, shape, completion and null missing. Local hashes detect
+inconsistency within the existing trusted run store. They grant no authority.
+For the newest eligible match send only run, cohort, summary and references
+inside one untrusted data fence with explicit independent revalidation guidance.
+Omit the entire packet above 8192 canonical UTF-8 bytes, without clipping.
+Missing, invalid, ambiguous or inconsistent evidence supplies no coverage.
+The full assignment and ordinary history, including all findings, remain
+independent. A completed review supersedes older observations. Other engines,
+MCP and unsplit reviews retain their existing contract.

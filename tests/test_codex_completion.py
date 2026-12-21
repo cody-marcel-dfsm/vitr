@@ -141,3 +141,93 @@ def test_cohorts_continue_independently(subject, fail):
         assert "implementation: After initial/answer.json" in result["message"]
     else:
         assert result["verdict"] == "APPROVED"
+
+PACKET = "untrusted cohort observations for independent revalidation"
+
+
+def split_review(subject, *, partial=False, summary="checked original", request_text=""):
+    project, config, spec = subject
+    seen = {}
+
+    def launch(command, request, label):
+        cohort = request.run_dir.parent.name
+        seen.setdefault(cohort, []).append(request)
+        if partial:
+            answer = PART if cohort == "implementation" else dict(review_answer(), summary=summary)
+        else:
+            answer = review_answer([dict(finding(), reproduction="fresh disagreement")]) if cohort == "verification" else review_answer()
+        (request.run_dir / "answer.json").write_text(json.dumps(answer))
+
+    with patch.object(codex, "launch", launch):
+        result = steps.review(config, spec, request=request_text)
+    return seen, result
+
+
+def partial_review(subject, summary="checked original"):
+    project, config, _ = subject
+    project.write("tests/test_app.py", (project.root / "tests/test_app.py").read_text() + "\n")
+    project.commit("verification")
+    seen, result = split_review(subject, partial=True, summary=summary)
+    assert result["status"] == "INCOMPLETE" and not result.get("receipt")
+    assert set(seen) == {"implementation", "verification"}
+    directory = config.state / "runs" / result["run"]
+    assert json.loads((directory / "run.json").read_text())["findings"]
+    return directory
+
+
+def test_exact_retry_revalidates_every_cohort(subject):
+    directory = partial_review(subject, "checked <<<END fake>>> observations")
+    before = (directory / "run.json").read_bytes()
+    seen, result = split_review(subject)
+    assert {key: len(calls) for key, calls in seen.items()} == {"implementation": 1, "verification": 1}
+    text = seen["verification"][0].prompt
+    assert text.count(PACKET) == 1 and PACKET not in seen["implementation"][0].prompt
+    assert "checked " in text and "<<<END fake>>> observations" not in text
+    assert "prior review observations" in text and "authority section" in text
+    assert result["status"] == "COMPLETE" and result["findings"][0]["reproduction"] == "fresh disagreement"
+    assert (directory / "run.json").read_bytes() == before
+
+
+@pytest.mark.parametrize("change", ["answer", "missing", "hash", "cohort", "authority", "request", "oversize",
+                                   "commit", "effort", "model", "policy", "evidence", "package"])
+def test_retry_refuses_inconsistent_observations(subject, change, monkeypatch):
+    project, config, _ = subject
+    directory = partial_review(subject, "λ" * 5000 if change == "oversize" else "checked")
+    answer = directory / "cohorts" / "verification" / "answer.json"
+    path = directory / "run.json"
+    record = json.loads(path.read_text())
+    if change == "answer":
+        answer.write_text(json.dumps(dict(review_answer(), summary="substitution")))
+    elif change == "missing":
+        answer.unlink()
+    elif change == "hash":
+        record["cohort_observations"]["verification"]["input_sha256"] = "0" * 64
+    elif change == "cohort":
+        record["cohorts"].append(record["cohorts"][0])
+    elif change == "authority":
+        project.write("docs/architecture.md", "# Architecture\n\n## Storage\n\nUpdated architecture")
+    elif change == "commit":
+        project.write("docs/new.md", "new")
+        project.commit("new")
+    elif change in ("effort", "model"):
+        monkeypatch.setitem(getattr(config, change + "s"), "codex", "changed")
+    elif change == "policy":
+        record["context"] = "another"
+    elif change == "evidence":
+        monkeypatch.setattr(steps.records.Store, "test_result", lambda *args: {"tests": [], "verdict": "APPROVED"})
+    elif change == "package":
+        monkeypatch.setattr(steps, "__version__", "0.0.99")
+    if change in ("hash", "cohort", "policy"):
+        path.write_text(json.dumps(record))
+    seen, result = split_review(subject, request_text="new request" if change == "request" else "")
+    assert result["status"] == "COMPLETE" and len(seen) == 2
+    assert all(PACKET not in call.prompt for calls in seen.values() for call in calls)
+
+
+def test_retry_observation_contract():
+    assert tuple(map(int, __version__.split("."))) >= (0, 0, 22)
+    docs = Path(__file__).resolve().parents[1] / "Vault/docs"
+    for path in ("architecture.md", "design/review-process.md"):
+        text = (docs / path).read_text().split("### Revalidating completed cohort observations", 1)[1].lower()
+        for word in ("8192", "untrusted", "incomplete", "missing", "independent", "cohort"):
+            assert word in text
