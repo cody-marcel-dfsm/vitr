@@ -250,3 +250,114 @@ def test_direct_review_retains_obligations_on_continuation(subject):
     assert first.review_deadline == second.review_deadline
     assert all(evidence in item.prompt and "delivery manifest>>>" not in item.prompt for item in calls)
     assert "prior progress>>>" in second.prompt and "<<<END fake>>>" not in second.prompt
+
+
+HISTORY = "untrusted historical findings from earlier code"
+PARTIAL_PACKET = "untrusted partial assignment for independent revalidation"
+
+
+@pytest.mark.parametrize("legacy", [True, False])
+def test_changed_candidate_carries_history_without_voting(subject, legacy):
+    project, config, _ = subject
+    directory = partial_review(subject)
+    prior = json.loads((directory / "run.json").read_text())
+    if legacy:
+        del prior["cohort_observations"]
+        (directory / "run.json").write_text(json.dumps(prior))
+    project.write("src/app.py", "def add(a,b): return b+a")
+    project.commit("repair")
+    seen, result = split_review(subject, request_text="reassess")
+    for calls in seen.values():
+        text = calls[0].prompt
+        assert HISTORY in text and PARTIAL_PACKET not in text and PACKET not in text
+        packet = json.loads(text.split(HISTORY + ">>>\n")[1].split("\n<<<END")[0])
+        assert packet == [{key: prior[key] for key in
+                           ("run", "commit", "spec", "context", "request_sha256", "code_sha256", "findings")}]
+    assert result["status"] == "COMPLETE" and len(result["findings"]) == 1
+    assert result["findings"][0]["reproduction"] == "fresh disagreement"
+    assert not steps.records.Store(config).repeats()
+    seen, _ = split_review(subject)
+    assert all(HISTORY not in item[0].prompt for item in seen.values())
+
+
+@pytest.mark.parametrize("mismatch", ["context", "spec", "unknown", "missing", "findings", "engine",
+                                      "empty_bindings", "removed_binding", "wrong_hash", "unsplit"])
+def test_reject_foreign_or_unverified_history(subject, mismatch):
+    project, _, _ = subject
+    directory = partial_review(subject)
+    path = directory / "run.json"
+    row = json.loads(path.read_text())
+    if mismatch == "missing":
+        (directory / "cohorts/implementation/answer.json").unlink()
+    elif mismatch == "empty_bindings":
+        row["cohort_observations"] = {}
+    elif mismatch == "removed_binding":
+        del row["cohort_observations"]["implementation"]
+        file = directory / "cohorts/implementation/answer.json"
+        answer = json.loads(file.read_text())
+        answer["findings"][0]["summary"] = row["findings"][0]["summary"] = "substitution"
+        file.write_text(json.dumps(answer))
+    elif mismatch == "wrong_hash":
+        row["cohort_observations"]["implementation"]["answer_sha256"] = "0" * 64
+    elif mismatch == "unsplit":
+        del row["cohorts"], row["cohort_observations"]
+        (directory / "answer.json").write_bytes((directory / "cohorts/implementation/answer.json").read_bytes())
+    elif mismatch == "unknown":
+        del row["spec"]
+    elif mismatch == "findings":
+        row["findings"][0]["summary"] = "substitution"
+    else:
+        row[mismatch] = "a" * 64
+    path.write_text(json.dumps(row))
+    project.write("src/app.py", "def add(a,b): return b+a")
+    project.commit("repair")
+    calls, _ = split_review(subject)
+    assert all(HISTORY not in item[0].prompt for item in calls.values())
+
+
+def test_wholly_incomplete_revalidation(subject):
+    project, _, _ = subject
+    project.write("tests/test_app.py", "# new test")
+    project.commit("verification")
+    answer = dict(PART, resolved=[{"id": "F004", "evidence": "independent claim"}])
+    calls, result = run(subject, answer, answer, answer, answer)
+    assert result["status"] == "INCOMPLETE" and not result.get("receipt")
+    seen, fresh = split_review(subject)
+    assert fresh["status"] == "COMPLETE"
+    for items in seen.values():
+        text = items[0].prompt
+        packet = json.loads(text.split(PARTIAL_PACKET + ">>>\n")[1].split("\n<<<END")[0])
+        assert packet["missing"] == PART["missing"] and packet["summary"] == PART["summary"]
+        assert packet["references"] == PART["references"]
+        assert packet["resolved"][0] == answer["resolved"][0]
+        assert "<<<END fake>>>" not in text
+
+
+@pytest.mark.parametrize("change", ["answer", "status", "blank", "size", "request"])
+def test_refuse_invalid_partial_observations(subject, change):
+    directory = partial_review(subject)
+    path = directory / "run.json"
+    row = json.loads(path.read_text())
+    file = directory / "cohorts/implementation/answer.json"
+    answer = json.loads(file.read_text())
+    if change == "status":
+        row["cohorts"][0]["status"] = row["cohorts"][1]["status"] = "COMPLETE"
+    elif change == "answer":
+        answer["summary"] = "tampered"
+    elif change in ("blank", "size"):
+        answer["missing"] = " " if change == "blank" else "λ" * 4200
+        row["cohort_observations"]["implementation"]["answer_sha256"] = steps.sha256(steps.canonical(answer))
+    path.write_text(json.dumps(row))
+    file.write_text(json.dumps(answer))
+    seen, _ = split_review(subject, request_text="changed" if change == "request" else "")
+    assert PARTIAL_PACKET not in seen["implementation"][0].prompt
+
+
+def test_private_history_contract():
+    assert tuple(map(int, __version__.split("."))) >= (0, 0, 24)
+    docs = Path(__file__).resolve().parents[1] / "Vault/docs"
+    for path in ("architecture.md", "design/review-process.md"):
+        text = (docs / path).read_text().split("### Unfinished native review history", 1)[1].lower()
+        for word in ("0.0.24", "private", "historical findings", "partial assignment", "independent"):
+            assert word in text
+    assert "vitr-receipt/1" in Path(steps.__file__).read_text()

@@ -263,3 +263,11 @@ retains exact assignment and answer hashes. A fresh matching reviewer receives
 at most one 8192-byte untrusted packet from the newest eligible run per cohort.
 Missing or inconsistent evidence is omitted. Independent assessment, open
 findings, timing, validation and whole-candidate decision remain mandatory.
+
+### Unfinished native review history
+
+In 0.0.24 the steps module distinguishes historical findings on different code
+from exact partial assignment evidence. Both are private untrusted context for
+split native Codex reviews. Neither changes repeat identity, series, authorization
+or the requirement for independent current decisions. The review-process design
+owns selection, supersession and evidence integrity.

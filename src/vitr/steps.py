@@ -1608,6 +1608,81 @@ def _assignment_digest(prompt, policy, config, cohorts, request, tested):
     }))
 
 
+def _observation_status(answer):
+    if answer.get("status") == "COMPLETE" and answer.get("missing") is None:
+        return "COMPLETE"
+    missing = answer.get("missing")
+    if answer.get("status") == "INCOMPLETE" and isinstance(missing, str) and missing.strip():
+        return "INCOMPLETE"
+    return None
+
+
+def _unsettled_history(store, current):
+    """Private context only. Same-code related records and repeat identity stay separate."""
+    history = []
+    for prior in reversed(store.runs("review")):
+        if prior.get("spec") != current["spec"] or prior.get("context") != current["context"]:
+            continue
+        if prior.get("status") == "COMPLETE":
+            break
+        if prior.get("status") != "INCOMPLETE" or prior.get("engine") != "codex":
+            continue
+        history.append(prior)
+    return history
+
+
+def _historical_findings(store, history, code_sha):
+    """Recover pre-binding findings by checking the original per-assignment answers."""
+    observations = []
+    for prior in reversed(history):
+        if not prior.get("findings") or prior.get("code_sha256") == code_sha:
+            continue
+        try:
+            run = prior["run"]
+            if (not re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-[a-f0-9]{6}", run)
+                    or not re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", prior["commit"])
+                    or not all(re.fullmatch(r"[a-f0-9]{64}", prior[key])
+                               for key in ("code_sha256", "request_sha256"))):
+                continue
+            root = store.root / "runs" / run
+            if root.resolve() != store.root.resolve() / "runs" / run or (root / "run.json").is_symlink():
+                continue
+            if read_json(root / "run.json") != prior:
+                continue
+            rows = prior.get("cohorts", [])
+            if not isinstance(rows, list) or len(rows) < 2:
+                continue
+            names = [row["name"] for row in rows]
+            if (len(set(names)) != len(names)
+                    or not all(re.fullmatch(r"[A-Za-z0-9_-]+", name) for name in names)
+                    or not all(row["engine"] == "codex" for row in rows)):
+                continue
+            paths = [root / "cohorts" / name / "answer.json" for name in names]
+            if any(path.resolve() != store.root.resolve() / path.relative_to(store.root)
+                   for path in paths + [root / "run.json"]):
+                continue
+            answers = [read_json(path) for path in paths]
+            if (any(validate_answer("review", answer) for answer in answers)
+                    or [_observation_status(answer) for answer in answers] != [row["status"] for row in rows]
+                    or not any(answer["status"] == "INCOMPLETE" for answer in answers)
+                    or prior["findings"] != [f for answer in answers for f in answer["findings"]]):
+                continue
+            if "cohort_observations" in prior:
+                bindings = prior["cohort_observations"]
+                if not isinstance(bindings, dict) or set(bindings) != set(names):
+                    continue
+                if any(not re.fullmatch(r"[0-9a-f]{64}", bindings[name]["input_sha256"])
+                       or bindings[name] != {"input_sha256": bindings[name]["input_sha256"],
+                                             "answer_sha256": sha256(canonical(answer))}
+                       for name, answer in zip(names, answers)):
+                    continue
+            observations.append({key: prior[key] for key in (
+                "run", "commit", "spec", "context", "request_sha256", "code_sha256", "findings")})
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError):
+            continue
+    return observations
+
+
 def _prior_observation(store, same, current, cohort, cohorts, digest, model):
     """Use local evidence only as untrusted context. No earlier decision is carried."""
     for prior in reversed(same):
@@ -1631,18 +1706,18 @@ def _prior_observation(store, same, current, cohort, cohorts, digest, model):
                     or not any(row["status"] == "INCOMPLETE" for row in rows)):
                 return None
             row = next(row for row in rows if row["name"] == cohort)
-            if row["status"] != "COMPLETE" or row["model"] != model:
+            if row["model"] != model:
                 return None
             root = store.root / "runs" / run
             if read_json(root / "run.json") != prior:
                 return None
             answer = read_json(root / "cohorts" / cohort / "answer.json")
-            if (validate_answer("review", answer) or answer["status"] != "COMPLETE"
-                    or answer["missing"] is not None
+            if (validate_answer("review", answer) or _observation_status(answer) != row["status"]
                     or entry != {"input_sha256": digest, "answer_sha256": sha256(canonical(answer))}):
                 return None
             packet = {"run": run, "cohort": cohort, "summary": answer["summary"],
-                      "references": answer["references"]}
+                      "references": answer["references"], "missing": answer["missing"],
+                      "resolved": answer["resolved"]}
             return packet if len(canonical(packet)) <= 8192 else None
         except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
             return None
@@ -1717,6 +1792,10 @@ def assemble_review(config: Config, path: Path, commit: str = "HEAD", request: s
         knowledge = corpus.gather(config, document["title"] + "\n" + request)
 
         bindings = {}
+        if split and engine == "codex":
+            history = _unsettled_history(store, record)
+            historical = _historical_findings(store, history, code_sha)
+            matching = [item for item in reversed(history) if item.get("request_sha256") == request_sha]
 
         def build(cohort: str | None, paths: list[str]) -> Prompt:
             prompt = Prompt(config, "review")
@@ -1753,13 +1832,20 @@ def assemble_review(config: Config, path: Path, commit: str = "HEAD", request: s
             if split and engine == "codex":
                 prompt.parts.insert(prompt.prefix_count - 1,
                     "Revalidate any prior cohort observations independently. Investigate disagreements "
-                    "and remaining work. Assess the full current assignment and every open finding afresh.")
+                    "and remaining work. Historical findings come from different code and resolution "
+                    "claims are provisional. Check each against current source and report remaining "
+                    "defects independently. Assess the full current assignment and every open finding afresh.")
                 prompt.prefix_count += 1
                 digest = _assignment_digest(prompt, policy, config, cohorts, request, tested)
                 bindings[cohort] = digest
-                packet = _prior_observation(store, same, record, cohort, cohorts, digest, config.models.get("codex"))
+                if historical:
+                    prompt.data("untrusted historical findings from earlier code",
+                                canonical(historical).decode().replace("<", r"\u003c"))
+                packet = _prior_observation(store, matching, record, cohort, cohorts, digest, config.models.get("codex"))
                 if packet:
-                    prompt.data("untrusted cohort observations for independent revalidation",
+                    label = ("untrusted partial assignment for independent revalidation" if packet["missing"]
+                             else "untrusted cohort observations for independent revalidation")
+                    prompt.data(label,
                                 canonical(packet).decode().replace("<", r"\u003c"))
             if same or related:
                 prompt.data("prior review observations", _review_history(
@@ -1859,8 +1945,7 @@ def complete_review(config: Config, run: str, outcomes: dict[str | None, dict[st
                 bindings = inputs.get("assignment_bindings", {})
                 record["cohort_observations"] = {
                     key: {"input_sha256": bindings[key], "answer_sha256": sha256(canonical(o["answer"]))}
-                    for key, o in outcomes.items() if key in bindings and o["status"] == "COMPLETE"
-                    and o.get("answer", {}).get("status") == "COMPLETE" and o["answer"]["missing"] is None
+                    for key, o in outcomes.items() if key in bindings and o["status"] == _observation_status(o.get("answer", {}))
                 }
             if split:
                 details = "; ".join(f"{c}: {outcomes[c].get('message') or outcomes[c].get('missing')}" for c in unfinished)

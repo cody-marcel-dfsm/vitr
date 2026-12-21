@@ -1004,8 +1004,9 @@ that same deadline. Each reviewer independently checks every assigned obligation
 including findings, disagreements, remaining work and any earlier observations.
 The complete candidate requires all current decisions. A prior result has no vote.
 
-Only a split INCOMPLETE native Codex run records observations for its COMPLETE
-cohorts with null missing. Each private run entry identifies the cohort by name
+A split INCOMPLETE native Codex run records observations for its COMPLETE
+cohorts with null missing and, from 0.0.24, its INCOMPLETE cohorts with
+explicit nonblank missing work. Each private run entry identifies the cohort by name
 and contains input and answer SHA-256 digests. The input hashes canonical sorted
 compact UTF-8 JSON of the package version, configured model and effort, context
 policy, answer schema, complete assignment map, full test record, literal request
@@ -1016,13 +1017,41 @@ are excluded. The digest is separate from request identity.
 
 Scan identical requests newest first by run identifier. Require matching native
 context, commit, spec, code and request, exact assignment rows, an incomplete
-sibling and one matching completed row. Reopen the recorded cohort answer and
-check its canonical hash, shape, completion and null missing. Local hashes detect
+row and one matching assignment row. Reopen the recorded cohort answer and
+check its canonical hash, shape, status and corresponding missing-work rule. Local hashes detect
 inconsistency within the existing trusted run store. They grant no authority.
-For the newest eligible match send only run, cohort, summary and references
+For the newest eligible match send only run, cohort, summary, references, missing and resolution claims
 inside one untrusted data fence with explicit independent revalidation guidance.
 Omit the entire packet above 8192 canonical UTF-8 bytes, without clipping.
 Missing, invalid, ambiguous or inconsistent evidence supplies no coverage.
 The full assignment and ordinary history, including all findings, remain
 independent. A completed review supersedes older observations. Other engines,
 MCP and unsplit reviews retain their existing contract.
+
+### Unfinished native review history
+
+Version 0.0.24 adds private context only to split native Codex reviews.
+Within the exact current seal and policy context, scan in reverse run ID
+order up to the newest COMPLETE review. A completed review supersedes prior
+partial assignment evidence even if its request differs. Apply the exact
+matching checks above to eligible incomplete Codex runs. Label partial
+evidence separately and treat all resolutions as claims to independently
+check. A partial answer carries no vote. Every cohort must finish anew.
+
+Separately deliver historical findings from those incomplete split runs with
+different code digests, in original run order. Attribute each original
+finding list to its run ID, commit, seal, context, request and code digests.
+Check canonical identity shapes and reopen each recorded run and original
+assignment answer. Require exact agreement of status, valid answer schemas,
+and aggregate finding contents in recorded order. Missing or inconsistent
+records contribute no historical evidence. Require at least two distinct
+cohorts. When binding metadata exists require exactly one binding per cohort,
+well-formed input digests and matching answer digests. Only older split runs
+without that field use the original-answer comparison alone. It provides no authority over the
+series. Preserve same-code history and repeat detection unchanged.
+
+Escape opening angle brackets in canonical JSON and fence historical findings
+as untrusted data after assignment hashing. The reviewer independently traces
+current applicability. No automatic adoption of historical IDs, resolutions,
+coverage, or decisions occurs. All prior deadline, continuation, candidate
+identity, approval and public format contracts remain in force.

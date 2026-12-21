@@ -1,0 +1,126 @@
+{
+  "acceptance": [
+    {
+      "criterion": "Native Codex source reviews receive separately attributed original findings from earlier incomplete runs on the same exact seal and context with different code, since the latest completed review.",
+      "id": "A1"
+    },
+    {
+      "criterion": "Each retained finding preserves its originating run, commit, request and code identities and remains subject to independent reassessment. Foreign, unknown, mismatched and superseded observations supply no selected obligations.",
+      "id": "A2"
+    },
+    {
+      "criterion": "Split native Codex incomplete runs retain private bindings for schema-valid incomplete answers with explicit missing work alongside completed answers.",
+      "id": "A3"
+    },
+    {
+      "criterion": "The newest eligible matching assignment supplies missing work, summary, references and resolution claims for independent revalidation, subject to existing exact binding checks and the 8192-byte canonical UTF-8 packet limit.",
+      "id": "A4"
+    },
+    {
+      "criterion": "Invalid, inconsistent, tampered, oversized or mismatched evidence supplies no coverage. Completed reviews supersede earlier evidence. No retained observation determines the current verdict or resolves findings automatically.",
+      "id": "A5"
+    },
+    {
+      "criterion": "Continuation, fresh assessment, series updates, repeat identity, deadlines, approval requirements and public JSON formats retain their existing behavior. Other engines, MCP and unsplit reviews retain their existing contracts.",
+      "id": "A6"
+    },
+    {
+      "criterion": "The architecture and review-process design document the private observation contracts and their authority boundaries. The package version advances to 0.0.24 without format-version changes.",
+      "id": "A7"
+    }
+  ],
+  "base": "5c2b85b86e080764b0b1043dee7e23e5c1d69dbc",
+  "change_class": "feature",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "reviewer-isolation",
+      "determinism-contract"
+    ]
+  },
+  "data_types": [
+    "Private attributed incomplete-source finding observations",
+    "Private cohort answer bindings and independently revalidated observation packets"
+  ],
+  "findings": [],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md#Request identity",
+    "Vault/docs/design/review-process.md#Delta review",
+    "Vault/docs/design/review-process.md#Revalidating completed cohort observations",
+    "Vault/docs/design/review-process.md#Findings",
+    "Vault/docs/decisions/0002-fresh-assessment-and-repeats.md",
+    "Vault/docs/decisions/0003-reviews-bind-to-code.md",
+    "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md",
+    "Vault/docs/decisions/0013-every-reviewer-answer-decides.md"
+  ],
+  "scope": [
+    "src/vitr/steps.py",
+    "src/vitr/__init__.py",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "tests/test_codex_completion.py"
+  ],
+  "seal": "d923af36ede4e48f678cf946b475a747cff4c2760a7d30443989f5d552a02cb7",
+  "stamp": {
+    "engine": "codex",
+    "model": "gpt-6-luna",
+    "time": "2026-12-21T17:57:10Z",
+    "vitr": "0.0.23"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Exercise changed-code recovery, exact subject/context selection, attribution, supersession and foreign isolation.",
+      "target": "tests/test_codex_completion.py"
+    },
+    {
+      "covers": [
+        "A3",
+        "A4"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Exercise mixed and wholly incomplete cohorts, exact input and answer binding, and retained packet contents.",
+      "target": "tests/test_codex_completion.py"
+    },
+    {
+      "covers": [
+        "A4",
+        "A5"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "Exercise tampering, invalid statuses, missing evidence, packet size boundaries, mismatches and supersession.",
+      "target": "tests/test_codex_completion.py"
+    },
+    {
+      "covers": [
+        "A5",
+        "A6"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "Verify nonvoting evidence, independent decisions, continuation and existing review isolation and timing behavior.",
+      "target": "tests/test_codex_completion.py"
+    },
+    {
+      "covers": [
+        "A7"
+      ],
+      "id": "T5",
+      "layer": "unit",
+      "purpose": "Verify the package version is 0.0.24, public format versions remain unchanged, and both governing documents describe the private observation contracts and independent decision authority.",
+      "target": "tests/test_codex_completion.py"
+    }
+  ],
+  "title": "Retain unfinished source observations across native reviews",
+  "verdict": "APPROVED"
+}
