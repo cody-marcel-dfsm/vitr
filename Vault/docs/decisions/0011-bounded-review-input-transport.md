@@ -25,3 +25,20 @@ Exact-prefix preservation applies to each captured assembled request and permits
 The accepted correction in `Vault/specs/align-required-delivery-with-fresh-delta-assessment.json` aligns delivery with the trusted active step and independently verified delta observations. The reviewer selects required current manifest pages in any order and may revisit them or leave irrelevant material unread. A prior cursor is an attributed location claim to verify, never coverage authority. The parent still validates every original byte before and after execution, including unread chunks; missing or modified data still fails before answer acceptance.
 
 The fresh reviewer assesses every required current source, dependency, authority, retrieval and configuration obligation. It independently establishes applicability before carrying prior unchanged observations, assesses changed or uncertain inputs, and reports genuine remaining gaps honestly. No cached verdict, automatic semantic coverage, blanket required-input exemption, new command or result format is introduced. Original candidate identity, fenced-data trust, complete integrity, bounded tools and independent current-candidate approval requirements remain intact. The governing [Prompt delivery](../design/review-process.md#prompt-delivery) and [Delta review](../design/review-process.md#delta-review) define the current workflow.
+
+## Native Codex review transport, 0.0.23
+
+The signed-in gpt-6-luna reviewer read markers throughout a direct synthetic
+input larger than 500 KiB. Mandatory material spread over many tool requests
+had repeatedly exhausted review turns. We therefore retain the verified files
+and deliver qualifying complete requests on stdin as specified in
+[Prompt delivery](../design/review-process.md#prompt-delivery). This measured
+choice applies to that model alone. Context and token capacity still depend
+on content. A failure receives the existing honest outcome, with no alternate
+launch or inferred coverage. We rejected clipping evidence, dropping mandatory
+authorities and treating continuation summaries as completed assessments.
+
+Record the exact commit, installed version, source and installed file identities,
+engine, model, native review run, prompt identity and actual result in the
+ignored qualification record Vault/tmp/direct-delivery/live-smoke.json before
+publication. Preserve this record separately from earlier transport evidence.

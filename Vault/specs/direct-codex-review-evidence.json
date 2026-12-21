@@ -1,0 +1,134 @@
+{
+  "acceptance": [
+    {
+      "criterion": "For native Codex source reviews using gpt-6-luna, deliver the complete assessment directly on stdin when its UTF-8 byte length is at most 786432, including fixed guidance, original framed prompt and any separately fenced continuation progress.",
+      "id": "A1"
+    },
+    {
+      "criterion": "Preserve complete original evidence, trusted guidance and untrusted progress boundaries in both attempts. Keep the same candidate, permissions, model, effort, schema and shared deadline, with independent assessment and existing finding reconciliation.",
+      "id": "A2"
+    },
+    {
+      "criterion": "Above the direct-delivery threshold retain indexed delivery. Preserve existing small requests, other models, stages and adapters. Neither path clips evidence, combines verdicts or substitutes engines on failure.",
+      "id": "A3"
+    },
+    {
+      "criterion": "Retain full pre-launch and post-return delivery integrity validation for bound requests, including direct delivery and continuation. Integrity failure returns ERROR without an approval receipt.",
+      "id": "A4"
+    },
+    {
+      "criterion": "Document the transport exception and its unchanged trust and identity contracts in the review process design and decision 0011. Set package version to 0.0.23 without changing public format versions.",
+      "id": "A5"
+    },
+    {
+      "criterion": "Record live qualification against the exact installed revision, package and file identities, configured model, native run ID and observed outcome before publication, following decision 0011.",
+      "id": "A6"
+    }
+  ],
+  "base": "039dfb8e04a3a746011368ddcfb5f008147df198",
+  "change_class": "feature",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "reviewer-isolation",
+      "determinism-contract"
+    ]
+  },
+  "data_types": [
+    "Internal native Codex assessment transport selection"
+  ],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "Verify live evidence identifies the installed candidate and actual native run.",
+        "Preserve existing independent source-review and publication requirements."
+      ],
+      "affected_paths": [
+        "Vault/docs/decisions/0011-bounded-review-input-transport.md",
+        "Vault/docs/design/review-process.md"
+      ],
+      "id": "F001",
+      "kind": "requirement_gap",
+      "origin": "initial",
+      "reproduction": "The proposal requires live verification before publication, while decision 0011 specifies separate evidence provenance. Unit targets alone cannot establish the live outcome.",
+      "required_behavior": "Carry decision 0011's live evidence requirements into the specification and record the exact revision, installed identities, engine/model, run ID and outcome through the existing qualification workflow.",
+      "risk": "high",
+      "state": "open",
+      "summary": "Define how live qualification evidence is recorded and verified for the exact installed revision."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0011-bounded-review-input-transport.md",
+    "Vault/docs/decisions/0012-reviewer-effort-medium.md",
+    "Vault/docs/decisions/0013-every-reviewer-answer-decides.md"
+  ],
+  "scope": [
+    "src/vitr/engines/codex.py",
+    "src/vitr/__init__.py",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0011-bounded-review-input-transport.md",
+    "tests/test_prompt_delivery.py",
+    "tests/test_codex_completion.py"
+  ],
+  "seal": "d645e5d0bb43be77d5a3d0683633ca6a42fe63ace8cb0845bc7e8a0e2450095c",
+  "stamp": {
+    "engine": "codex",
+    "model": "gpt-6-luna",
+    "time": "2026-12-21T17:15:53Z",
+    "vitr": "0.0.22"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3",
+        "A4"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Exercise direct and indexed delivery at byte boundaries with multibyte text, evidence framing, continuation progress, tampered artifacts and model/stage isolation.",
+      "target": "tests/test_prompt_delivery.py"
+    },
+    {
+      "covers": [
+        "A2",
+        "A3",
+        "A4",
+        "A5"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Verify both attempts, deadlines, finding retention, failure behavior and unchanged completion contracts.",
+      "target": "tests/test_codex_completion.py"
+    },
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "Run the full regression suite and confirm compatibility with existing adapters and public contracts.",
+      "target": "tests/"
+    },
+    {
+      "covers": [
+        "A6"
+      ],
+      "id": "T4",
+      "layer": "unit",
+      "purpose": "Verify deterministic transport behavior supporting the separately recorded live qualification required by decision 0011.",
+      "target": "tests/test_prompt_delivery.py"
+    }
+  ],
+  "title": "Deliver bounded native Codex source review evidence directly",
+  "verdict": "APPROVED"
+}

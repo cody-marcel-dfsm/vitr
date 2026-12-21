@@ -377,3 +377,56 @@ def test_native_review_command_from_candidate_and_continuation_integrity(tmp_pat
     monkeypatch.setattr(codex, "_run", lambda _: pytest.fail("invalid input launched"))
     with pytest.raises(EngineError):
         codex.run(request)
+
+
+@pytest.mark.parametrize("progress", [None, '{"summary":"observed data"}'])
+@pytest.mark.parametrize("excess", [0, 1])
+def test_direct_threshold_counts_complete_utf8_prompt(tmp_path, monkeypatch, progress, excess):
+    import time
+    _, request = built(tmp_path / "run")
+    request = replace(request, review_deadline=time.monotonic()+30, review_progress=progress,
+                      model="gpt-6-luna")
+    expected = codex._assessment_prompt(request, inline=True)
+    assert len(expected) < len(expected.encode())
+    monkeypatch.setattr(codex, "_DIRECT_REVIEW_BYTES", len(expected.encode()) - excess)
+    calls = []
+    monkeypatch.setattr(codex, "_run", lambda item: calls.append(item) or codex.EngineAnswer({}, item.model))
+    codex.run(request)
+    actual, = calls
+    assert (request.prompt in actual.prompt) == (excess == 0)
+    assert ("delivery manifest>>>" in actual.prompt) == (excess == 1)
+    assert actual.review_deadline == request.review_deadline
+    assert actual.cwd == request.cwd and actual.schema == request.schema
+    assert actual.delivery_sha256 == request.delivery_sha256
+    assert (actual.run_dir / "prompt.md").read_bytes() == actual.prompt.encode()
+    if progress:
+        assert actual.prompt.count(progress) == 1
+        assert "prior progress>>>" in actual.prompt
+
+
+@pytest.mark.parametrize("progress", [None, "{}"])
+def test_direct_review_integrity(tmp_path, monkeypatch, progress):
+    import time
+    _, request = built(tmp_path / "run")
+    request = replace(request, review_deadline=time.monotonic()+30, review_progress=progress,
+                      model="gpt-6-luna")
+    def mutate(item):
+        assert request.prompt in item.prompt
+        rewrite(next((request.run_dir / "delivery").glob("*.txt")), b"changed")
+    monkeypatch.setattr(codex, "_run", mutate)
+    with pytest.raises(EngineError):
+        codex.run(request)
+    monkeypatch.setattr(codex, "_run", lambda _: pytest.fail("invalid input launched"))
+    with pytest.raises(EngineError):
+        codex.run(request)
+
+
+def test_direct_review_transport_is_model_and_stage_specific(tmp_path, monkeypatch):
+    import time
+    _, request = built(tmp_path / "run")
+    calls = []
+    monkeypatch.setattr(codex, "_run", lambda item: calls.append(item) or codex.EngineAnswer({}, item.model))
+    codex.run(replace(request, model="gpt-6-luna"))
+    codex.run(replace(request, review_deadline=time.monotonic()+30))
+    assert len(calls) == 2
+    assert all("delivery manifest>>>" in item.prompt and request.prompt not in item.prompt for item in calls)

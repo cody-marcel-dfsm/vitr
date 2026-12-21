@@ -841,6 +841,19 @@ Configured interpreter launchers bind both selected file and observed native pro
 
 ## Prompt delivery
 
+For bound native Codex source reviews using gpt-6-luna, 0.0.23 adds a
+direct transport to [decision 0011](../decisions/0011-bounded-review-input-transport.md).
+Each attempt counts the exact UTF-8 bytes of its fixed guidance, unchanged
+original framed prompt and any separately fenced untrusted progress. Up to
+and including 786432 bytes, the reviewer receives that complete assessment on
+stdin. Larger attempts use the indexed reader described below. The initial
+attempt and continuation may use different transports. Both retain the
+entire verified manifest and file set, pre-launch and post-return checks,
+shared deadline, permissions, model, effort, schema and candidate binding.
+The reviewer independently assesses all obligations. Delivery grants no
+coverage or verdict. Other models, stages, unbound requests and public
+formats retain their existing behavior.
+
 For Codex source review the installed delivery module offers the fixed indexed reader by
 absolute path with isolated Python, the exact manifest path and index, page and count
 arguments. Counts 1, 2 and 4 retain the 8192-byte JSONL page bound. The original prompt and

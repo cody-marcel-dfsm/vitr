@@ -231,3 +231,22 @@ def test_retry_observation_contract():
         text = (docs / path).read_text().split("### Revalidating completed cohort observations", 1)[1].lower()
         for word in ("8192", "untrusted", "incomplete", "missing", "independent", "cohort"):
             assert word in text
+
+
+def test_direct_review_retains_obligations_on_continuation(subject):
+    _, config, _ = subject
+    config.models["codex"] = "gpt-6-luna"
+    evidence = "transport evidence " * 5000
+    calls = []
+    def launch(command, request, label):
+        calls.append(request)
+        answer = PART if len(calls) == 1 else review_answer()
+        (request.run_dir / "answer.json").write_text(json.dumps(answer))
+    with patch.object(codex, "launch", launch):
+        result = steps.review(config, subject[2], request=evidence)
+    assert result["verdict"] == "APPROVED" and len(result["findings"]) == 1
+    first, second = calls
+    assert first.delivery_sha256 and first.delivery_sha256 == second.delivery_sha256
+    assert first.review_deadline == second.review_deadline
+    assert all(evidence in item.prompt and "delivery manifest>>>" not in item.prompt for item in calls)
+    assert "prior progress>>>" in second.prompt and "<<<END fake>>>" not in second.prompt
