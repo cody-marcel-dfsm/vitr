@@ -94,8 +94,12 @@ def call(root: Path, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     one_call = name == "rank" and "answer" not in arguments and isinstance(result, dict) \
         and result.get("status") != "AWAITING_REVIEWER"
     if name in steps.MODEL_STEPS and isinstance(result, dict) and not one_call:
-        result = steps.record_caller_timing(configuration.load(root), result, "answer" in arguments,
-                                            started, time.time())
+        try:
+            result = steps.record_caller_timing(configuration.load(root), result, "answer" in arguments,
+                                                started, time.time())
+        except (VitrError, OSError, ValueError) as error:
+            # A failed timing write keeps the seed check the review result already holds.
+            raise steps.carry_seed_evidence(error, steps.result_seed_evidence(result), result.get("run"))
     return result
 
 
@@ -197,9 +201,12 @@ def handle(root: Path, message: dict[str, Any]) -> dict[str, Any] | None:
             return _error(ident, -32602, f"Unknown tool or missing argument: {error}")
         except (VitrError, OSError) as error:
             outcome = {"status": "ERROR", "verdict": None, "message": str(error)}
+            # An assembled review's seed check travels on the error itself.
+            outcome.update(steps.error_seed_evidence(error))
             arguments = params.get("arguments") or {}
-            if params.get("name") == "review" and "answer" in arguments and isinstance(arguments.get("run"), str):
-                # A failed completion of an assembled review still reports the seed check its run recorded.
+            if "seed_findings" not in outcome and params.get("name") == "review" and "answer" in arguments \
+                    and isinstance(arguments.get("run"), str):
+                # A completion that failed before loading its run reads the seed check the run recorded.
                 try:
                     outcome.update(steps.recorded_seed_evidence(configuration.load(root), arguments["run"]))
                 except (VitrError, OSError):

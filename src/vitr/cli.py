@@ -118,7 +118,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             result = skills.check(root)
     except (VitrError, OSError) as error:
-        result = {"status": "ERROR", "verdict": None, "message": str(error)}
+        result = {"status": "ERROR", "verdict": None, "message": str(error), **steps.error_seed_evidence(error)}
     return _emit(result)
 
 

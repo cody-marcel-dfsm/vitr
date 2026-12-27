@@ -169,3 +169,153 @@ def test_mcp_completion_failure_returns_the_recorded_seed_evidence(case, monkeyp
     outcome = reply["result"]["structuredContent"]
     assert outcome["status"] == "ERROR" and outcome["message"] == "completion failed"
     assert [f["affected_paths"] for f in outcome["seed_findings"]] == [["seeds/b.json"]]
+
+
+def _mcp_review(case, arguments):
+    from vitr import mcp
+    reply = mcp.handle(case.project.root, {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                           "params": {"name": "review", "arguments": arguments}})
+    return reply["result"]["structuredContent"]
+
+
+def _no_disk_read(monkeypatch):
+    # The seed check must come from memory, never from reading the run record back.
+    def refused(*_args, **_kwargs):
+        raise AssertionError("seed evidence was read back from disk")
+    monkeypatch.setattr(steps, "recorded_seed_evidence", refused)
+
+
+def _mismatched(case):
+    path, name, _engine = case.propose(seeds=[])
+    case.change(name, "seeds/b.json")
+    return path, path.relative_to(case.project.root).as_posix()
+
+
+def _assert_seed_evidence(outcome):
+    assert outcome["status"] == "ERROR" and outcome["verdict"] is None, outcome
+    assert outcome["seed_update"] is False and outcome["seeds"] == []
+    assert [f["affected_paths"] for f in outcome["seed_findings"]] == [["seeds/b.json"]]
+
+
+def test_an_awaiting_review_assembly_carries_its_seed_check(case):
+    path, _rel = _mismatched(case)
+    assembled = steps.assemble_review(case.config, path, "HEAD", "", "implementation", engine="caller")
+    assert assembled["status"] == "AWAITING_REVIEWER"
+    assert [f["affected_paths"] for f in assembled["seed_findings"]] == [["seeds/b.json"]]
+
+
+def test_mcp_assembly_timing_failure_keeps_the_seed_check(case, monkeypatch):
+    _path, rel = _mismatched(case)
+    _no_disk_read(monkeypatch)
+
+    def broken(*_args, **_kwargs):
+        raise OSError("timing write failed")
+    monkeypatch.setattr(steps, "record_caller_timing", broken)
+    outcome = _mcp_review(case, {"spec": rel})
+    _assert_seed_evidence(outcome)
+    assert outcome["message"] == "timing write failed" and isinstance(outcome["run"], str)
+
+
+def test_mcp_completion_timing_failure_keeps_the_seed_check(case, monkeypatch):
+    path, _rel = _mismatched(case)
+    assembled = steps.assemble_review(case.config, path, "HEAD", "", "implementation", engine="caller")
+    _no_disk_read(monkeypatch)
+
+    def broken(*_args, **_kwargs):
+        raise ValueError("timing record is not JSON")
+    monkeypatch.setattr(steps, "record_caller_timing", broken)
+    outcome = _mcp_review(case, {"run": assembled["run"], "answer": [{"cohort": None, "answer": review_answer()}]})
+    _assert_seed_evidence(outcome)
+    assert outcome["message"] == "timing record is not JSON"
+
+
+def test_mcp_completion_run_record_failure_keeps_the_seed_check(case, monkeypatch):
+    from vitr import records
+    path, _rel = _mismatched(case)
+    assembled = steps.assemble_review(case.config, path, "HEAD", "", "implementation", engine="caller")
+    _no_disk_read(monkeypatch)
+
+    def broken(self, record):
+        raise OSError("run record write failed")
+    monkeypatch.setattr(records.Store, "save_run", broken)
+    outcome = _mcp_review(case, {"run": assembled["run"], "answer": [{"cohort": None, "answer": review_answer()}]})
+    _assert_seed_evidence(outcome)
+    assert outcome["message"] == "run record write failed" and outcome["run"] == assembled["run"]
+
+
+def test_mcp_invalid_answer_keeps_the_seed_check_and_the_run_open(case, monkeypatch):
+    path, _rel = _mismatched(case)
+    assembled = steps.assemble_review(case.config, path, "HEAD", "", "implementation", engine="caller")
+    _no_disk_read(monkeypatch)
+    outcome = _mcp_review(case, {"run": assembled["run"], "answer": [{"cohort": "other", "answer": review_answer()}]})
+    _assert_seed_evidence(outcome)
+    assert (case.config.state / "runs" / assembled["run"] / "pending.json").is_file()
+
+
+def test_cli_timing_failure_keeps_the_seed_check(case, monkeypatch, capsys):
+    import json
+    from vitr import cli
+    path, _rel = _mismatched(case)
+
+    def broken(self, store, result):
+        raise OSError("timing write failed")
+    monkeypatch.setattr(steps._Timing, "record", broken)
+    engine = ScriptedEngine(review_answer())
+    with engine.patch():
+        code = cli.main(["-C", str(case.project.root), "review", str(path), "--engine", "claude"])
+    outcome = json.loads(capsys.readouterr().out)
+    assert code == 3
+    _assert_seed_evidence(outcome)
+    assert outcome["message"] == "timing write failed" and isinstance(outcome["run"], str)
+
+
+def test_cli_assembly_run_record_failure_keeps_the_seed_check(case, monkeypatch, capsys):
+    import json
+    from vitr import cli, records
+    path, _rel = _mismatched(case)
+    original = records.Store.save_run
+
+    def broken(self, record):
+        if record.get("status") == "AWAITING_REVIEWER":
+            raise OSError("run record write failed")
+        return original(self, record)
+    monkeypatch.setattr(records.Store, "save_run", broken)
+    code = cli.main(["-C", str(case.project.root), "review", str(path), "--engine", "claude"])
+    outcome = json.loads(capsys.readouterr().out)
+    assert code == 3
+    _assert_seed_evidence(outcome)
+    assert outcome["message"] == "run record write failed"
+
+
+def test_cli_failed_assembly_record_write_keeps_the_seed_check(case, monkeypatch, capsys):
+    import json
+    from vitr import cli, corpus, records
+    path, _rel = _mismatched(case)
+
+    def gather(*_args, **_kwargs):
+        raise OSError("corpus unreadable")
+    monkeypatch.setattr(corpus, "gather", gather)
+    original = records.Store.save_run
+
+    def broken(self, record):
+        if record.get("status") == "ERROR":
+            raise OSError("run record write failed")
+        return original(self, record)
+    monkeypatch.setattr(records.Store, "save_run", broken)
+    code = cli.main(["-C", str(case.project.root), "review", str(path), "--engine", "claude"])
+    outcome = json.loads(capsys.readouterr().out)
+    assert code == 3
+    _assert_seed_evidence(outcome)
+    assert outcome["message"] == "run record write failed"
+
+
+def test_failures_before_the_range_is_read_claim_no_seed_check(case, monkeypatch):
+    _mismatched(case)
+    case.project.write("Vault/specs/broken.json", "{}\n")
+
+    def broken(*_args, **_kwargs):
+        raise OSError("timing write failed")
+    monkeypatch.setattr(steps, "record_caller_timing", broken)
+    outcome = _mcp_review(case, {"spec": "Vault/specs/broken.json"})
+    assert outcome["status"] == "ERROR" and outcome["message"] == "timing write failed"
+    assert "seed_findings" not in outcome and "run" not in outcome

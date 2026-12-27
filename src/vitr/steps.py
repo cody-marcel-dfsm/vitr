@@ -1914,10 +1914,17 @@ def assemble_review(config: Config, path: Path, commit: str = "HEAD", request: s
             shutil.rmtree(candidate_dir, ignore_errors=True)
         result = {**failure("review", "model", error), **seed_evidence(record)}
         result["run"] = run_id
-        store.save_run({**record, **result})
+        try:
+            store.save_run({**record, **result})
+        except (OSError, ValueError) as saving:
+            raise carry_seed_evidence(saving, seed_evidence(record), run_id) from error
         return result
-    store.save_run({**record, "status": "AWAITING_REVIEWER", "verdict": None})
-    return _awaiting_result("review", run_id, engine, list(prompts.items()))
+    try:
+        store.save_run({**record, "status": "AWAITING_REVIEWER", "verdict": None})
+    except (OSError, ValueError) as error:
+        raise carry_seed_evidence(error, seed_evidence(record), run_id)
+    # The caller holds the seed check from assembly on, so no later failure depends on reading it back.
+    return {**_awaiting_result("review", run_id, engine, list(prompts.items())), **seed_evidence(record)}
 
 
 def seed_evidence(record: dict[str, Any]) -> dict[str, Any]:
@@ -1926,6 +1933,42 @@ def seed_evidence(record: dict[str, Any]) -> dict[str, Any]:
         return {}
     check = record["seed_check"]
     return {"seed_update": check["seed_update"], "seeds": check["seeds"], "seed_findings": check["findings"]}
+
+
+SEED_FIELDS = ("seed_update", "seeds", "seed_findings")
+
+
+def result_seed_evidence(result: Any) -> dict[str, Any]:
+    """The seed attribute check a review result already carries."""
+    if not isinstance(result, dict) or not all(key in result for key in SEED_FIELDS):
+        return {}
+    return {key: result[key] for key in SEED_FIELDS}
+
+
+def carry_seed_evidence(error: Exception, evidence: dict[str, Any], run: str | None = None) -> Exception:
+    """Carry an assembled review's seed check, in memory, on an error raised after assembly.
+
+    Whatever fails after the check is established (a run record or timing write, a completion),
+    the failure result reports the check from the error itself, never from a later disk read.
+    A `ValueError` becomes a `VitrError` with the same message, so every caller reports it.
+    """
+    if isinstance(error, ValueError):
+        converted = VitrError(str(error))
+        converted.__cause__ = error
+        error = converted
+    if evidence and not getattr(error, "seed_evidence", None):
+        error.seed_evidence = dict(evidence)
+    if run is not None and not getattr(error, "seed_run", None):
+        error.seed_run = run
+    return error
+
+
+def error_seed_evidence(error: BaseException) -> dict[str, Any]:
+    """The seed check an error carries, with the run it belongs to, for its failure result."""
+    evidence = dict(getattr(error, "seed_evidence", None) or {})
+    if evidence and getattr(error, "seed_run", None):
+        evidence["run"] = error.seed_run
+    return evidence
 
 
 def recorded_seed_evidence(config: Config, run: str) -> dict[str, Any]:
@@ -1948,6 +1991,16 @@ def complete_review(config: Config, run: str, outcomes: dict[str | None, dict[st
     pending = _load_pending(store, run, "review")
     record = pending["record"]
     inputs = pending["inputs"]
+    evidence = seed_evidence(record) or seed_evidence(inputs)
+    try:
+        return _complete_review(config, store, run, record, inputs, outcomes)
+    except (VitrError, OSError, ValueError) as error:
+        # Every failure after the run is loaded reports the seed check it holds in memory.
+        raise carry_seed_evidence(error, evidence, run)
+
+
+def _complete_review(config: Config, store, run: str, record: dict[str, Any], inputs: dict[str, Any],
+                     outcomes: dict[str | None, dict[str, Any]]) -> dict[str, Any]:
     cohorts = {entry["name"]: entry["paths"] for entry in inputs["cohorts"]}
     if set(outcomes) != set(cohorts):
         raise VitrError(f"The review answers name cohorts {sorted(outcomes, key=str)}; "
@@ -2109,6 +2162,16 @@ def review(config: Config, path: Path, commit: str = "HEAD", request: str = "",
     timing = _Timing()
     assembled = assemble_review(config, path, commit, request, context, engine=name)
     timing.phase("assemble")
+    # The seed check assembly established; every later failure of this call carries it.
+    evidence = result_seed_evidence(assembled)
+    try:
+        return _review_assembled(config, store, assembled, name, timing, evidence)
+    except (VitrError, OSError, ValueError) as error:
+        raise carry_seed_evidence(error, evidence, assembled.get("run"))
+
+
+def _review_assembled(config: Config, store, assembled: dict[str, Any], name: str, timing: _Timing,
+                      evidence: dict[str, Any]) -> dict[str, Any]:
     if assembled["status"] != "AWAITING_REVIEWER":
         return timing.record(store, assembled)
     run_id = assembled["run"]
@@ -2171,7 +2234,7 @@ def review(config: Config, path: Path, commit: str = "HEAD", request: str = "",
         result = _cli_failure(store, "review", run_id, name, VitrError(str(error)))
     if "seed_findings" not in result:
         # Vitr's own seed attribute check was established at assembly, whatever the reviewer did.
-        result.update(seed_evidence(pending["record"]))
+        result.update(evidence)
     return timing.record(store, result)
 
 
