@@ -122,6 +122,18 @@ def test_unsealed_changed_seed_and_unchanged_sealed_seed_are_findings(case):
     reviewed = case.review(path)
     assert reviewed["seed_update"] is True and reviewed["seeds"] == ["seeds/a.json"]
     assert {f["summary"] for f in reviewed["findings"]} >= set(summaries)
+    assert [f["summary"] for f in reviewed["seed_findings"]] == summaries
+
+
+def test_an_incomplete_review_still_reports_its_seed_findings(case):
+    path, name, _engine = case.propose(seeds=[])
+    case.change(name, "seeds/b.json")
+    from vitr.errors import EngineTimeout
+    engine = ScriptedEngine(EngineTimeout("the reviewer ran out of time"))
+    with engine.patch():
+        reviewed = steps.review(case.config, path, "HEAD", "", "claude")
+    assert reviewed["status"] == "INCOMPLETE"
+    assert [f["affected_paths"] for f in reviewed["seed_findings"]] == [["seeds/b.json"]]
 
 
 def test_review_of_a_matching_range_adds_no_seed_finding(case):

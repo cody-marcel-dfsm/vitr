@@ -1968,7 +1968,9 @@ def complete_review(config: Config, run: str, outcomes: dict[str | None, dict[st
                   "decides": deciding, "status": "COMPLETE", "verdict": None, "missing": None,
                   "spec": document["seal"], "commit": commit, "code_sha256": code_sha,
                   "request_sha256": request_sha, "run": run,
-                  **specs.seed_attribute(document)}
+                  **specs.seed_attribute(document),
+                  # Vitr's own seed attribute check is established whether or not every reviewer finishes.
+                  "seed_findings": inputs.get("seed_check", {}).get("findings", [])}
         if split:
             result["cohorts"] = [{"name": cohort, "changed_code_paths": cohorts[cohort], "status": o["status"],
                                   "engine": name, "model": o["model"]} for cohort, o in outcomes.items()]
@@ -2149,6 +2151,11 @@ def review(config: Config, path: Path, commit: str = "HEAD", request: str = "",
         result = _cli_failure(store, "review", run_id, name, error)
     except (OSError, ValueError) as error:
         result = _cli_failure(store, "review", run_id, name, VitrError(str(error)))
+    if "seed_findings" not in result:
+        # Vitr's own seed attribute check was established at assembly, whatever the reviewer did.
+        seed_check = pending["inputs"].get("seed_check", {})
+        result.update(seed_update=seed_check.get("seed_update", False), seeds=seed_check.get("seeds", []),
+                      seed_findings=seed_check.get("findings", []))
     return timing.record(store, result)
 
 
