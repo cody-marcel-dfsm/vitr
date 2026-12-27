@@ -134,6 +134,8 @@ def test_an_incomplete_review_still_reports_its_seed_findings(case):
         reviewed = steps.review(case.config, path, "HEAD", "", "claude")
     assert reviewed["status"] == "INCOMPLETE"
     assert [f["affected_paths"] for f in reviewed["seed_findings"]] == [["seeds/b.json"]]
+    recorded = read_json(case.config.state / "runs" / reviewed["run"] / "run.json")
+    assert [f["affected_paths"] for f in recorded["seed_check"]["findings"]] == [["seeds/b.json"]]
 
 
 def test_review_of_a_matching_range_adds_no_seed_finding(case):

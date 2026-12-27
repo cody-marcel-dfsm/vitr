@@ -1819,6 +1819,8 @@ def assemble_review(config: Config, path: Path, commit: str = "HEAD", request: s
             seed_changed = sorted(p for p in set(code) | set(base_code) if code.get(p) != base_code.get(p))
         seed_check = {**specs.seed_attribute(document),
                       "findings": specs.seed_findings(document, seed_changed, config)}
+        # Recorded on the run, so every later outcome of this run, failures included, keeps it.
+        record["seed_check"] = seed_check
 
         cohorts = {n: p for n, p in assign_cohorts(config, changed).items() if p}
         split = unsettled_rounds < 2 and len(changed) > config.cohort_paths and len(cohorts) >= 2
