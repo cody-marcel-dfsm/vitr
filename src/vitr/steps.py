@@ -1912,12 +1912,28 @@ def assemble_review(config: Config, path: Path, commit: str = "HEAD", request: s
     except (VitrError, OSError, ValueError) as error:
         if candidate_dir is not None:
             shutil.rmtree(candidate_dir, ignore_errors=True)
-        result = failure("review", "model", error)
+        result = {**failure("review", "model", error), **seed_evidence(record)}
         result["run"] = run_id
         store.save_run({**record, **result})
         return result
     store.save_run({**record, "status": "AWAITING_REVIEWER", "verdict": None})
     return _awaiting_result("review", run_id, engine, list(prompts.items()))
+
+
+def seed_evidence(record: dict[str, Any]) -> dict[str, Any]:
+    """The seed attribute check an assembled review run recorded, as its results report it."""
+    if "seed_check" not in record:
+        return {}
+    check = record["seed_check"]
+    return {"seed_update": check["seed_update"], "seeds": check["seeds"], "seed_findings": check["findings"]}
+
+
+def recorded_seed_evidence(config: Config, run: str) -> dict[str, Any]:
+    """The recorded seed attribute check of one review run, for a result returned after a failure."""
+    try:
+        return seed_evidence(read_json(records.Store(config).root / "runs" / run / "run.json"))
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
 
 
 def complete_review(config: Config, run: str, outcomes: dict[str | None, dict[str, Any]]) -> dict[str, Any]:
@@ -2155,9 +2171,7 @@ def review(config: Config, path: Path, commit: str = "HEAD", request: str = "",
         result = _cli_failure(store, "review", run_id, name, VitrError(str(error)))
     if "seed_findings" not in result:
         # Vitr's own seed attribute check was established at assembly, whatever the reviewer did.
-        seed_check = pending["inputs"].get("seed_check", {})
-        result.update(seed_update=seed_check.get("seed_update", False), seeds=seed_check.get("seeds", []),
-                      seed_findings=seed_check.get("findings", []))
+        result.update(seed_evidence(pending["record"]))
     return timing.record(store, result)
 
 

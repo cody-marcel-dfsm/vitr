@@ -150,3 +150,22 @@ def test_specification_sealed_before_the_attribute_still_verifies(case):
     legacy = specs.sealed({key: value for key, value in read_json(path).items() if key != "seeds"})
     assert specs.verify(legacy, case.config) == []
     assert specs.seed_attribute(legacy) == {"seed_update": False, "seeds": []}
+
+
+def test_mcp_completion_failure_returns_the_recorded_seed_evidence(case, monkeypatch):
+    from vitr import mcp
+    from vitr.errors import VitrError
+    path, name, _engine = case.propose(seeds=[])
+    case.change(name, "seeds/b.json")
+    assembled = steps.assemble_review(case.config, path, "HEAD", "", "implementation", engine="caller")
+    assert assembled["status"] == "AWAITING_REVIEWER"
+
+    def broken(*_args, **_kwargs):
+        raise VitrError("completion failed")
+    monkeypatch.setattr(steps, "complete_review", broken)
+    reply = mcp.handle(case.project.root, {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+        "name": "review", "arguments": {"run": assembled["run"],
+                                        "answer": [{"cohort": None, "answer": review_answer()}]}}})
+    outcome = reply["result"]["structuredContent"]
+    assert outcome["status"] == "ERROR" and outcome["message"] == "completion failed"
+    assert [f["affected_paths"] for f in outcome["seed_findings"]] == [["seeds/b.json"]]

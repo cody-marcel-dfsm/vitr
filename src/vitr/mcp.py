@@ -197,6 +197,13 @@ def handle(root: Path, message: dict[str, Any]) -> dict[str, Any] | None:
             return _error(ident, -32602, f"Unknown tool or missing argument: {error}")
         except (VitrError, OSError) as error:
             outcome = {"status": "ERROR", "verdict": None, "message": str(error)}
+            arguments = params.get("arguments") or {}
+            if params.get("name") == "review" and "answer" in arguments and isinstance(arguments.get("run"), str):
+                # A failed completion of an assembled review still reports the seed check its run recorded.
+                try:
+                    outcome.update(steps.recorded_seed_evidence(configuration.load(root), arguments["run"]))
+                except (VitrError, OSError):
+                    pass
         failed = outcome.get("status") in ("ERROR", "POLICY")
         result = {"content": [{"type": "text", "text": json.dumps(outcome, indent=2, ensure_ascii=False)}],
                   "structuredContent": outcome, "isError": failed}
