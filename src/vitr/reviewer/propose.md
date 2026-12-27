@@ -45,6 +45,11 @@ Ordinary specification content:
   directory targets contain no symlinks. Runner-owned validation checks targets before sealing
   and built-ins enforce confinement-target safety again before execution.
 - `data_types`: types the change introduces or changes.
+- `seeds`: the seed-update attribute, which Vitr determines on approval. List every seed file
+  matching the project rules' `seed_paths` that the proposed change updates, each as an exact
+  repository path; answer an empty list when the change updates none or the project declares no
+  seed paths. The build applies only these seeds, so a seed the change updates and this list
+  omits is never applied.
 - `classifications`: protected effects from the project's list, and authentication impact.
 
 Return every finding; each is a corral the sealed specification carries.

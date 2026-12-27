@@ -664,6 +664,7 @@ def _bound_propose_answer(answer, candidate):
     for key in ("title", "change_class", "scope", "acceptance", "tests", "data_types", "classifications", "references"):
         effective[key] = copy.deepcopy(candidate[key])
     effective["fields"] = [{"name": name, "value": value} for name, value in candidate.get("fields", {}).items()]
+    effective["seeds"] = copy.deepcopy(candidate.get("seeds", []))
     return effective
 
 
@@ -808,7 +809,8 @@ def _assemble_propose(config: Config, proposal: str, revise: Path | None = None,
             "change_classes": {n: {"tests": c.tests, "layers": list(c.layers)} for n, c in config.change_classes.items()},
             "test_layers": config.layers, "test_runner": config.runner,
             "protected_effects": list(config.protected_effects),
-            "required_spec_fields": dict(config.required_fields), "base": base, "proposal_commit": proposal_commit})
+            "required_spec_fields": dict(config.required_fields), "seed_paths": list(config.seed_paths),
+            "base": base, "proposal_commit": proposal_commit})
         if replaced:
             prompt.data("specification being revised", replaced)
         if base_only:
@@ -874,7 +876,14 @@ def _evaluate_propose(config: Config, inputs: dict[str, Any], answer: dict[str, 
         if not inputs.get("base_only") and not originals:
             raise
         raise _ProposeError(f"Base-only project check failed: {error}") from error
-    draft_findings = [*_field_gaps([*field_problems, *correspondence_gaps]), *target_gaps]
+    seed_gaps = [] if inputs.get("base_only") or not config.seed_paths else [
+        {"id": None, "kind": "requirement_gap", "risk": "high",
+         "summary": f"The seed-update attribute names {item}, which matches no [spec] seeds path",
+         "reproduction": "The propose answer's `seeds` against `[spec] seeds` in vitr.toml",
+         "required_behavior": "The attribute names only the project's seed files the change updates",
+         "affected_paths": [item], "acceptance_checks": ["`vitr propose` seals the seed-update attribute"]}
+        for item in specs.undeclared_seeds(sorted(set(answer.get("seeds") or [])), config)]
+    draft_findings = [*_field_gaps([*field_problems, *correspondence_gaps]), *target_gaps, *seed_gaps]
     findings = [{**_settled(f), "id": _number(counter), "origin": "initial", "state": "open"}
                 for f in [*answer["findings"], *draft_findings, *project_findings]]
     for finding in findings[len(answer["findings"]):len(answer["findings"]) + len(draft_findings)]:
@@ -897,6 +906,9 @@ def _evaluate_propose(config: Config, inputs: dict[str, Any], answer: dict[str, 
     else:
         if config.required_fields or (originals and values):
             document["fields"] = values
+        if config.seed_paths:
+            # Vitr determines the seed-update attribute on approval, as it classifies change_class.
+            document["seeds"] = sorted(set(answer.get("seeds") or []))
         if inputs["replaced"]:
             document["replaces"] = inputs["replaced"].get("seal")
     if originals:
@@ -1165,22 +1177,37 @@ def _run_targets(config: Config, commit: str, candidate: Path, targets: list[str
 
 
 def _record_tests(config: Config, document: dict[str, Any], commit: str, outcomes: dict[str, dict[str, Any]],
-                  seconds: float, context: str, uncommitted: list[str]) -> dict[str, Any]:
+                  seconds: float, context: str, uncommitted: list[str],
+                  seed_check: dict[str, Any] | None = None) -> dict[str, Any]:
     """A specification's test result from its targets' outcomes, recorded against the candidate's code."""
     code_sha = gitio.code_digest(_candidate_code(config, commit))
     tests = [{"id": item["id"], "target": item["target"], **outcomes[item["target"]]} for item in document["tests"]]
-    passed = all(o["outcome"] == "passed" for o in tests)
+    seed_check = seed_check or {**specs.seed_attribute(document), "findings": []}
+    passed = all(o["outcome"] == "passed" for o in tests) and not seed_check["findings"]
     result = {"step": "test", "class": "deterministic", "status": "COMPLETE",
               "verdict": "APPROVED" if passed else "REJECTED", "spec": document["seal"],
               "commit": commit, "code_sha256": code_sha, "tests": tests,
+              "seed_update": seed_check["seed_update"], "seeds": seed_check["seeds"],
+              "seed_findings": seed_check["findings"],
               "uncommitted_code_paths": uncommitted,
               "seconds": round(seconds, 3), "time": utc_now(), "context": context}
     records.Store(config).save_test(result)
     return result
 
 
+def _seed_check(config: Config, path: Path, document: dict[str, Any], commit: str) -> dict[str, Any]:
+    """The sealed seed-update attribute and its findings against the specification's own committed changes."""
+    rows = _source_selection(config, path, document, commit)["rows"]
+    if rows:
+        changed = sorted({p for _, paths in rows for p in paths})
+    else:
+        code, base_code = _candidate_code(config, commit), _candidate_code(config, document["base"])
+        changed = sorted(p for p in set(code) | set(base_code) if code.get(p) != base_code.get(p))
+    return {**specs.seed_attribute(document), "findings": specs.seed_findings(document, changed, config)}
+
+
 def _run_tests(config: Config, document: dict[str, Any], commit: str, candidate: Path,
-               context: str, uncommitted: list[str]) -> dict[str, Any]:
+               context: str, uncommitted: list[str], seed_check: dict[str, Any] | None = None) -> dict[str, Any]:
     """Run a specification's tests in the candidate copy and record the result against its code."""
     started = time.monotonic()
     targets = [item["target"] for item in document["tests"]]
@@ -1188,7 +1215,8 @@ def _run_tests(config: Config, document: dict[str, Any], commit: str, candidate:
         gitio.code_digest(_candidate_code(config, commit)), config.runner, list(dict.fromkeys(targets)),
         frozenset(gitio.tree(config.root, commit)))
     outcomes = _run_targets(config, commit, candidate, targets, diagnostic_context)
-    return _record_tests(config, document, commit, outcomes, time.monotonic() - started, context, uncommitted)
+    return _record_tests(config, document, commit, outcomes, time.monotonic() - started, context, uncommitted,
+                         seed_check)
 
 
 def test(config: Config, path: Path, context: str = "implementation") -> dict[str, Any]:
@@ -1210,7 +1238,8 @@ def test(config: Config, path: Path, context: str = "implementation") -> dict[st
         commit = gitio.resolve(config.root, "HEAD")
         uncommitted = _uncommitted(config)
         candidate = _candidate_copy(config, commit)
-        return _run_tests(config, document, commit, candidate, context, uncommitted)
+        seed_check = _seed_check(config, path, document, commit)
+        return _run_tests(config, document, commit, candidate, context, uncommitted, seed_check)
     except (VitrError, OSError, ValueError) as error:
         return failure("test", "deterministic", error)
     finally:
@@ -1783,6 +1812,13 @@ def assemble_review(config: Config, path: Path, commit: str = "HEAD", request: s
             changed = sorted(p for p in set(code) | set(base_code) if code.get(p) != base_code.get(p))
         unsettled_rounds = sum(1 for r in rounds if _unsettled(r))
         open_findings = [f for f in series["findings"].values() if f["state"] == "open"]
+        if owned:
+            seed_changed = sorted({p for _, paths in owned for p in paths})
+        else:
+            base_code = _candidate_code(config, document["base"])
+            seed_changed = sorted(p for p in set(code) | set(base_code) if code.get(p) != base_code.get(p))
+        seed_check = {**specs.seed_attribute(document),
+                      "findings": specs.seed_findings(document, seed_changed, config)}
 
         cohorts = {n: p for n, p in assign_cohorts(config, changed).items() if p}
         split = unsettled_rounds < 2 and len(changed) > config.cohort_paths and len(cohorts) >= 2
@@ -1870,7 +1906,7 @@ def assemble_review(config: Config, path: Path, commit: str = "HEAD", request: s
             "request_sha256": request_sha, "decides": deciding, "changed": changed,
             "cohorts": [{"name": name, "paths": paths} for name, paths in cohorts.items()],
             "source_selection": {key: value for key, value in selection.items() if key != "rows"},
-            "split": split, "assignment_bindings": bindings}}, list(prompts.items()))
+            "split": split, "assignment_bindings": bindings, "seed_check": seed_check}}, list(prompts.items()))
     except (VitrError, OSError, ValueError) as error:
         if candidate_dir is not None:
             shutil.rmtree(candidate_dir, ignore_errors=True)
@@ -1931,7 +1967,8 @@ def complete_review(config: Config, run: str, outcomes: dict[str | None, dict[st
         result = {"step": "review", "class": "model", "engine": name, "model": ", ".join(models) or None,
                   "decides": deciding, "status": "COMPLETE", "verdict": None, "missing": None,
                   "spec": document["seal"], "commit": commit, "code_sha256": code_sha,
-                  "request_sha256": request_sha, "run": run}
+                  "request_sha256": request_sha, "run": run,
+                  **specs.seed_attribute(document)}
         if split:
             result["cohorts"] = [{"name": cohort, "changed_code_paths": cohorts[cohort], "status": o["status"],
                                   "engine": name, "model": o["model"]} for cohort, o in outcomes.items()]
@@ -1956,6 +1993,8 @@ def complete_review(config: Config, run: str, outcomes: dict[str | None, dict[st
                     result["message" if failed else "missing"] = outcomes[None]["message"]
         else:
             answer = combine([o["answer"] for o in outcomes.values()])
+            # Vitr's own seed attribute check joins the reviewer's findings.
+            answer["findings"] = [*answer["findings"], *inputs.get("seed_check", {}).get("findings", [])]
             series = store.series(document["seal"])
             rounds = series["rounds"]
             _merge(config, series, answer, changed, not rounds, run)

@@ -120,6 +120,7 @@ class Config:
     indexes: dict[str, Index] = field(default_factory=dict)
     documents: dict[str, tuple[str, ...]] = field(default_factory=dict)
     required_fields: dict[str, str] = field(default_factory=dict)
+    seed_paths: tuple[str, ...] = ()
 
     actors: dict[str, ActorProfile] = field(default_factory=dict)
     ranking: Ranking = field(default_factory=Ranking)
@@ -284,6 +285,7 @@ def parse(root: Path, data: dict[str, Any]) -> Config:
         indexes=indexes,
         documents=documents,
         required_fields=_required_fields(_table(data, "spec")),
+        seed_paths=_strings(_table(data, "spec"), "seeds", "spec"),
         ranking=_ranking(_table(data, "ranking")),
     )
 

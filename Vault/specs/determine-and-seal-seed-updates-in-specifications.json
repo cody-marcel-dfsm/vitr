@@ -1,0 +1,106 @@
+{
+  "acceptance": [
+    {
+      "criterion": "When a project declares `[spec] seeds`, Vitr determines the proposed change’s seed-update attribute, seals the matching changed seed paths as a sorted, unique `seeds` list, and seals an empty list when none are updated.",
+      "id": "A1"
+    },
+    {
+      "criterion": "A specification without declared seed paths carries no `seeds` attribute; verification validates the shape of a present attribute without depending on current project declarations.",
+      "id": "A2"
+    },
+    {
+      "criterion": "`vitr test` and `vitr review` report `seed_update` and `seeds`, and report a high-risk `requirement_gap` for each changed-but-unsealed or sealed-but-unchanged seed path.",
+      "id": "A3"
+    },
+    {
+      "criterion": "The seed attribute is carried through the propose and review schemas and is sealed without changing the `vitr-spec/1` format version.",
+      "id": "A4"
+    }
+  ],
+  "base": "3c69d2a3fc32c84c379cc26916bf72a26b29fa1c",
+  "change_class": "feature",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract",
+      "determinism-contract"
+    ]
+  },
+  "data_types": [
+    "Optional `seeds` list in `vitr-spec/1` specifications when `[spec] seeds` is declared.",
+    "`seed_update` and `seeds` fields in test and review result evidence."
+  ],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "The design gives one unambiguous source of truth for `seeds` and explains how the proposed change is assessed.",
+        "Proposal completion and the schemas implement that source of truth; the sealed list contains exactly the seed paths the change updates."
+      ],
+      "affected_paths": [
+        "Vault/docs/design/review-process.md",
+        "src/vitr/steps.py",
+        "src/vitr/spec.py",
+        "src/vitr/schemas/propose.json",
+        "src/vitr/schemas/propose-reconcile.json"
+      ],
+      "id": "F001",
+      "kind": "requirement_gap",
+      "origin": "initial",
+      "reproduction": "The proposal says Vitr determines the attribute from the proposed change, then says the reviewer supplies `seeds` in its answer. The current `Vault/docs/design/review-process.md`, “The sealed specification,” likewise says the reviewer answers `seeds` and Vitr seals it.",
+      "required_behavior": "`Vault/docs/design/review-process.md` must state whether Vitr derives the list from captured change evidence or validates and seals the reviewer’s assessment. The sealed behavior must identify the evidence and authority used to decide which seed paths the proposed change updates.",
+      "risk": "high",
+      "state": "open",
+      "summary": "The source of truth for the seed list is ambiguous: the proposal says Vitr determines it, but specifies a reviewer answer field as the input."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md#The sealed specification"
+  ],
+  "scope": [
+    "src/vitr/config.py",
+    "src/vitr/spec.py",
+    "src/vitr/steps.py",
+    "src/vitr/schemas/propose.json",
+    "src/vitr/schemas/propose-reconcile.json",
+    "src/vitr/reviewer/propose.md",
+    "src/vitr/reviewer/propose-correction.md",
+    "Vault/docs/design/review-process.md",
+    "tests/test_seed_attribute.py",
+    "tests/test_agent_engine.py"
+  ],
+  "seal": "98c03d26286aa3a83a7c91ce50043e4e7a74e8432c6a3809a5555f18fa5c16bf",
+  "stamp": {
+    "engine": "codex",
+    "model": "gpt-6-luna",
+    "time": "2026-12-27T16:27:04Z",
+    "vitr": "0.0.25"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Cover seed configuration, attribute construction and verification, plus test and review comparison findings.",
+      "target": "tests/test_seed_attribute.py"
+    },
+    {
+      "covers": [
+        "A1",
+        "A4"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Cover proposal completion and schema handling for seed attributes.",
+      "target": "tests/test_agent_engine.py"
+    }
+  ],
+  "title": "Determine and seal seed updates in specifications",
+  "verdict": "APPROVED"
+}

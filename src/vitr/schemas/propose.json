@@ -195,6 +195,12 @@
       "items": {
         "type": "string"
       }
+    },
+    "seeds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
     }
   },
   "required": [
@@ -206,6 +212,7 @@
     "acceptance",
     "tests",
     "data_types",
+    "seeds",
     "fields",
     "findings",
     "classifications",

@@ -13,7 +13,7 @@ from .config import Config
 KIND = "vitr-spec/1"
 FIELDS = ("kind", "title", "change_class", "base", "scope", "acceptance", "tests", "data_types",
           "findings", "classifications", "references", "verdict", "stamp")
-OPTIONAL = ("replaces", "fields", "reconciles", "reconciliation")
+OPTIONAL = ("replaces", "fields", "reconciles", "reconciliation", "seeds")
 RISKS = ("high", "medium", "low")
 
 SECRET_PATTERNS = (
@@ -183,6 +183,8 @@ def verify(spec: Any, config: Config, check_base: bool = True) -> list[str]:
             if empty:
                 problems.append(f"fields has blank values: {', '.join(empty)}")
 
+    problems.extend(seeds_shape(spec))
+
     classifications = spec["classifications"]
     if not isinstance(classifications, dict):
         problems.append("classifications must be an object")
@@ -193,6 +195,57 @@ def verify(spec: Any, config: Config, check_base: bool = True) -> list[str]:
         if not isinstance(effects, list) or any(e not in config.protected_effects for e in effects):
             problems.append("classifications.protected_effects must come from vitr.toml")
     return problems
+
+
+def seeds_shape(spec: dict[str, Any]) -> list[str]:
+    """The sealed seed-update attribute: sorted, unique seed files from `[spec] seeds`.
+
+    Vitr determines it on approval from the proposed change. A specification sealed before the
+    attribute existed, or in a project that declares no seed files, carries none.
+    """
+    if "seeds" not in spec:
+        return []
+    seeds = spec["seeds"]
+    if not isinstance(seeds, list) or not all(isinstance(item, str) for item in seeds):
+        return ["seeds must be a list of strings"]
+    # Like `fields`, verification never reads the current declarations, so a sealed
+    # specification stays valid when `[spec] seeds` changes; sealing checks the paths.
+    return [] if seeds == sorted(set(seeds)) else ["seeds must be sorted and unique"]
+
+
+def undeclared_seeds(seeds: list[str], config: Config) -> list[str]:
+    """Answered seeds that match no `[spec] seeds` path: Vitr refuses to seal them."""
+    return [item for item in seeds if not gitio.matches(item, config.seed_paths)]
+
+
+def seed_attribute(spec: dict[str, Any]) -> dict[str, Any]:
+    """The seed-update attribute as steps log it: whether a seed update is sealed, and which seeds."""
+    seeds = spec.get("seeds") if isinstance(spec.get("seeds"), list) else []
+    return {"seed_update": bool(seeds), "seeds": list(seeds)}
+
+
+def seed_findings(spec: dict[str, Any], changed: list[str], config: Config) -> list[dict[str, Any]]:
+    """Seed files the committed range changes against the seeds the specification seals.
+
+    A changed seed file the specification does not seal, or a sealed seed the range does not
+    change, is a high-risk finding; its repair is a revised specification (`propose --revise`).
+    """
+    if not config.seed_paths:
+        return []
+    sealed = set(spec.get("seeds") or [])
+    changed_seeds = {path for path in changed if gitio.matches(path, config.seed_paths)}
+    findings = []
+    for path, summary, required in (
+            *((path, f"The range changes seed file {path} that the specification does not seal",
+               "The specification seals every seed file the change updates") for path in sorted(changed_seeds - sealed)),
+            *((path, f"The specification seals seed file {path} that the range does not change",
+               "The specification seals only seed files the change updates") for path in sorted(sealed - changed_seeds))):
+        findings.append({"id": None, "kind": "requirement_gap", "risk": "high", "summary": summary,
+                         "reproduction": "The specification's `seeds` against the seed files its own commits change",
+                         "required_behavior": required + "; revise it with `vitr propose --revise`",
+                         "affected_paths": [path],
+                         "acceptance_checks": ["`vitr test` and `vitr review` report no seed attribute finding"]})
+    return findings
 
 
 def default_path(config: Config, title: str) -> Path:
