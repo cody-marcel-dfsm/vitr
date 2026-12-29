@@ -587,9 +587,11 @@ def test_a_probe_descendant_holding_its_output_never_holds_the_set(clock, tmp_pa
     limit.expire()
     marker = tmp_path / "descendant.pid"
     real = subprocess.Popen
+    # The descendant keeps writing to the probe's output; the probe's own output passes the read bound.
+    writer = "import sys, time\nwhile True:\n    try:\n        sys.stdout.write('y' * 65536); sys.stdout.flush()\n    except OSError:\n        break\n"
     script = ("import os, subprocess, sys, time; "
-              "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'], start_new_session=True); "
-              f"open({str(marker)!r}, 'w').write(str(child.pid)); time.sleep(600)")
+              f"child = subprocess.Popen([sys.executable, '-c', {writer!r}], start_new_session=True); "
+              f"open({str(marker)!r}, 'w').write(str(child.pid)); sys.stdout.write('x' * 100000); time.sleep(600)")
 
     def popen(command, **kwargs):
         process = real([sys.executable, "-c", script], **kwargs)
@@ -604,6 +606,12 @@ def test_a_probe_descendant_holding_its_output_never_holds_the_set(clock, tmp_pa
     finally:
         limits.CURRENT.reset(token)
         runners._PLUGINS.clear()
-        if marker.exists() and marker.read_text():
-            os.kill(int(marker.read_text()), signal.SIGKILL)
+        descendant = int(marker.read_text()) if marker.exists() and marker.read_text() else None
     assert found == {"xdist": False, "pytest_timeout": False}
+    assert descendant is not None
+    try:
+        os.kill(descendant, 0)
+    except ProcessLookupError:
+        pass  # the closed pipe already ended the writer
+    else:
+        os.kill(descendant, signal.SIGKILL)

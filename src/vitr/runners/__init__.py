@@ -10,7 +10,6 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 import threading
 import tomllib
 from pathlib import Path
@@ -61,6 +60,7 @@ PLUGIN_DIRECTORY = Path(__file__).resolve().parent / "pytest_plugin"
 PROBE = ("import importlib.util as u, json; "
          "print(json.dumps({n: u.find_spec(n) is not None for n in ('xdist', 'pytest_timeout')}))")
 PROBE_SECONDS = 30
+PROBE_BYTES = 4096
 _PLUGINS: dict[str, dict[str, bool]] = {}
 _PROBING = threading.Lock()
 
@@ -72,25 +72,31 @@ def plugins(python: str, root: Path) -> dict[str, bool]:
     with _PROBING:
         if key not in _PLUGINS:
             found = {"xdist": False, "pytest_timeout": False}
-            # The probe is a runner process like any other: the set's time limit kills it. Its output
-            # goes to a file, so a descendant holding the output open never keeps it waiting.
+            # The probe is a runner process like any other: the set's time limit kills it. Vitr waits on
+            # the process, never on its pipe, then reads at most PROBE_BYTES already written and closes
+            # the pipe, so a descendant holding the output open neither holds the set nor keeps a sink.
             limit = limits.CURRENT.get()
             process = None
             try:
-                with tempfile.TemporaryFile("w+", encoding="utf-8") as output:
-                    process = subprocess.Popen([python, "-c", PROBE], cwd=root, stdout=output,
-                                               stderr=subprocess.DEVNULL, start_new_session=True)
-                    if limit is not None:
-                        limit.register(process)
-                    process.wait(timeout=PROBE_SECONDS)
-                    output.seek(0)
-                    lines = output.read().strip().splitlines()
+                process = subprocess.Popen([python, "-c", PROBE], cwd=root, stdout=subprocess.PIPE,
+                                           stderr=subprocess.DEVNULL, start_new_session=True)
+                if limit is not None:
+                    limit.register(process)
+                process.wait(timeout=PROBE_SECONDS)
+                os.set_blocking(process.stdout.fileno(), False)
+                try:
+                    data = process.stdout.read(PROBE_BYTES) or b""
+                finally:
+                    process.stdout.close()
+                lines = data.decode("utf-8", "replace").strip().splitlines()
                 reported = json.loads(lines[-1]) if process.returncode == 0 else {}
                 found.update({name: reported.get(name) is True for name in found})
             except (OSError, ValueError, IndexError, AttributeError, subprocess.SubprocessError):
                 if process is not None:
                     limits.kill(process)
                     process.wait()
+                    if process.stdout is not None:
+                        process.stdout.close()
             finally:
                 if limit is not None and process is not None:
                     limit.unregister(process)
