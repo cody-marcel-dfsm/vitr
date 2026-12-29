@@ -150,9 +150,12 @@ def read_durations(path: Path, now: float | None = None) -> list[dict[str, Any]]
 
 
 def slowest(outcomes: dict[str, dict[str, Any]], count: int = SLOWEST) -> list[dict[str, Any]]:
-    """The slowest tests across targets, slowest first; a target without per-test durations counts as one."""
+    """The slowest tests across targets, slowest first (ties by target, then test); a started target
+    without per-test durations counts as one test, and a target never started has none."""
     rows = []
     for target, outcome in outcomes.items():
+        if outcome.get("started") is False:
+            continue
         durations = outcome.get("durations")
         if durations:
             rows.extend({**item, "target": target} for item in durations if isinstance(item.get("seconds"), (int, float)))

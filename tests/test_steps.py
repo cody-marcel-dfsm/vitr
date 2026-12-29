@@ -254,3 +254,45 @@ class OwnershipPromptTests(SeriesCase):
 
 def test_review_assembly_uses_ownership():
     run(OwnershipPromptTests, "check_review_assembly_uses_ownership")
+
+
+def test_review_evidence_shows_target_timings_and_the_set_limit():
+    """A record with timings shows the reviewer each target's seconds, its slowest tests and the limit."""
+    slow = [{"test": f"tests/test_app.py::t{n}", "outcome": "passed", "seconds": float(10 - n)} for n in range(8)]
+    tested = {"commit": "c", "code_sha256": "d", "spec": "s", "verdict": "REJECTED", "time": "t", "context": "implementation",
+              "uncommitted_code_paths": [],
+              "time_limit": {"seconds": 120, "elapsed": 130.0, "exceeded": True, "defect": "test"},
+              "tests": [{"id": "T1", "target": "tests/test_app.py", "outcome": "passed", "exit": 0, "output": "",
+                         "seconds": 129.5, "durations": slow},
+                        {"id": "T2", "target": "tests/test_other.py", "outcome": "failed", "exit": None,
+                         "output": "Not started", "seconds": 0.0, "timed_out": True}]}
+    evidence = steps._test_evidence(tested)
+    assert evidence["time_limit"] == tested["time_limit"]
+    first, second = evidence["tests"]
+    assert first["seconds"] == 129.5 and first["slowest_tests"] == slow[:5] and "timed_out" not in first
+    assert second["timed_out"] is True and "slowest_tests" not in second
+    untimed = steps._test_evidence({**tested, "tests": [{"id": "T1", "target": "x", "outcome": "passed", "exit": 0}]})
+    del untimed["time_limit"]
+    assert set(untimed["tests"][0]) == {"id", "target", "outcome", "exit", "output_tail"}, "older records keep their shape"
+
+
+def test_test_and_check_record_the_same_limited_set_shape():
+    """`vitr test` and `vitr check` record each target's seconds and the set's time_limit alike."""
+    project = Project()
+    try:
+        engine = ScriptedEngine(proposal_answer())
+        with engine.patch():
+            spec = Path(steps.propose(project.config(), "Add subtraction to the app.", "claude")["spec"])
+        base = project.repository.order[0]
+        project.commit("spec")
+        with mock.patch("vitr.extensions.runner", return_value=lambda config, target: {"outcome": "passed"}):
+            tested = steps.test(project.config(), spec)
+            checked = steps.check(project.config(), base)
+        assert tested["verdict"] == checked["verdict"] == "APPROVED"
+        assert tested["time_limit"]["seconds"] == 300 and tested["time_limit"]["exceeded"] is False
+        assert isinstance(tested["tests"][0]["seconds"], float)
+        records = [read_json(p) for p in (project.root / ".vitr" / "tests").glob("*.json")]
+        assert records and all(set(r["time_limit"]) == {"seconds", "elapsed", "exceeded"} for r in records)
+        assert "time_limit" not in checked, "a check within its limit keeps its deterministic result"
+    finally:
+        project.close()

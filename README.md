@@ -79,6 +79,28 @@ session or process group stays the command's responsibility; Vitr never waits on
 [Ranking design](Vault/docs/design/review-process.md#ranking) gives the command contract, the
 criteria and the limits.
 
+## Test time limits
+
+`vitr test` holds each specification's set of tests to a wall-clock limit taken from its sealed
+change class: 120 seconds for every class but `feature`, which has 300. Each pytest test, setup
+and teardown included, fails on its own at 80 seconds, by name and with its stack, through a small
+plugin Vitr ships with its runner. A set that runs past its limit is stopped and returns `REJECTED`
+as a test defect naming the slowest tests. Targets run in parallel up to the machine's cores
+(spread further with pytest-xdist when the project's interpreter has it), and every record carries
+each target's and each test's duration. A project sets its own limits:
+
+```toml
+[tests]
+test_time_limit = 80
+
+[tests.time_limits]
+feature = 300
+default = 120
+```
+
+The [Test time limits design](Vault/docs/design/review-process.md#test-time-limits) gives the
+result contract.
+
 ## Vitr reviews itself
 
 This repository is a Vitr project. Its knowledge base is public: the

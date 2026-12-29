@@ -310,6 +310,33 @@ and distinguish historical_commit versions. Missing/unsupported/malformed/provid
 responses fail closed; no internal imports, consumer lineage reconstruction or fallback executing
 ordinary check/tests/models is an admission mechanism. No new format/version/store/service is added.
 
+## Test time limits
+
+Owner direction (Cody, 2026-12-29): "The SLA for running a set of tests is 1 minute and 20 seconds. If you've spent more than 1 minute and 20 seconds testing something, your tests are wrong"; for `vitr test`, "The tests need to run in < 2m" "for anything not in new feature", and a new feature gets five minutes of testing. Vitr applies that direction as one policy with two limits: each single test is held to 80 seconds (1 minute 20 seconds), and each specification's set of tests to 120 seconds, except a `feature`, whose set has 300.
+
+**Configuration.** `[tests.time_limits]` maps change class names to the whole seconds a specification's test set may run, and `default` covers every class it does not name. The defaults are `docs_only`, `bug_fix` and `deep_bug_fix` 120, `feature` 300 and `default` 120, so every non-feature class, Vitr's own `docs` included, runs within 120 seconds. `[tests] test_time_limit` (default 80) is the per-test limit. A value is a positive whole number; anything else fails the configuration.
+
+```toml
+[tests]
+test_time_limit = 80
+
+[tests.time_limits]
+feature = 300
+default = 120
+```
+
+**Which limit.** `vitr test` takes the limit of the specification's sealed `change_class`. `vitr check` runs every tested specification's targets in one candidate run and takes the largest limit among those specifications. The set's clock starts when its targets are scheduled and ends when the last finishes; a set that ends exactly at its limit is within it.
+
+**At the limit.** The limit is a watchdog thread in the confined child. Every runner process starts in its own session and is registered with the set; when the limit passes the watchdog kills each registered process group with SIGKILL at once, a process registered after that is killed as it registers, and a target not yet started never starts. Output pipes a killed process leaves open are read for a bounded ten-second grace only. A target the limit killed records `timed_out: true`; one never started records `outcome: "failed"`, `exit: null`, `timed_out: true`, `started: false`, `seconds: 0.0` and an output saying so. The step is then `COMPLETE` with verdict `REJECTED`: running past the limit is a test defect, the tests are too slow, and the result's `time_limit` is `{"seconds", "elapsed", "exceeded": true, "defect": "test", "message", "slowest"}`. `slowest` lists at most ten tests, slowest first, ties broken by target then test id: each started target's recorded tests (`test`, `target`, `outcome`, `seconds`; a test that started and never ended is `outcome: "interrupted"` with the seconds it had run), and a started target without per-test durations counts as one test named by its target. `message` names the elapsed seconds, the limit and the three slowest. Within the limit `time_limit` is `{"seconds", "elapsed", "exceeded": false}` and changes nothing else.
+
+**Operational failures stay ERROR.** A timed-out set is a completed failing test result. A failure to run the set is not: when confinement, the candidate copy or a runner raises, the first target in first-appearance order that raised decides the step's `ERROR`, as when targets ran one at a time, no test result is recorded and the failed-target diagnostics already staged are published as before. When the killed targets still have not returned ten seconds after the limit, the step is `ERROR` naming them and never waits on them; the confined child ends and takes their threads with it.
+
+**Per-test limit.** The pytest runner loads Vitr's plugin `vitr_test_limits`, shipped in the package at `vitr/runners/pytest_plugin/vitr_test_limits.py`, with `-p vitr_test_limits` and that directory first on `PYTHONPATH`, so the project's interpreter needs no installed package; it uses only the standard library and pytest and adds no dependency. A test's setup, call and teardown share one budget of `test_time_limit` seconds. In the main thread a SIGALRM armed for each phase with the budget's remainder fails the test by name with `pytest.fail`, naming the phase and carrying every thread's stack. `faulthandler.dump_traceback_later(test_time_limit + 5, exit=True)` is the backstop for a hang outside Python or off the main thread (where no alarm is armed): it writes every thread's stack to the process's original standard error and ends the pytest process, so the target fails at once and the set goes on. Before the first target the runner probes the interpreter once for `xdist` and `pytest_timeout` and records both in each target's outcome as `plugins`; Vitr's plugin applies whether or not pytest-timeout is installed.
+
+**Parallel targets.** Targets that select overlapping paths (the same file, or a directory and a path inside it) form one chain and run one after another in first-appearance order; chains run concurrently on a thread pool of up to the machine's cores (`os.process_cpu_count()`, else `os.cpu_count()`). While a Darwin actor capability is active the pool has one worker, since the actor broker serves one request at a time. All targets share the one candidate copy and its confinement, as they did run one at a time; each keeps its own diagnostics staging directory and context (capture is enabled for the first 128 targets in first-appearance order), the diagnostics byte quota is shared under its lock, and diagnostics are published after the set in first-appearance order. When the interpreter has pytest-xdist and the cores per worker are two or more, the pytest runner adds `-n <cores per worker> --dist loadfile`, so a target's files spread over workers and each file's tests stay together. Outcomes and records keep first-appearance order whatever order targets finish in, and the verdict is `APPROVED` only when every target passed, the seed check found nothing and the set held its limit.
+
+**Timings in the record.** Every target outcome keeps `seconds`. In a limited set the plugin's controlling pytest process appends one JSON line per test start (`event`, `nodeid`, `time`) and end (`event`, `nodeid`, `outcome`, `seconds` of setup, call and teardown together) to the target's file under the run directory's `timings/`, and the runner records them as `durations`, slowest first, at most 200, with `durations_total`. The test record carries `time_limit`; a `vitr check` result carries `time_limit` only when the set ran past its limit, so results within the limit stay identical between the command line and MCP. The review's `native test result` shows each target's `seconds`, `timed_out` and five slowest tests, and the set's `time_limit`, when the record has them.
+
 ## Request identity
 
 Request identity lets Vitr tell when it is asked the same thing twice.
@@ -701,6 +728,8 @@ A field name matches `^[a-z][a-z0-9_]*$` and its description is not blank. The p
 `[spec] seeds` is optional. It lists path globs naming the project's seed files, for example `seeds = ["db/seeds/*.json"]`; the propose step gives them to the reviewer in the project rules as `seed_paths`, and the reviewer answers the seed-update attribute in `seeds`.
 
 `[tests] python` is optional. It names the interpreter the `pytest` runner starts, for a project whose tests need their own installed packages. A value containing a path separator is a path resolved against the project root; any other value is a command name. Without it the runner uses the interpreter Vitr runs in. When the named interpreter cannot be started, `vitr test` returns `ERROR`; Vitr never runs the tests with another interpreter.
+
+`[tests] test_time_limit` and `[tests.time_limits]` are optional and set the test time limits; see [Test time limits](#test-time-limits).
 
 Vitr keeps its run records, review series and indexes under `.vitr/` in the project. That directory is ignored by Git.
 

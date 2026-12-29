@@ -1723,12 +1723,18 @@ def _test_evidence(tested: dict[str, Any] | None) -> dict[str, Any] | str:
     if not tested:
         return ("No `vitr test` result is recorded for this specification's seal and this candidate's code; "
                 "acceptance criteria that need execution evidence have none.")
-    return {"binding": "recorded by `vitr test` for this specification's seal and this candidate's code digest",
-            **{key: tested.get(key) for key in ("commit", "code_sha256", "spec", "verdict", "time", "context",
-                                                "uncommitted_code_paths")},
-            "tests": [{**{key: item.get(key) for key in ("id", "target", "outcome", "exit")},
-                       "output_tail": str(item.get("output", ""))[-TEST_OUTPUT_TAIL:]}
-                      for item in tested.get("tests", [])]}
+    evidence = {"binding": "recorded by `vitr test` for this specification's seal and this candidate's code digest",
+                **{key: tested.get(key) for key in ("commit", "code_sha256", "spec", "verdict", "time", "context",
+                                                    "uncommitted_code_paths")},
+                "tests": [{**{key: item.get(key) for key in ("id", "target", "outcome", "exit")},
+                           # A record with timings shows the reviewer each target's time and its slowest tests.
+                           **{key: item[key] for key in ("seconds", "timed_out") if key in item},
+                           **({"slowest_tests": item["durations"][:5]} if item.get("durations") else {}),
+                           "output_tail": str(item.get("output", ""))[-TEST_OUTPUT_TAIL:]}
+                          for item in tested.get("tests", [])]}
+    if "time_limit" in tested:
+        evidence["time_limit"] = tested["time_limit"]
+    return evidence
 
 
 def _assignment_digest(prompt, policy, config, cohorts, request, tested):

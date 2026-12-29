@@ -37,7 +37,7 @@ config  corpus   prompt   records   indexes, spec, gitio   support
 
 | Module | Owns |
 |---|---|
-| `config.py` | Reading and checking `vitr.toml`: change classes, code patterns, test layers, budgets, policies, review cohorts, document groups, named indexes and required specification fields. |
+| `config.py` | Reading and checking `vitr.toml`: change classes, code patterns, test layers, budgets, test time limits, policies, review cohorts, document groups, named indexes and required specification fields. |
 | `corpus.py` | Reading the project's knowledge for each assessment: authorities in full, topic sections, listings of decisions, history and patterns, and retrieval from every configured index. Collecting each index's source documents, including the files its document groups' globs match inside the project, and their `sources_sha256`. Document groups are never read or listed into a prompt. |
 | `indexes.py` | Vitr's private index storage under `.vitr/index/`: the reindex lock, build directories, validated `current.json` records, atomic publication, shared-locked query access and removal of old builds and unconfigured indexes. |
 | `prompt.py` | Building the reviewer prompt: Vitr's reviewer role, the project's reviewer instructions, the step's instructions, then every input as a labelled data item inside a random fence. Its corpus renderer replaces a repeated topic body only after same-captured-authority exact-byte containment and a strictly smaller rendered pointer are proven; gathering, private texts and transport integrity retain their existing owners. |
@@ -48,7 +48,8 @@ config  corpus   prompt   records   indexes, spec, gitio   support
 | `records.py` | The `.vitr/` store: runs, review series, repeats, test results and receipts. |
 | `execution_source.py` | The stdlib native immutable execution-source facts descriptor, closed parser/reader, scoped original FD registration, nested restoration and backing cleanup; no domain authority or arbitrary-launcher attestation. See [native source facts](design/review-process.md#native-execution-source-facts). |
 | `diagnostics.py` | Bounded pipe draining, scoped private staging, runner-owned log/privacy hooks and immutable hash-bound failed evidence publication. |
-| `runners/` | Running one test target and reporting its outcome; optional runner-owned `validate_target(config, target, scope)` pre-seal contracts. |
+| `runners/` | Running one test target and reporting its outcome; optional runner-owned `validate_target(config, target, scope)` pre-seal contracts. The pytest runner owns its interpreter's plugin probe, the shipped `pytest_plugin/vitr_test_limits.py` per-test limit and duration lines, and the xdist spread. |
+| `limits/` | A test set's time limit: its clock, the watchdog that kills registered runner process groups, the per-target duration file and worker count, parsing duration lines and the `time_limit` summary with its slowest tests. `steps._run_target_set` schedules targets in chains and owns the limit's lifetime; `diagnostics.run` starts each runner in its own session and registers it; `config.py` parses the limits. See [Test time limits](design/review-process.md#test-time-limits). |
 | `retrievers/` | The built-in `chroma` vector index: complete builds into the directory Vitr gives it and nearest-first queries. It imports `chromadb` only when a build is made or opened. |
 | `skills.py`, `init.py` | Installing and bundling the client skills, and writing a starter project. |
 | `reviewer/`, `schemas/` | Package data given only to the reviewer: its role, step instructions and response schemas. |
