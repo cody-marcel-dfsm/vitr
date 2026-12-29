@@ -615,3 +615,71 @@ def test_a_probe_descendant_holding_its_output_never_holds_the_set(clock, tmp_pa
         pass  # the closed pipe already ended the writer
     else:
         os.kill(descendant, signal.SIGKILL)
+
+
+def test_a_probe_past_its_own_timeout_is_killed_reaped_and_its_pipe_closed(tmp_path):
+    """The probe's own PROBE_SECONDS bound, on a fake wait: no limit applies and nothing waits in real time."""
+    runners._PLUGINS.clear()
+    real = subprocess.Popen
+    seen = []
+
+    class Overdue:
+        """A real sleeping probe whose bounded wait reports the timeout at once."""
+
+        def __init__(self, command, **kwargs):
+            self.process = real([sys.executable, "-c", "import time; time.sleep(600)"], **kwargs)
+            self.pid, self.stdout = self.process.pid, self.process.stdout
+            seen.append(self)
+
+        @property
+        def returncode(self):
+            return self.process.returncode
+
+        def wait(self, timeout=None):
+            if timeout is not None:
+                assert timeout == runners.PROBE_SECONDS
+                raise subprocess.TimeoutExpired("probe", timeout)
+            return self.process.wait()
+
+        def kill(self):
+            self.process.kill()
+
+    try:
+        with mock.patch.object(runners.subprocess, "Popen", Overdue):
+            found = runners.plugins(sys.executable, tmp_path)
+    finally:
+        runners._PLUGINS.clear()
+    (probe,) = seen
+    assert found == {"xdist": False, "pytest_timeout": False}
+    assert probe.returncode == -signal.SIGKILL, "the overdue probe is killed and reaped"
+    assert probe.stdout.closed, "its output pipe is closed without reading"
+
+
+def test_a_killed_target_whose_descendant_holds_its_pipes_returns_after_the_drain_grace(clock, tmp_path, monkeypatch):
+    monkeypatch.setattr(limits, "DRAIN_GRACE", 0.01)
+    marker = tmp_path / "descendant.pid"
+    script = ("import subprocess, sys, time; "
+              "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'], start_new_session=True); "
+              f"open({str(marker)!r}, 'w').write(str(child.pid)); time.sleep(600)")
+    limit = limits.SetLimit(120)
+    outcomes = []
+
+    def target():
+        token = limits.CURRENT.set(limit)
+        try:
+            outcomes.append(diagnostics.run(tmp_path, [sys.executable, "-c", script]))
+        finally:
+            limits.CURRENT.reset(token)
+
+    worker = threading.Thread(target=target)
+    worker.start()
+    try:
+        while not (marker.exists() and marker.read_text()):  # the descendant holds the pipes now
+            pass
+        limit.expire()
+        worker.join()
+    finally:
+        if marker.exists() and marker.read_text():
+            os.kill(int(marker.read_text()), signal.SIGKILL)
+    (outcome,) = outcomes
+    assert outcome["outcome"] == "failed" and outcome["timed_out"] is True and outcome["exit"] == -signal.SIGKILL
