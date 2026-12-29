@@ -1,0 +1,195 @@
+{
+  "acceptance": [
+    {
+      "criterion": "Configuration provides validated per-change-class set time limits, a fallback for unnamed classes, and a validated per-test limit; `test` selects the sealed class limit and `check` selects the largest applicable limit across active specifications.",
+      "id": "A1"
+    },
+    {
+      "criterion": "A test-set deadline prevents unstarted targets from starting, terminates each running target process group at the deadline, marks interrupted targets as timed out, and returns a deterministic completed result with the specified timeout defect and slowest-test details.",
+      "id": "A2"
+    },
+    {
+      "criterion": "Pytest enforces one setup, call, and teardown budget per test, reports a timed-out test by name with thread traces, and uses the documented backstop for hangs outside Python; behavior is defined for main-thread and worker-thread execution.",
+      "id": "A3"
+    },
+    {
+      "criterion": "Distinct targets run concurrently only where the execution environment supports it; outcomes and records preserve specification order and produce a deterministic verdict, while Darwin actor-backed execution remains sequential.",
+      "id": "A4"
+    },
+    {
+      "criterion": "Target outcomes record bounded per-test durations and totals, plugin availability, and target seconds; test and check records include the set-level time-limit result without changing unrelated result fields.",
+      "id": "A5"
+    },
+    {
+      "criterion": "The review-process design and README state the agreed deadlines, timeout result contract, timing semantics, and execution behavior; the package version advances only in its final component.",
+      "id": "A6"
+    }
+  ],
+  "base": "e9aa1d2a16cebeedcbeddf744eb9155a10e2354f",
+  "change_class": "feature",
+  "classifications": {
+    "authentication": "none",
+    "protected_effects": [
+      "json-contract",
+      "determinism-contract"
+    ]
+  },
+  "data_types": [
+    "test-set time_limit result object",
+    "per-target timed_out flag",
+    "per-target plugins object",
+    "per-test durations entries and durations_total"
+  ],
+  "findings": [
+    {
+      "acceptance_checks": [
+        "Configuration defaults and overrides match the finalized documented values for `docs`, `bug_fix`, `feature` and unnamed classes.",
+        "Tests establish that `test` and `check` choose the documented class limits and that a run at the boundary has the documented outcome."
+      ],
+      "affected_paths": [
+        "Vault/docs/design/review-process.md",
+        "Vault/docs/architecture.md",
+        "src/vitr/config.py",
+        "src/vitr/steps.py"
+      ],
+      "id": "F001",
+      "kind": "requirement_gap",
+      "origin": "initial",
+      "reproduction": "The proposal assigns 120 seconds to docs, bug-fix and fallback classes, while its cited owner direction says the test-set SLA is 80 seconds and non-feature test runs must finish in less than two minutes. The proposed 80-second per-test limit does not settle the test-set limit. The governing design has no test-set deadline contract yet.",
+      "required_behavior": "`Vault/docs/design/review-process.md` must state one coherent exact deadline policy, including the non-feature bound, feature bound, per-test relationship, and which class names receive defaults, consistent with the owner direction.",
+      "risk": "high",
+      "state": "open",
+      "summary": "The proposal does not resolve the conflicting test-set deadline direction."
+    },
+    {
+      "acceptance_checks": [
+        "A deadline that successfully interrupts a target produces the documented completed rejected result and marks only the interrupted target timed out.",
+        "A failure to establish termination, collect outcomes or satisfy required evidence produces the documented operational result, with previously completed evidence retained."
+      ],
+      "affected_paths": [
+        "Vault/docs/design/review-process.md",
+        "Vault/docs/architecture.md",
+        "src/vitr/steps.py",
+        "src/vitr/diagnostics.py"
+      ],
+      "id": "F002",
+      "kind": "requirement_gap",
+      "origin": "initial",
+      "reproduction": "The proposal says an exceeded deadline yields a COMPLETE REJECTED test-defect result, while the existing architecture says a test step that does not complete makes `check` ERROR and the review-process design distinguishes test failure from operational execution failure. The proposal does not specify what happens if process-group termination, outcome collection or diagnostics publication fails while enforcing the deadline.",
+      "required_behavior": "`Vault/docs/design/review-process.md` must distinguish a completed timed-out test failure from an execution or evidence failure, and define how `test` and `check` report both cases while retaining prior completed diagnostics evidence.",
+      "risk": "high",
+      "state": "open",
+      "summary": "The deadline result contract leaves timeout and operational failure semantics underspecified."
+    },
+    {
+      "acceptance_checks": [
+        "Concurrent targets cannot start after the deadline and all running target groups are accounted for before the result is finalized.",
+        "Outcome order and slowest-test ties resolve deterministically, and concurrency preserves diagnostic quota, privacy and publication guarantees.",
+        "Actor-backed Darwin execution remains sequential and follows the existing capability lifecycle."
+      ],
+      "affected_paths": [
+        "Vault/docs/design/review-process.md",
+        "Vault/docs/architecture.md",
+        "src/vitr/steps.py",
+        "src/vitr/diagnostics.py"
+      ],
+      "id": "F003",
+      "kind": "requirement_gap",
+      "origin": "initial",
+      "reproduction": "The proposal changes `_run_targets` from sequential execution to a thread pool while all targets share one candidate copy, execution context, confinement wrapper and diagnostics execution. It names ordered outcomes and Darwin actor serialization but does not define how concurrent diagnostic quotas, publication failures, process-group cleanup or target-start races at the set deadline affect the result.",
+      "required_behavior": "`Vault/docs/design/review-process.md` must define concurrency limits, shared-resource ownership, deterministic ordering and tie-breaking, deadline scheduling, and failure propagation for concurrent targets; `Vault/docs/architecture.md` must assign ownership to the relevant modules.",
+      "risk": "high",
+      "state": "open",
+      "summary": "Parallel target execution needs a governing contract for shared confinement and diagnostics behavior."
+    },
+    {
+      "acceptance_checks": [
+        "The proposed plugin file is included in the installed package and is importable by the configured pytest interpreter.",
+        "A test confirms the runner loads the packaged plugin and applies its limits without relying on an unshipped top-level `vitr/` directory."
+      ],
+      "affected_paths": [
+        "src/vitr/runners/__init__.py",
+        "src/vitr/runners/pytest_plugin/vitr_test_limits.py"
+      ],
+      "id": "F004",
+      "kind": "defect",
+      "origin": "initial",
+      "reproduction": "The proposal names `vitr/runners/pytest_plugin/vitr_test_limits.py`; the current runner is at `src/vitr/runners/__init__.py` and the project package is rooted under `src/vitr`.",
+      "required_behavior": "Place and package the plugin under the existing `src/vitr` package layout, and make the runner load that exact packaged module from the candidate interpreter.",
+      "risk": "low",
+      "state": "open",
+      "summary": "The proposed pytest plugin path does not match the repository’s `src/` package layout."
+    }
+  ],
+  "kind": "vitr-spec/1",
+  "references": [
+    "Vault/docs/CONSTITUTION.md",
+    "Vault/docs/architecture.md",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/decisions/0008-deterministic-versions-and-corrals.md",
+    "Vault/docs/decisions/0009-decides-not-gate.md"
+  ],
+  "scope": [
+    "src/vitr/config.py",
+    "src/vitr/steps.py",
+    "src/vitr/diagnostics.py",
+    "src/vitr/runners/__init__.py",
+    "src/vitr/runners/pytest_plugin/vitr_test_limits.py",
+    "src/vitr/limits/",
+    "tests/test_time_limits.py",
+    "tests/test_check.py",
+    "tests/test_steps.py",
+    "Vault/docs/design/review-process.md",
+    "Vault/docs/architecture.md",
+    "README.md",
+    "src/vitr/__init__.py"
+  ],
+  "seal": "b0c2eca061fb84b8b5213dd848209eaff091eb5af54d12b6cda4b6ef5224724d",
+  "stamp": {
+    "engine": "codex",
+    "model": "gpt-6-luna",
+    "time": "2026-12-29T17:44:07Z",
+    "vitr": "0.0.26"
+  },
+  "tests": [
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6"
+      ],
+      "id": "T1",
+      "layer": "unit",
+      "purpose": "Cover configuration defaults and overrides, class selection, deadline and process-group handling, unstarted targets, ordered parallel results, deterministic verdicts, duration parsing, pytest phase timers and hang backstop; check the documented deadline and timeout contract and final-component package version advance.",
+      "target": "tests/test_time_limits.py"
+    },
+    {
+      "covers": [
+        "A1",
+        "A2",
+        "A4",
+        "A5"
+      ],
+      "id": "T2",
+      "layer": "unit",
+      "purpose": "Verify check uses the largest applicable class limit and preserves the exact pytest invocation and check result contract.",
+      "target": "tests/test_check.py"
+    },
+    {
+      "covers": [
+        "A2",
+        "A4",
+        "A5"
+      ],
+      "id": "T3",
+      "layer": "unit",
+      "purpose": "Verify target orchestration, deadline handling, outcome ordering, and record integration across test and check.",
+      "target": "tests/test_steps.py"
+    }
+  ],
+  "title": "Bound and measure specification test runs",
+  "verdict": "APPROVED"
+}

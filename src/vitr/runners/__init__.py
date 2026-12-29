@@ -5,22 +5,24 @@
 from __future__ import annotations
 
 import configparser
+import json
 import os
 import re
 import subprocess
 import sys
+import threading
 import tomllib
 from pathlib import Path
 
-from .. import diagnostics
+from .. import diagnostics, limits
 from ..config import Config
 from ..errors import VitrError
 
 OUTPUT_TAIL = diagnostics.TAIL
 
 
-def _run(config: Config, command: list[str]) -> dict:
-    return diagnostics.run(config.root, command)
+def _run(config: Config, command: list[str], env: dict[str, str] | None = None) -> dict:
+    return diagnostics.run(config.root, command, env)
 
 
 def _pytest_config(root: Path) -> str:
@@ -53,19 +55,68 @@ def _pytest_config(root: Path) -> str:
 
 
 DURATIONS = ("--durations=20", "--durations-min=1.0")
+PLUGIN = "vitr_test_limits"
+PLUGIN_DIRECTORY = Path(__file__).resolve().parent / "pytest_plugin"
+PROBE = ("import importlib.util as u, json; "
+         "print(json.dumps({n: u.find_spec(n) is not None for n in ('xdist', 'pytest_timeout')}))")
+_PLUGINS: dict[str, dict[str, bool]] = {}
+_PROBING = threading.Lock()
+
+
+def plugins(python: str, root: Path) -> dict[str, bool]:
+    """Whether the interpreter, started in `root`, has pytest-xdist and pytest-timeout; probed once
+    per interpreter and root."""
+    key = f"{python}\0{root}"
+    with _PROBING:
+        if key not in _PLUGINS:
+            found = {"xdist": False, "pytest_timeout": False}
+            try:
+                completed = subprocess.run([python, "-c", PROBE], cwd=root, capture_output=True, text=True,
+                                           timeout=30)
+                reported = json.loads(completed.stdout.strip().splitlines()[-1]) if completed.returncode == 0 else {}
+                found.update({name: reported.get(name) is True for name in found})
+            except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+                pass
+            _PLUGINS[key] = found
+        return dict(_PLUGINS[key])
+
+
+def _environment() -> dict[str, str]:
+    """The caller's environment with Vitr's plugin directory first on PYTHONPATH."""
+    environment = dict(os.environ)
+    existing = environment.get("PYTHONPATH")
+    environment["PYTHONPATH"] = str(PLUGIN_DIRECTORY) + (os.pathsep + existing if existing else "")
+    return environment
 
 
 def pytest(config: Config, target: str) -> dict:
     """Run one pytest target with its root directory, configuration and conftest files taken from
-    `config.root` only: nothing above it, such as a working tree around the candidate copy, is read."""
+    `config.root` only: nothing above it, such as a working tree around the candidate copy, is read.
+
+    Vitr's plugin holds each test to `[tests] test_time_limit`; in a limited set the target's tests
+    also write their durations, and with pytest-xdist and two or more cores for the target its
+    files spread over `-n` workers."""
     unsafe = _target_safety(config, target, selectors=True)
     if unsafe:
         return {"outcome": "failed", "exit": 2, "output": "; ".join(unsafe)}
     root = str(config.root)
+    python = config.python or sys.executable
+    found = plugins(python, config.root)
     pinned = ["--rootdir", root, "--confcutdir", root, "-c", _pytest_config(config.root)]
+    place = limits.TARGET.get()
+    timing = ["-p", PLUGIN, f"--vitr-test-time-limit={config.test_time_limit:g}"]
+    if place is not None and place.durations is not None:
+        timing.append(f"--vitr-durations={place.durations}")
+    spread = ["-n", str(place.workers), "--dist", "loadfile"] if (
+        place is not None and place.workers >= 2 and found["xdist"]) else []
     # The slowest tests of one second or more close the output, so the recorded tail names them.
-    return _run(config, [config.python or sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
-                         *pinned, *DURATIONS, target])
+    outcome = _run(config, [python, "-m", "pytest", "-q", "-p", "no:cacheprovider", *pinned, *DURATIONS,
+                            *timing, *spread, target], _environment())
+    outcome = {**outcome, "plugins": found}
+    if place is not None and place.durations is not None:
+        durations = limits.read_durations(place.durations, limits.wall())
+        outcome.update(durations=durations[:limits.DURATIONS], durations_total=len(durations))
+    return outcome
 
 
 def node(config: Config, target: str) -> dict:

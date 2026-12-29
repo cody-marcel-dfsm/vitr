@@ -11,11 +11,13 @@ import shutil
 import subprocess
 import tempfile
 import time
+import concurrent.futures
+import contextvars
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from . import __version__, actors, diagnostics, execution_source, corpus, extensions, gitio, indexes, ranking, records, spec as specs
+from . import __version__, actors, diagnostics, execution_source, corpus, extensions, gitio, indexes, limits, ranking, records, spec as specs
 from .answer import validate as validate_answer
 from .canonical import canonical, read_json, sha256, utc_now, write_json
 from .config import Config, Policy
@@ -1119,34 +1121,127 @@ def _candidate_copy(config: Config, commit: str) -> Path:
     return directory
 
 
+def _cores() -> int:
+    counter = getattr(os, "process_cpu_count", None) or os.cpu_count
+    return max(1, counter() or 1)
+
+
+def _target_chains(targets: list[str]) -> list[list[int]]:
+    """Targets that select overlapping paths (the same file, or a directory and a path inside it),
+    as chains of indexes in first-appearance order; each chain runs one target after another."""
+    def parts(target: str) -> tuple[str, ...]:
+        return tuple(part for part in target.split("::", 1)[0].split("/") if part not in ("", "."))
+
+    def overlap(a: tuple[str, ...], b: tuple[str, ...]) -> bool:
+        shorter = min(len(a), len(b))
+        return a[:shorter] == b[:shorter]
+
+    chains: list[list[int]] = []
+    for index, target in enumerate(targets):
+        mine = parts(target)
+        joined = [c for c in chains if any(overlap(mine, parts(targets[i])) for i in c)]
+        merged = sorted([index, *(i for c in joined for i in c)])
+        chains = [c for c in chains if c not in joined] + [merged]
+    return sorted(chains, key=lambda c: c[0])
+
+
 def _run_targets(config: Config, commit: str, candidate: Path, targets: list[str],
-                 diagnostic_context=None) -> dict[str, dict[str, Any]]:
+                 diagnostic_context=None, limit_seconds: float | None = None) -> dict[str, dict[str, Any]]:
+    """Each distinct target's outcome; see `_run_target_set`."""
+    return _run_target_set(config, commit, candidate, targets, diagnostic_context, limit_seconds)[0]
+
+
+def _run_target_set(config: Config, commit: str, candidate: Path, targets: list[str],
+                    diagnostic_context=None, limit_seconds: float | None = None
+                    ) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
     """Run each distinct test target once in the candidate copy, confined so the project's
-    repository can only be read; returns each target's outcome."""
+    repository can only be read, within the set's time limit; returns each target's outcome and
+    the set's `time_limit` summary.
+
+    Chains of targets (`_target_chains`) run concurrently on up to the machine's cores, one chain at
+    a time while a Darwin actor capability is active, whose broker serves one request at a time;
+    within a chain targets run one after another. A target not started when the limit passes never
+    starts, and the limit kills the process groups still running. Outcomes keep first-appearance
+    order whatever order targets finish in."""
     runner = extensions.runner(config.runner)
     files = candidate / "files"
     in_candidate = dataclasses.replace(config, root=files)
     distinct = list(dict.fromkeys(targets))
+    seconds_allowed = limit_seconds if limit_seconds is not None else config.test_set_limit(None)
     execution = diagnostic_context or diagnostics.Execution(
         candidate, config.state, commit, gitio.code_digest(_candidate_code(config, commit)),
         config.runner, distinct, frozenset(gitio.tree(config.root, commit)))
+    timings = candidate / "timings"
 
-    def run_all():
+    def run_all(sequential: bool):
         quota = diagnostics.Quota()
-        outcomes, failed = {}, 0
-        for target in distinct:
-            context = execution.context(target, quota, failed)
-            started = time.monotonic()
-            with diagnostics.staging(context):
-                outcome = runner(in_candidate, target)
-                outcome = diagnostics.finish(context, in_candidate, runner, outcome, execution.tracked)
+        limit = limits.SetLimit(seconds_allowed)
+        stopping = []  # set when a target raised: no further target starts
+
+        def one(index: int, target: str):
+            if stopping:
+                return None
+            if limit.over():
+                return {"outcome": "failed", "exit": None, "timed_out": True, "started": False, "seconds": 0.0,
+                        "output": f"Not started: the test set reached its {seconds_allowed} s time limit"}
+            context = execution.context(target, quota, index)
+            timings.mkdir(exist_ok=True)
+            place = limits.Target(timings / f"{sha256(target)}.jsonl", max(1, _cores() // workers))
+            started = limits.clock()
+            set_token, target_token = limits.CURRENT.set(limit), limits.TARGET.set(place)
+            try:
+                with diagnostics.staging(context):
+                    outcome = runner(in_candidate, target)
+                    outcome = diagnostics.finish(context, in_candidate, runner, outcome, execution.tracked)
+            except BaseException:
+                stopping.append(index)
+                raise
+            finally:
+                limits.TARGET.reset(target_token)
+                limits.CURRENT.reset(set_token)
             # Each target's wall time is part of its recorded outcome, so a slow target is named by the run itself.
-            outcomes[target] = {**outcome, "seconds": round(time.monotonic() - started, 3)}
-            if outcome.get("outcome") == "failed":
-                failed += 1
-            else:
+            outcome = {**outcome, "seconds": round(max(0.0, limits.clock() - started), 3)}
+            if outcome.get("outcome") != "failed":
                 quota.release(context.key)
-        return outcomes
+            return outcome
+
+        chains = _target_chains(distinct)
+        workers = 1 if sequential else max(1, min(_cores(), len(chains)))
+        results: dict[int, Any] = {}
+        errors: dict[int, BaseException] = {}
+
+        def chain(members: list[int]) -> None:
+            for index in members:
+                try:
+                    results[index] = one(index, distinct[index])
+                except BaseException as error:  # noqa: BLE001 - re-raised in target order below
+                    errors[index] = error
+                    return
+
+        limit.start()
+        pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="vitr-target")
+        stuck = False
+        try:
+            # Each chain runs in a copy of this context, so the execution's own descriptors reach its runner.
+            futures = [pool.submit(contextvars.copy_context().run, chain, members) for members in chains]
+            _done, pending = concurrent.futures.wait(
+                futures, timeout=max(0.0, seconds_allowed - limit.elapsed()) + limits.GRACE)
+            if pending:
+                limit.expire()
+                _done, pending = concurrent.futures.wait(futures, timeout=limits.GRACE)
+            if pending:
+                stuck = True
+                names = ", ".join(distinct[i] for members, f in zip(chains, futures) if f in pending for i in members)
+                raise VitrError(f"The test set's time limit could not stop {names}")
+        finally:
+            # A target the limit could not stop is never waited on: the step reports it and ends.
+            pool.shutdown(wait=not stuck, cancel_futures=True)
+            limit.stop()
+        # The first target in order that raised decides the error, as when targets ran one by one.
+        if errors:
+            raise errors[min(errors)]
+        outcomes = {target: results[index] for index, target in enumerate(distinct)}
+        return outcomes, limits.summary(limit, outcomes)
 
     environment = gitio.candidate_environment(config.root, commit, files, candidate / "index")
     caller = {name: os.environ.get(name) for name in gitio.GIT_REDIRECTS}
@@ -1155,7 +1250,8 @@ def _run_targets(config: Config, commit: str, candidate: Path, targets: list[str
         try:
             with execution_source.execution(config, commit, candidate, environment, execution.code_digest) as source:
                 with actors.execution(config, candidate, execution.tracked) as capability:
-                    outcomes = gitio.confine(config.root, candidate, run_all,
+                    outcomes, time_limit = gitio.confine(config.root, candidate,
+                        lambda: run_all(sequential=capability is not None),
                         additional_read_only=(*source.read_only, *(capability.read_only if capability else ())),
                         writable_only=capability is not None,
                         protected_directories=(*source.protected_directories,
@@ -1167,7 +1263,7 @@ def _run_targets(config: Config, commit: str, candidate: Path, targets: list[str
                 raise diagnostics.EvidenceError(str(error), evidence) from error
             raise
         execution.publish(outcomes)
-        return outcomes
+        return outcomes, time_limit
     finally:
         for name, value in caller.items():
             if value is None:
@@ -1178,12 +1274,16 @@ def _run_targets(config: Config, commit: str, candidate: Path, targets: list[str
 
 def _record_tests(config: Config, document: dict[str, Any], commit: str, outcomes: dict[str, dict[str, Any]],
                   seconds: float, context: str, uncommitted: list[str],
-                  seed_check: dict[str, Any] | None = None) -> dict[str, Any]:
-    """A specification's test result from its targets' outcomes, recorded against the candidate's code."""
+                  seed_check: dict[str, Any] | None = None, time_limit: dict[str, Any] | None = None) -> dict[str, Any]:
+    """A specification's test result from its targets' outcomes, recorded against the candidate's code.
+
+    A set that ran past its time limit is a test defect: the result is REJECTED and its
+    `time_limit` names the slowest tests."""
     code_sha = gitio.code_digest(_candidate_code(config, commit))
     tests = [{"id": item["id"], "target": item["target"], **outcomes[item["target"]]} for item in document["tests"]]
     seed_check = seed_check or {**specs.seed_attribute(document), "findings": []}
-    passed = all(o["outcome"] == "passed" for o in tests) and not seed_check["findings"]
+    exceeded = bool(time_limit and time_limit.get("exceeded"))
+    passed = all(o["outcome"] == "passed" for o in tests) and not seed_check["findings"] and not exceeded
     result = {"step": "test", "class": "deterministic", "status": "COMPLETE",
               "verdict": "APPROVED" if passed else "REJECTED", "spec": document["seal"],
               "commit": commit, "code_sha256": code_sha, "tests": tests,
@@ -1191,6 +1291,8 @@ def _record_tests(config: Config, document: dict[str, Any], commit: str, outcome
               "seed_findings": seed_check["findings"],
               "uncommitted_code_paths": uncommitted,
               "seconds": round(seconds, 3), "time": utc_now(), "context": context}
+    if time_limit is not None:
+        result["time_limit"] = time_limit
     records.Store(config).save_test(result)
     return result
 
@@ -1214,9 +1316,10 @@ def _run_tests(config: Config, document: dict[str, Any], commit: str, candidate:
     diagnostic_context = diagnostics.Execution(candidate, config.state, commit,
         gitio.code_digest(_candidate_code(config, commit)), config.runner, list(dict.fromkeys(targets)),
         frozenset(gitio.tree(config.root, commit)))
-    outcomes = _run_targets(config, commit, candidate, targets, diagnostic_context)
+    outcomes, time_limit = _run_target_set(config, commit, candidate, targets, diagnostic_context,
+                                           config.test_set_limit(document.get("change_class")))
     return _record_tests(config, document, commit, outcomes, time.monotonic() - started, context, uncommitted,
-                         seed_check)
+                         seed_check, time_limit)
 
 
 def test(config: Config, path: Path, context: str = "implementation") -> dict[str, Any]:
@@ -1351,7 +1454,10 @@ def check(config: Config, base: str, context: str = "implementation", commit: st
                 diagnostic_context = diagnostics.Execution(candidate, config.state, commit,
                     gitio.code_digest(_candidate_code(config, commit)), config.runner, list(dict.fromkeys(targets)),
                     frozenset(gitio.tree(config.root, commit)))
-                outcomes = _run_targets(config, commit, candidate, targets, diagnostic_context)
+                # One candidate run serves every tested specification, within the largest of their limits.
+                allowed = max(config.test_set_limit(document.get("change_class")) for _, document in tested)
+                outcomes, time_limit = _run_target_set(config, commit, candidate, targets, diagnostic_context,
+                                                       allowed)
             except Exception as error:
                 names = ", ".join(entry["path"] for entry, _ in tested)
                 raise VitrError(f"The tests of {names} did not complete: "
@@ -1363,7 +1469,10 @@ def check(config: Config, base: str, context: str = "implementation", commit: st
             seconds = time.monotonic() - started
             for entry, document in tested:
                 entry["test"] = _record_tests(config, document, commit, outcomes, seconds, context,
-                                              uncommitted)["verdict"]
+                                              uncommitted, time_limit=time_limit)["verdict"]
+            if time_limit["exceeded"]:
+                # The check result names a set past its limit; every record carries its time_limit either way.
+                result["time_limit"] = time_limit
         passed = not result["problems"] and all(not s["problems"] and ("replaced_by" in s or s["test"] == "APPROVED")
                                                           for s in result["specs"])
         result["verdict"] = "APPROVED" if passed else "REJECTED"

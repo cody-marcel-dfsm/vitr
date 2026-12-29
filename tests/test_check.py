@@ -278,7 +278,8 @@ def fake_interpreter(directory: Path, name: str) -> Path:
 def test_pytest_runner_uses_configured_interpreter(project, tmp_path):
     root = str(project.root)
     arguments = ["-m", "pytest", "-q", "-p", "no:cacheprovider", "--rootdir", root, "--confcutdir", root,
-                 "-c", os.devnull, "--durations=20", "--durations-min=1.0", "tests/test_app.py"]
+                 "-c", os.devnull, "--durations=20", "--durations-min=1.0",
+                 "-p", "vitr_test_limits", "--vitr-test-time-limit=80", "tests/test_app.py"]
     script = fake_interpreter(project.root, "env/bin/python")
     project.write("vitr.toml", CONFIG.replace('runner = "pytest"', 'runner = "pytest"\npython = "env/bin/python"'))
     outcome = runners.pytest(project.config(), "tests/test_app.py")
@@ -724,9 +725,9 @@ def test_single_candidate_failure_names_every_incomplete_specification(project, 
     if where == "copy":
         failing = mock.patch.object(gitio, "materialize", side_effect=OSError("disk full"))
     elif where == "run":
-        failing = mock.patch.object(steps, "_run_targets", side_effect=OSError("runner vanished"))
+        failing = mock.patch.object(steps, "_run_target_set", side_effect=OSError("runner vanished"))
     else:
-        failing = mock.patch.object(steps, "_run_targets", side_effect=RuntimeError("runner raised"))
+        failing = mock.patch.object(steps, "_run_target_set", side_effect=RuntimeError("runner raised"))
     with failing:
         result = steps.check(project.config(), base, "build")
     assert (result["status"], result.get("verdict")) == ("ERROR", None) and steps.exit_code(result) != 0

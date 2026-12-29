@@ -21,7 +21,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from . import actors, execution_source
+from . import actors, execution_source, limits
 from .canonical import canonical, sha256
 from .errors import VitrError
 
@@ -177,9 +177,13 @@ def staging(context):
         CURRENT.reset(token)
 
 
-def run(root, command):
-    """Drain both pipes with bounded tails and optional private bounded capture."""
+def run(root, command, env=None):
+    """Drain both pipes with bounded tails and optional private bounded capture.
+
+    The runner starts in its own session, so the test set's time limit (`limits.CURRENT`), when
+    one applies, kills its whole process group; a target the limit killed reports `timed_out`."""
     context = CURRENT.get()
+    limit = limits.CURRENT.get()
     streams = []
     prefix = uuid.uuid4().hex
     for kind in ("stdout", "stderr"):
@@ -196,7 +200,8 @@ def run(root, command):
                 item["problems"].append("STAGING_UNAVAILABLE")
         streams.append(item)
     try:
-        process = subprocess.Popen(command, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        process = subprocess.Popen(command, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
+                                   start_new_session=True,
                                    pass_fds=(*actors.inherited_fds(), *execution_source.inherited_fds()))
     except OSError as error:
         for item in streams:
@@ -244,17 +249,26 @@ def run(root, command):
                 finally:
                     item["writer"].close()
 
-    workers = [threading.Thread(target=drain, args=(pipe, item))
+    workers = [threading.Thread(target=drain, args=(pipe, item), daemon=True)
                for pipe, item in zip((process.stdout, process.stderr), streams)]
+    if limit is not None:
+        limit.register(process)
     for worker in workers:
         worker.start()
-    code = process.wait()
+    try:
+        code = process.wait()
+    finally:
+        timed_out = limit.unregister(process) if limit is not None else False
     for worker in workers:
-        worker.join()
+        # A process the limit killed may have left a descendant outside its group holding a pipe:
+        # its output is read for a bounded grace only, so the set never waits on it.
+        worker.join(limits.GRACE if timed_out else None)
     if code == 0 and any("PIPE_READ_FAILED" in item["problems"] for item in streams):
         raise VitrError("Successful target output observation is incomplete")
     result = {"outcome": "passed" if code == 0 else "failed", "exit": code,
               "output": (streams[0]["tail"] + streams[1]["tail"])[-TAIL:]}
+    if timed_out:
+        result["timed_out"] = True
     if context is not None and code != 0:
         result["_capture"] = [{key: value for key, value in item.items() if key not in ("writer", "tail", "sha256")}
                               | {"sha256": item["sha256"].hexdigest()} for item in streams]

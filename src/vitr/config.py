@@ -57,6 +57,12 @@ class Ranking:
     jev_timeout: int = DEFAULT_JEV_TIMEOUT
 
 
+# Owner direction (Cody, 2026-12-29): a specification's tests run in under two minutes for every
+# class but a new feature, which has five; a single test past 80 s (1 min 20 s) is a wrong test.
+DEFAULT_TEST_SET_LIMITS = {"docs_only": 120, "bug_fix": 120, "deep_bug_fix": 120, "feature": 300, "default": 120}
+DEFAULT_TEST_TIME_LIMIT = 80
+
+
 @dataclass(frozen=True)
 class ChangeClass:
     name: str
@@ -123,6 +129,8 @@ class Config:
     seed_paths: tuple[str, ...] = ()
 
     actors: dict[str, ActorProfile] = field(default_factory=dict)
+    test_set_limits: dict[str, int] = field(default_factory=lambda: dict(DEFAULT_TEST_SET_LIMITS))
+    test_time_limit: int = DEFAULT_TEST_TIME_LIMIT
     ranking: Ranking = field(default_factory=Ranking)
     configuration_sha256: str | None = None
 
@@ -142,6 +150,12 @@ class Config:
 
     def budget(self, step: str) -> int:
         return self.budgets[f"{step}_seconds"]
+
+    def test_set_limit(self, change_class: str | None) -> int:
+        """Seconds a specification's test set may run: its change class's limit, else `default`."""
+        if isinstance(change_class, str) and change_class != "default" and change_class in self.test_set_limits:
+            return self.test_set_limits[change_class]
+        return self.test_set_limits["default"]
 
 
 def is_index_source(name: Any) -> bool:
@@ -276,6 +290,8 @@ def parse(root: Path, data: dict[str, Any]) -> Config:
         runner=_string(tests, "runner"),
         python=_python(root, tests),
         actors=_actors(tests),
+        test_set_limits=_test_set_limits(tests),
+        test_time_limit=_seconds(tests, "test_time_limit", DEFAULT_TEST_TIME_LIMIT, "tests"),
         layers=dict(layers),
         protected_effects=_strings(classifications, "protected_effects", "classifications"),
         budgets=budgets,
@@ -466,6 +482,24 @@ def _table(data: dict[str, Any], key: str) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ConfigError(f"[{key}] must be a table")
     return value
+
+
+def _seconds(table: dict[str, Any], key: str, default: int, where: str) -> int:
+    value = table.get(key, default)
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ConfigError(f"[{where}] {key} must be a positive whole number of seconds")
+    return value
+
+
+def _test_set_limits(tests: dict[str, Any]) -> dict[str, int]:
+    """`[tests.time_limits]`: change class name (or `default`) to the seconds its test set may run."""
+    table = tests.get("time_limits", {})
+    if not isinstance(table, dict):
+        raise ConfigError("[tests.time_limits] must map change class names to seconds")
+    limits = dict(DEFAULT_TEST_SET_LIMITS)
+    for name in table:
+        limits[name] = _seconds(table, name, 0, "tests.time_limits")
+    return limits
 
 
 def _python(root: Path, tests: dict[str, Any]) -> str | None:
