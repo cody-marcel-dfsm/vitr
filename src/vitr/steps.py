@@ -1224,8 +1224,8 @@ def _run_target_set(config: Config, commit: str, candidate: Path, targets: list[
         try:
             # Each chain runs in a copy of this context, so the execution's own descriptors reach its runner.
             futures = [pool.submit(contextvars.copy_context().run, chain, members) for members in chains]
-            _done, pending = concurrent.futures.wait(
-                futures, timeout=max(0.0, seconds_allowed - limit.elapsed()) + limits.GRACE)
+            # Until the limit, then at most GRACE more for the killed targets to return, across every chain.
+            _done, pending = concurrent.futures.wait(futures, timeout=max(0.0, seconds_allowed - limit.elapsed()))
             if pending:
                 limit.expire()
                 _done, pending = concurrent.futures.wait(futures, timeout=limits.GRACE)

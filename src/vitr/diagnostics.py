@@ -262,7 +262,7 @@ def run(root, command, env=None):
     for worker in workers:
         # A process the limit killed may have left a descendant outside its group holding a pipe:
         # its output is read for a bounded grace only, so the set never waits on it.
-        worker.join(limits.GRACE if timed_out else None)
+        worker.join(limits.DRAIN_GRACE if timed_out else None)
     if code == 0 and any("PIPE_READ_FAILED" in item["problems"] for item in streams):
         raise VitrError("Successful target output observation is incomplete")
     result = {"outcome": "passed" if code == 0 else "failed", "exit": code,

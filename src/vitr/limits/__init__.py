@@ -28,7 +28,8 @@ SLOWEST = 10
 DURATIONS = 200
 
 
-GRACE = 10.0
+GRACE = 10.0        # the most a set waits after its limit before the step is ERROR
+DRAIN_GRACE = 5.0   # the most a killed runner's leftover output pipes are read
 
 
 class SetLimit:

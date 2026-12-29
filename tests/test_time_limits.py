@@ -2,6 +2,7 @@
 
 Every timing here runs on a fake clock and the watchdog on a fake wait; no test waits in real time."""
 
+import concurrent.futures
 import json
 import os
 import re
@@ -516,3 +517,63 @@ def test_design_states_the_limits_and_the_version_advanced():
     assert "[tests.time_limits]" in readme
     major, minor, patch = map(int, re.match(r"^(\d+)\.(\d+)\.(\d+)$", vitr.__version__).groups())
     assert (major, minor) == (0, 0) and patch >= 27
+
+
+# Bounds after the limit ------------------------------------------------------
+
+def test_the_set_waits_at_most_the_grace_after_its_limit_then_errors(project, clock):
+    """A killed target that never returns makes the step ERROR after one GRACE, never waited on."""
+    path = propose(project, "bug_fix", ("tests/test_app.py", "tests/test_other.py"))
+    project.commit("spec")
+    release = threading.Event()
+    timeouts = []
+
+    def run(config, target):
+        if target == "tests/test_app.py":
+            release.wait(60)  # stands for a target the limit cannot stop; released below
+        return {"outcome": "passed"}
+
+    real_wait = concurrent.futures.wait
+
+    def fake_wait(futures, timeout=None):
+        timeouts.append(timeout)
+        if len(timeouts) == 1:
+            real_wait(futures, return_when=concurrent.futures.FIRST_COMPLETED)  # the free target returns at once
+            clock.advance(121)  # the limit passes while the set waits
+        done = {f for f in futures if f.done()}
+        return done, set(futures) - done
+
+    try:
+        with mock.patch.object(steps, "_cores", return_value=4), \
+                mock.patch.object(steps.concurrent.futures, "wait", fake_wait), \
+                mock.patch.object(extensions, "runner", return_value=run):
+            result = steps.test(project.config(), path)
+    finally:
+        release.set()
+    assert timeouts == [120, limits.GRACE], "until the limit, then one grace across every chain"
+    assert result["status"] == "ERROR" and "could not stop tests/test_app.py" in result["message"], result
+    assert "tests/test_other.py" not in result["message"]
+
+
+def test_the_plugin_probe_is_killed_by_the_set_limit(clock, tmp_path):
+    runners._PLUGINS.clear()
+    limit = limits.SetLimit(120)
+    limit.expire()
+    started = []
+    real = subprocess.Popen
+
+    def popen(*args, **kwargs):
+        process = real([sys.executable, "-c", "import time; time.sleep(600)"], **kwargs)
+        started.append((process, kwargs.get("start_new_session")))
+        return process
+
+    token = limits.CURRENT.set(limit)
+    try:
+        with mock.patch.object(runners.subprocess, "Popen", popen):
+            found = runners.plugins(sys.executable, tmp_path)
+    finally:
+        limits.CURRENT.reset(token)
+        runners._PLUGINS.clear()
+    (process, session), = started
+    assert session is True and process.returncode == -signal.SIGKILL
+    assert found == {"xdist": False, "pytest_timeout": False}

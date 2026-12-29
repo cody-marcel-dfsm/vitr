@@ -59,6 +59,7 @@ PLUGIN = "vitr_test_limits"
 PLUGIN_DIRECTORY = Path(__file__).resolve().parent / "pytest_plugin"
 PROBE = ("import importlib.util as u, json; "
          "print(json.dumps({n: u.find_spec(n) is not None for n in ('xdist', 'pytest_timeout')}))")
+PROBE_SECONDS = 30
 _PLUGINS: dict[str, dict[str, bool]] = {}
 _PROBING = threading.Lock()
 
@@ -70,13 +71,24 @@ def plugins(python: str, root: Path) -> dict[str, bool]:
     with _PROBING:
         if key not in _PLUGINS:
             found = {"xdist": False, "pytest_timeout": False}
+            # The probe is a runner process like any other: the set's time limit kills it.
+            limit = limits.CURRENT.get()
+            process = None
             try:
-                completed = subprocess.run([python, "-c", PROBE], cwd=root, capture_output=True, text=True,
-                                           timeout=30)
-                reported = json.loads(completed.stdout.strip().splitlines()[-1]) if completed.returncode == 0 else {}
+                process = subprocess.Popen([python, "-c", PROBE], cwd=root, stdout=subprocess.PIPE,
+                                           stderr=subprocess.DEVNULL, text=True, start_new_session=True)
+                if limit is not None:
+                    limit.register(process)
+                stdout, _ = process.communicate(timeout=PROBE_SECONDS)
+                reported = json.loads(stdout.strip().splitlines()[-1]) if process.returncode == 0 else {}
                 found.update({name: reported.get(name) is True for name in found})
-            except (OSError, ValueError, IndexError, subprocess.SubprocessError):
-                pass
+            except (OSError, ValueError, IndexError, AttributeError, subprocess.SubprocessError):
+                if process is not None:
+                    limits.kill(process)
+                    process.wait()
+            finally:
+                if limit is not None and process is not None:
+                    limit.unregister(process)
             _PLUGINS[key] = found
         return dict(_PLUGINS[key])
 
