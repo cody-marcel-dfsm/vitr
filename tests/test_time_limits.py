@@ -618,18 +618,25 @@ def test_a_probe_descendant_holding_its_output_never_holds_the_set(clock, tmp_pa
 
 
 def test_a_probe_past_its_own_timeout_is_killed_reaped_and_its_pipe_closed(tmp_path):
-    """The probe's own PROBE_SECONDS bound, on a fake wait: no limit applies and nothing waits in real time."""
+    """The probe's own PROBE_SECONDS bound, on a fake wait: no limit applies and nothing waits in real
+    time, and a descendant in another session holding the probe's pipe does not hold `plugins()`."""
     runners._PLUGINS.clear()
     real = subprocess.Popen
     seen = []
+    marker = tmp_path / "descendant.pid"
+    script = ("import subprocess, sys, time; "
+              "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'], start_new_session=True); "
+              f"open({str(marker)!r}, 'w').write(str(child.pid)); time.sleep(600)")
 
     class Overdue:
-        """A real sleeping probe whose bounded wait reports the timeout at once."""
+        """A real sleeping probe, its descendant holding the pipe, whose bounded wait reports the timeout at once."""
 
         def __init__(self, command, **kwargs):
-            self.process = real([sys.executable, "-c", "import time; time.sleep(600)"], **kwargs)
+            self.process = real([sys.executable, "-c", script], **kwargs)
             self.pid, self.stdout = self.process.pid, self.process.stdout
             seen.append(self)
+            while not (marker.exists() and marker.read_text()):  # the descendant holds the pipe now
+                pass
 
         @property
         def returncode(self):
@@ -647,8 +654,12 @@ def test_a_probe_past_its_own_timeout_is_killed_reaped_and_its_pipe_closed(tmp_p
     try:
         with mock.patch.object(runners.subprocess, "Popen", Overdue):
             found = runners.plugins(sys.executable, tmp_path)
+        descendant = int(marker.read_text())
+        os.kill(descendant, 0)  # still alive and holding the pipe when plugins() returned
     finally:
         runners._PLUGINS.clear()
+        if marker.exists() and marker.read_text():
+            os.kill(int(marker.read_text()), signal.SIGKILL)
     (probe,) = seen
     assert found == {"xdist": False, "pytest_timeout": False}
     assert probe.returncode == -signal.SIGKILL, "the overdue probe is killed and reaped"
@@ -683,3 +694,26 @@ def test_a_killed_target_whose_descendant_holds_its_pipes_returns_after_the_drai
             os.kill(int(marker.read_text()), signal.SIGKILL)
     (outcome,) = outcomes
     assert outcome["outcome"] == "failed" and outcome["timed_out"] is True and outcome["exit"] == -signal.SIGKILL
+
+
+def test_the_plugin_in_real_pytest_fails_an_alarmed_test_by_name_and_writes_its_lines(tmp_path):
+    """Real pytest with the shipped plugin; the test raises the alarm itself, so nothing waits."""
+    (tmp_path / "test_alarmed.py").write_text(
+        "import os, signal, pytest\n\n"
+        "@pytest.fixture\ndef alarmed_setup():\n    os.kill(os.getpid(), signal.SIGALRM)\n    yield\n\n"
+        "def test_fine():\n    pass\n\n"
+        "def test_call():\n    os.kill(os.getpid(), signal.SIGALRM)\n\n"
+        "def test_setup(alarmed_setup):\n    pass\n")
+    durations = tmp_path / "d.jsonl"
+    environment = {**os.environ, "PYTHONPATH": str(runners.PLUGIN_DIRECTORY)}
+    completed = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--rootdir", str(tmp_path), "-c", os.devnull,
+         "-p", "vitr_test_limits", "--vitr-test-time-limit=80", f"--vitr-durations={durations}", "test_alarmed.py"],
+        cwd=tmp_path, env=environment, capture_output=True, text=True, timeout=120)
+    assert completed.returncode == 1, completed.stdout + completed.stderr
+    assert "test_alarmed.py::test_call exceeded Vitr's 80 s per-test time limit during call" in completed.stdout
+    assert "test_alarmed.py::test_setup exceeded Vitr's 80 s per-test time limit during setup" in completed.stdout
+    assert "Thread " in completed.stdout
+    ended = {row["test"]: row["outcome"] for row in limits.read_durations(durations)}
+    assert ended == {"test_alarmed.py::test_fine": "passed", "test_alarmed.py::test_call": "failed",
+                     "test_alarmed.py::test_setup": "failed"}
