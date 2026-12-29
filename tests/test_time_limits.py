@@ -577,3 +577,33 @@ def test_the_plugin_probe_is_killed_by_the_set_limit(clock, tmp_path):
     (process, session), = started
     assert session is True and process.returncode == -signal.SIGKILL
     assert found == {"xdist": False, "pytest_timeout": False}
+
+
+def test_a_probe_descendant_holding_its_output_never_holds_the_set(clock, tmp_path):
+    """The set kills the probe's group; a descendant in another session keeps the output open, and
+    the probe still returns at once."""
+    runners._PLUGINS.clear()
+    limit = limits.SetLimit(120)
+    limit.expire()
+    marker = tmp_path / "descendant.pid"
+    real = subprocess.Popen
+    script = ("import os, subprocess, sys, time; "
+              "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'], start_new_session=True); "
+              f"open({str(marker)!r}, 'w').write(str(child.pid)); time.sleep(600)")
+
+    def popen(command, **kwargs):
+        process = real([sys.executable, "-c", script], **kwargs)
+        while not (marker.exists() and marker.read_text()):  # the descendant exists before the limit acts
+            pass
+        return process
+
+    token = limits.CURRENT.set(limit)
+    try:
+        with mock.patch.object(runners.subprocess, "Popen", popen):
+            found = runners.plugins(sys.executable, tmp_path)
+    finally:
+        limits.CURRENT.reset(token)
+        runners._PLUGINS.clear()
+        if marker.exists() and marker.read_text():
+            os.kill(int(marker.read_text()), signal.SIGKILL)
+    assert found == {"xdist": False, "pytest_timeout": False}

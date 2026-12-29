@@ -10,6 +10,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import threading
 import tomllib
 from pathlib import Path
@@ -71,16 +72,20 @@ def plugins(python: str, root: Path) -> dict[str, bool]:
     with _PROBING:
         if key not in _PLUGINS:
             found = {"xdist": False, "pytest_timeout": False}
-            # The probe is a runner process like any other: the set's time limit kills it.
+            # The probe is a runner process like any other: the set's time limit kills it. Its output
+            # goes to a file, so a descendant holding the output open never keeps it waiting.
             limit = limits.CURRENT.get()
             process = None
             try:
-                process = subprocess.Popen([python, "-c", PROBE], cwd=root, stdout=subprocess.PIPE,
-                                           stderr=subprocess.DEVNULL, text=True, start_new_session=True)
-                if limit is not None:
-                    limit.register(process)
-                stdout, _ = process.communicate(timeout=PROBE_SECONDS)
-                reported = json.loads(stdout.strip().splitlines()[-1]) if process.returncode == 0 else {}
+                with tempfile.TemporaryFile("w+", encoding="utf-8") as output:
+                    process = subprocess.Popen([python, "-c", PROBE], cwd=root, stdout=output,
+                                               stderr=subprocess.DEVNULL, start_new_session=True)
+                    if limit is not None:
+                        limit.register(process)
+                    process.wait(timeout=PROBE_SECONDS)
+                    output.seek(0)
+                    lines = output.read().strip().splitlines()
+                reported = json.loads(lines[-1]) if process.returncode == 0 else {}
                 found.update({name: reported.get(name) is True for name in found})
             except (OSError, ValueError, IndexError, AttributeError, subprocess.SubprocessError):
                 if process is not None:
