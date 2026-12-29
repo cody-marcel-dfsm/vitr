@@ -354,7 +354,9 @@ def test_each_distinct_target_runs_once_and_every_specification_is_recorded(proj
 
     with mock.patch("vitr.extensions.runner", return_value=counting):
         result = steps.check(project.config(), base)
-    assert ran == ["tests/test_app.py", "tests/test_other.py"], "each distinct target ran once, in first-appearance order"
+    # Targets run concurrently, so their start order is free; each distinct target runs exactly once
+    # and the records below keep first-appearance order.
+    assert sorted(ran) == ["tests/test_app.py", "tests/test_other.py"], "each distinct target ran once"
     entries = {entry["path"]: entry["test"] for entry in result["specs"]}
     assert entries == {first: "APPROVED", revised: "REJECTED"}
     assert result["verdict"] == "REJECTED"
@@ -633,7 +635,7 @@ def test_removed_current_target_fails_without_executing_its_historical_copy(proj
     result, ran = checked(project, base, copies)
     assert result["verdict"] == "REJECTED", result
     assert {e["path"]: e["test"] for e in result["specs"]} == {a: "REJECTED", b: "APPROVED"}
-    assert first != second and copies == [second] and ran == ["tests/test_a.py", "tests/test_app.py"]
+    assert first != second and copies == [second] and sorted(ran) == ["tests/test_a.py", "tests/test_app.py"]
     record = record_of(project, a)
     assert record["commit"] == second
     assert record["code_sha256"] == gitio.code_digest(steps._candidate_code(project.config(), second))
