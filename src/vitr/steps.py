@@ -1930,11 +1930,15 @@ def assemble_review(config: Config, path: Path, commit: str = "HEAD", request: s
             changed = sorted(p for p in set(code) | set(base_code) if code.get(p) != base_code.get(p))
         unsettled_rounds = sum(1 for r in rounds if _unsettled(r))
         open_findings = [f for f in series["findings"].values() if f["state"] == "open"]
+        # The range's seed changes are the paths whose content differs between the base and the
+        # candidate, limited to the specification's own commits; a seed file an owned commit adds
+        # and a later one removes again is no change of the range.
+        base_code = _candidate_code(config, document["base"])
+        differs = {p for p in set(code) | set(base_code) if code.get(p) != base_code.get(p)}
         if owned:
-            seed_changed = sorted({p for _, paths in owned for p in paths})
+            seed_changed = sorted({p for _, paths in owned for p in paths} & differs)
         else:
-            base_code = _candidate_code(config, document["base"])
-            seed_changed = sorted(p for p in set(code) | set(base_code) if code.get(p) != base_code.get(p))
+            seed_changed = sorted(differs)
         seed_check = {**specs.seed_attribute(document),
                       "findings": specs.seed_findings(document, seed_changed, config)}
         # Recorded on the run, so every later outcome of this run, failures included, keeps it.

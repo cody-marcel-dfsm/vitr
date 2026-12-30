@@ -134,6 +134,8 @@ def test_a_seed_the_range_adds_and_removes_again_is_no_change(case):
     case.project.commit("Remove it again\n\nSpec: " + name)
     outcome = steps.test(case.config, path)
     assert outcome["seed_findings"] == [], outcome["seed_findings"]
+    reviewed = case.review(path)
+    assert reviewed["seed_findings"] == [], reviewed["seed_findings"]
 
 
 def test_an_incomplete_review_still_reports_its_seed_findings(case):
