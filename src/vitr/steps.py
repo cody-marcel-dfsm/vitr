@@ -1300,11 +1300,14 @@ def _record_tests(config: Config, document: dict[str, Any], commit: str, outcome
 def _seed_check(config: Config, path: Path, document: dict[str, Any], commit: str) -> dict[str, Any]:
     """The sealed seed-update attribute and its findings against the specification's own committed changes."""
     rows = _source_selection(config, path, document, commit)["rows"]
+    # The range's changes are the paths whose content differs between the base and the candidate;
+    # a seed file an owned commit adds and a later one removes again is no change of the range.
+    code, base_code = _candidate_code(config, commit), _candidate_code(config, document["base"])
+    differs = {p for p in set(code) | set(base_code) if code.get(p) != base_code.get(p)}
     if rows:
-        changed = sorted({p for _, paths in rows for p in paths})
+        changed = sorted({p for _, paths in rows for p in paths} & differs)
     else:
-        code, base_code = _candidate_code(config, commit), _candidate_code(config, document["base"])
-        changed = sorted(p for p in set(code) | set(base_code) if code.get(p) != base_code.get(p))
+        changed = sorted(differs)
     return {**specs.seed_attribute(document), "findings": specs.seed_findings(document, changed, config)}
 
 

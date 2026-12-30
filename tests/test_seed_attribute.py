@@ -125,6 +125,17 @@ def test_unsealed_changed_seed_and_unchanged_sealed_seed_are_findings(case):
     assert [f["summary"] for f in reviewed["seed_findings"]] == summaries
 
 
+def test_a_seed_the_range_adds_and_removes_again_is_no_change(case):
+    path, name, _engine = case.propose(seeds=["seeds/a.json"])
+    case.change(name, "seeds/a.json", "src/app.py")
+    case.project.write("seeds/c.json", '{"c": 1}\n')
+    case.project.commit("Add an intermediate seed\n\nSpec: " + name)
+    (case.project.root / "seeds/c.json").unlink()
+    case.project.commit("Remove it again\n\nSpec: " + name)
+    outcome = steps.test(case.config, path)
+    assert outcome["seed_findings"] == [], outcome["seed_findings"]
+
+
 def test_an_incomplete_review_still_reports_its_seed_findings(case):
     path, name, _engine = case.propose(seeds=[])
     case.change(name, "seeds/b.json")
