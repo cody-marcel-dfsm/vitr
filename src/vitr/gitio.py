@@ -288,10 +288,40 @@ def show(root: Path, commit: str, path: str) -> bytes:
     return git(root, "show", f"{commit}:{path}", binary=True)
 
 
-def diff(root: Path, base: str, commit: str, paths: list[str]) -> str:
+def diff(root: Path, base: str, commit: str, paths: list[str], limit: int | None = None) -> str:
+    """The diff of `paths` from `base` to `commit`; with `limit`, at most `limit` bytes of it.
+
+    A limited read stops git once it has the bytes, so a diff of large generated files never
+    has to fit in memory whole.
+    """
     if not paths:
         return ""
-    return git(root, "diff", "--no-color", "--no-ext-diff", base, commit, "--", *paths)
+    args = ("diff", "--no-color", "--no-ext-diff", base, commit, "--", *paths)
+    if limit is None:
+        return git(root, *args)
+    if limit <= 0:
+        return ""
+    process = subprocess.Popen(["git", "-C", str(root), *args], stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE)
+    chunks, size = [], 0
+    try:
+        while size < limit:
+            chunk = process.stdout.read(min(65536, limit - size))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            size += len(chunk)
+        truncated = size >= limit and process.poll() is None
+    finally:
+        process.stdout.close()
+        if process.poll() is None:
+            process.kill()
+        stderr = process.stderr.read()
+        process.stderr.close()
+        process.wait()
+    if not truncated and process.returncode != 0:
+        raise VitrError(f"git {' '.join(args)} failed: {stderr.decode(errors='replace').strip()}")
+    return b"".join(chunks).decode("utf-8", errors="ignore")
 
 
 def export(root: Path, commit: str, destination: Path) -> None:

@@ -65,6 +65,19 @@ def test_repository_functions_read_head(tmp_path):
     assert uncommitted == sorted(uncommitted)
 
 
+def test_a_limited_diff_reads_at_most_its_limit_and_stops_git():
+    head = gitio.resolve(ROOT, "HEAD")
+    whole = gitio.diff(ROOT, EMPTY_TREE, head, ["src/vitr/gitio.py", "src/vitr/steps.py"])
+    assert len(whole.encode()) > 4096
+    part = gitio.diff(ROOT, EMPTY_TREE, head, ["src/vitr/gitio.py", "src/vitr/steps.py"], limit=4096)
+    assert len(part.encode()) <= 4096 and whole.startswith(part)
+    assert gitio.diff(ROOT, EMPTY_TREE, head, ["src/vitr/gitio.py"], limit=10 ** 9) == \
+        gitio.diff(ROOT, EMPTY_TREE, head, ["src/vitr/gitio.py"])
+    assert gitio.diff(ROOT, EMPTY_TREE, head, ["src/vitr/gitio.py"], limit=0) == ""
+    with pytest.raises(VitrError):
+        gitio.diff(ROOT, "0" * 40, head, ["src/vitr/gitio.py"], limit=4096)
+
+
 def test_materialize_writes_the_head_commit_byte_exact(tmp_path):
     head = gitio.resolve(ROOT, "HEAD")
     files = gitio.tree(ROOT, head)

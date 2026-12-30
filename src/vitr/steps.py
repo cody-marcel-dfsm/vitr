@@ -1976,12 +1976,21 @@ def assemble_review(config: Config, path: Path, commit: str = "HEAD", request: s
                     "every open finding; report no defect that only another commit's change introduced.")
             prompt.data("candidate", candidate)
             prompt.data("native test result", _test_evidence(tested))
+            # Read at most one byte past the limit: the prompt carries DIFF_LIMIT characters, and a
+            # range of large generated files never builds its whole diff in memory.
             if owned:
                 wanted = set(paths)
-                diff = "".join(gitio.diff(config.root, sha + "^", sha, [p for p in changes if p in wanted])
-                               for sha, changes in own)
+                parts, size = [], 0
+                for sha, changes in own:
+                    if size > DIFF_LIMIT:
+                        break
+                    part = gitio.diff(config.root, sha + "^", sha, [p for p in changes if p in wanted],
+                                      limit=DIFF_LIMIT + 1 - size)
+                    parts.append(part)
+                    size += len(part)
+                diff = "".join(parts)
             else:
-                diff = gitio.diff(config.root, since, commit, paths)
+                diff = gitio.diff(config.root, since, commit, paths, limit=DIFF_LIMIT + 1)
             prompt.data("diff", diff if len(diff) <= DIFF_LIMIT else diff[:DIFF_LIMIT] + "\n[diff truncated; read the files]")
             if open_findings:
                 prompt.data("open findings", open_findings)

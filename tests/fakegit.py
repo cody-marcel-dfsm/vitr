@@ -162,7 +162,12 @@ class Repository:
             raise VitrError(f"git show {commit}:{path} failed: path does not exist")
         return files[path][1]
 
-    def diff(self, base: str, commit: str, paths: list[str]) -> str:
+    def diff(self, base: str, commit: str, paths: list[str], limit: int | None = None) -> str:
+        """The unified diff of `paths`; with `limit`, its first `limit` bytes, as the real reader stops."""
+        whole = self._diff(base, commit, paths)
+        return whole if limit is None else whole.encode()[:max(limit, 0)].decode("utf-8", errors="ignore")
+
+    def _diff(self, base: str, commit: str, paths: list[str]) -> str:
         before, after = self.files(base), self.files(commit)
         out = []
         for path in sorted(set(paths)):
