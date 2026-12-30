@@ -22,8 +22,11 @@ class CohortConfigTests(unittest.TestCase):
     def test_review_table_is_parsed_and_checked(self):
         config = configured(cohort_paths=5, cohorts={"core": ["src/core/**"], "implementation": ["src/**"]})
         self.assertEqual(config.cohort_paths, 5)
+        self.assertEqual(config.cohort_workers, None)
+        self.assertEqual(configured(cohort_workers=2).cohort_workers, 2)
         self.assertEqual(config.cohorts, (("core", ("src/core/**",)), ("implementation", ("src/**",))))
         for bad, key in (({"cohort_paths": 0}, "cohort_paths"), ({"cohort_paths": True}, "cohort_paths"),
+                         ({"cohort_workers": 0}, "cohort_workers"), ({"cohort_workers": True}, "cohort_workers"),
                          ({"cohorts": {"core": "src/**"}}, "cohorts.core"),
                          ({"cohorts": {"a/b": ["src/**"]}}, "a/b"), ({"cohorts": ["x"]}, "cohorts")):
             with self.subTest(bad=bad), self.assertRaises(ConfigError) as caught:
@@ -114,6 +117,27 @@ class CohortReviewTests(CohortReviewCase):
             self.assertIn("open findings", request.prompt)
             self.assertIn("F001", request.prompt)
             self.assertTrue((request.run_dir / "prompt.md").exists())
+
+    def test_cohort_workers_bounds_how_many_reviewers_run_at_once(self):
+        self.project.write("vitr.toml", (self.project.root / "vitr.toml").read_text().replace(
+            "[review]\n", "[review]\ncohort_workers = 1\n", 1))
+        self.project.commit("one cohort reviewer at a time")
+        self.large()
+        lock, running, most = threading.Lock(), [0], [0]
+
+        def enter():
+            with lock:
+                running[0] += 1
+                most[0] = max(most[0], running[0])
+            with lock:
+                running[0] -= 1
+
+        names = ("governance", "implementation", "verification")
+        engine = CohortEngine({c: review_answer() for c in names}, before={c: enter for c in names})
+        result = self.review(engine)
+        self.assertEqual(set(engine.requests), set(names))
+        self.assertEqual(most[0], 1)
+        self.assertEqual(result["verdict"], "APPROVED")
 
     def test_cohorts_combine_into_one_decision(self):
         self.change("src/a.py")

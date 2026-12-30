@@ -121,6 +121,7 @@ class Config:
     budgets: dict[str, int]
     python: str | None = None
     cohort_paths: int = DEFAULT_COHORT_PATHS
+    cohort_workers: int | None = None
     cohorts: tuple[tuple[str, tuple[str, ...]], ...] = ()
     policies: dict[str, Policy] = field(default_factory=dict)
     indexes: dict[str, Index] = field(default_factory=dict)
@@ -263,7 +264,7 @@ def parse(root: Path, data: dict[str, Any]) -> Config:
             isinstance(v, str) and re.fullmatch(r"[a-z]+", v) for v in efforts.values()):
         raise ConfigError("[reviewer] efforts must map engine names to lowercase effort levels")
 
-    cohort_paths, cohorts = _review(_table(data, "review"), layers)
+    cohort_paths, cohorts, cohort_workers = _review(_table(data, "review"), layers)
 
     authorities = _strings(corpus, "authorities", "corpus")
     sources = {"authorities": bool(authorities), "decisions": _string(corpus, "decisions"),
@@ -296,6 +297,7 @@ def parse(root: Path, data: dict[str, Any]) -> Config:
         protected_effects=_strings(classifications, "protected_effects", "classifications"),
         budgets=budgets,
         cohort_paths=cohort_paths,
+        cohort_workers=cohort_workers,
         cohorts=cohorts,
         policies=policies,
         indexes=indexes,
@@ -455,14 +457,18 @@ def _indexes(corpus: dict[str, Any], configured: dict[str, Any],
 
 
 def _review(review: dict[str, Any], layers: dict[str, str]):
-    """The review split threshold and the ordered cohorts a large review divides into."""
+    """The review split threshold, the ordered cohorts a large review divides into, and how many
+    cohort reviewers run at once (`cohort_workers`; every cohort at once when it is not set)."""
     threshold = review.get("cohort_paths", DEFAULT_COHORT_PATHS)
     if not isinstance(threshold, int) or isinstance(threshold, bool) or threshold <= 0:
         raise ConfigError("[review] cohort_paths must be a positive integer")
+    workers = review.get("cohort_workers")
+    if workers is not None and (not isinstance(workers, int) or isinstance(workers, bool) or workers <= 0):
+        raise ConfigError("[review] cohort_workers must be a positive integer")
     table = review.get("cohorts")
     if table is None:
         verification = tuple(directory.rstrip("/") + "/**" for directory in layers.values())
-        return threshold, (("governance", ()), ("implementation", ()), ("verification", verification))
+        return threshold, (("governance", ()), ("implementation", ()), ("verification", verification)), workers
     if not isinstance(table, dict):
         raise ConfigError("[review] cohorts must map cohort names to path patterns")
     cohorts = []
@@ -474,7 +480,7 @@ def _review(review: dict[str, Any], layers: dict[str, str]):
         cohorts.append((name, tuple(patterns)))
     if "implementation" not in table:
         cohorts.append(("implementation", ()))
-    return threshold, tuple(cohorts)
+    return threshold, tuple(cohorts), workers
 
 
 def _table(data: dict[str, Any], key: str) -> dict[str, Any]:

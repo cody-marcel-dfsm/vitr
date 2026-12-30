@@ -2346,7 +2346,7 @@ def _review_assembled(config: Config, store, assembled: dict[str, Any], name: st
 
     try:
         if split:
-            with ThreadPoolExecutor(max_workers=len(cohorts)) as pool:
+            with ThreadPoolExecutor(max_workers=min(len(cohorts), config.cohort_workers or len(cohorts))) as pool:
                 outcomes = dict(zip(cohorts, pool.map(assess, cohorts)))
         else:
             outcomes = {None: assess(None)}
