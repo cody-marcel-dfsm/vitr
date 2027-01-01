@@ -273,8 +273,8 @@ def test_source_metadata_failure_retains_conservative_examination(project, fault
     a, _ = project.original()
     owned = project.tagged(a)
     original_reader = gitio.tree_entries
-    def metadata(root, at):
-        entries = original_reader(root, at)
+    def metadata(root, at, directory=None):
+        entries = original_reader(root, at, directory)
         if at != owned:
             return entries
         name = a.relative_to(project.root).as_posix()
@@ -327,3 +327,16 @@ def test_conservative_review_covers_the_range_from_the_declared_base(project):
     assert 'src/untouched.py' not in candidate['changed_code_paths']
     assert orphan['base'] in candidate['conservative_selection']
     assert 'no finding by itself' in candidate['conservative_selection']
+
+
+def test_a_missing_predecessor_reads_only_commits_that_change_the_specification_directory(project):
+    a, _ = project.original()
+    code_only = [project.tagged(a, 'src/app.py', f'def add(a, b): return a + b + {n}\n') for n in range(8)]
+    orphan = spec.sealed({**read_json(a), 'replaces': 'f' * 64})
+    write_json(a, orphan)
+    project.commit('predecessor gone from history')
+    with mock.patch.object(gitio, 'tree_entries', wraps=gitio.tree_entries) as metadata:
+        selected = project.selection(a)
+    assert selected['mode'] == 'conservative' and selected['reason'] == 'missing source predecessor ' + 'f' * 64
+    read = {call.args[1] for call in metadata.call_args_list}
+    assert not read & (set(code_only[:-1]))

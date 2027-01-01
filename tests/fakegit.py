@@ -146,6 +146,19 @@ class Repository:
         lines = [" ".join([sha, *self.parents.get(sha, [])]) for sha in self.order]
         return gitio.ancestor_order("\n".join(lines), candidate)
 
+    def directory_commits(self, candidate, directory):
+        """Ancestors whose files under `directory` differ from their parent's, roots included."""
+        prefix = directory.rstrip("/") + "/" if directory.rstrip("/") else ""
+        under = lambda files: {p: e for p, e in files.items() if p.startswith(prefix)}
+        found = set()
+        for sha in self.ancestor_commits(candidate):
+            parents = self.parents.get(sha) or ([self.order[self.order.index(sha) - 1]]
+                                                if self.order.index(sha) > 0 else [])
+            mine = under(self.commits[sha])
+            if not parents or any(under(self.commits[parent]) != mine for parent in parents):
+                found.add(sha)
+        return found
+
     def files(self, commit: str) -> dict[str, Entry]:
         if commit.endswith("^") and commit[:-1] in self.commits and self.order.index(commit[:-1]) > 0:
             commit = self.order[self.order.index(commit[:-1]) - 1]  # the first (only) parent
@@ -285,9 +298,10 @@ def install():
         "resolve": _serve("resolve", Repository.resolve),
         "exists": _serve("exists", lambda r, commit: commit in r.commits),
         "tree": _serve("tree", Repository.tree),
-        "tree_entries": _serve("tree_entries", lambda r, commit:
+        "tree_entries": _serve("tree_entries", lambda r, commit, directory=None:
                                [(mode, "commit" if mode == "160000" else "blob", entry_id(mode, content), path)
-                                for path, (mode, content) in r.files(commit).items()]),
+                                for path, (mode, content) in r.files(commit).items()
+                                if not directory or path.startswith(directory.rstrip("/") + "/")]),
         "show": _serve("show", Repository.show),
         "diff": _serve("diff", Repository.diff),
         "export": _serve("export", Repository.write),
@@ -304,6 +318,7 @@ def install():
                                      next(content for files in r.commits.values() for mode, content in files.values()
                                           if blob_id(content) == blob)),
         "ancestor_commits": _serve("ancestor_commits", Repository.ancestor_commits),
+        "directory_commits": _serve("directory_commits", Repository.directory_commits),
         "own_commits": _serve("own_commits", lambda r, base, commit, path, include, exclude, ignore:
                               gitio.parse_own_commits(r.log(base, commit), path, include, exclude, ignore)),
     })

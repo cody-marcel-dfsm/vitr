@@ -132,8 +132,10 @@ def _entries(listing: bytes) -> list[tuple[str, str, str, str]]:
     return entries
 
 
-def _listing(root: Path, commit: str) -> list[tuple[str, str, str, str]]:
-    output = git(root, "ls-tree", "-r", "-z", "--full-tree", commit, binary=True)
+def _listing(root: Path, commit: str, directory: str | None = None) -> list[tuple[str, str, str, str]]:
+    scope = ["--", directory.rstrip("/")] if directory and directory.rstrip("/") not in ("", ".") else []
+    output = (git(root, "--literal-pathspecs", "ls-tree", "-r", "-z", "--full-tree", commit, *scope, binary=True)
+              if scope else git(root, "ls-tree", "-r", "-z", "--full-tree", commit, binary=True))
     if output and not output.endswith(b"\0"):
         raise VitrError("Invalid historical path metadata")
     return _entries(output)
@@ -210,6 +212,25 @@ def ancestor_commits(root: Path, candidate: str, bounded: bool = False) -> list[
         raise VitrError("Invalid historical ancestor graph") from error
 
 
+def directory_commits(root: Path, candidate: str, directory: str) -> set[str]:
+    """The ancestors of `candidate` whose tree at `directory` differs from a parent's, roots included.
+
+    Every ancestor's tree at `directory` equals the tree of one of these commits, so a reader of
+    that directory's committed documents visits only them."""
+    pathspec = directory.rstrip("/") or "."
+    output = _historical_git(root, "log", "--full-history", "--format=%H", candidate, "--", pathspec,
+                             limit=HISTORY_GRAPH_BYTES)
+    if output.count(b"\n") > HISTORY_COMMITS:
+        raise VitrError("Historical ancestor count exceeded its limit")
+    try:
+        found = output.decode("ascii").split()
+    except UnicodeError as error:
+        raise VitrError("Invalid historical ancestor graph") from error
+    if not all(HEX40.fullmatch(value) for value in found):
+        raise VitrError("Invalid historical ancestor graph")
+    return set(found)
+
+
 def historical_blob(root: Path, commit: str, path: str) -> str | None:
     """One literal path only: an absent path is empty successful metadata."""
     output = _historical_git(root, "ls-tree", "-z", "--full-tree", commit, "--", path,
@@ -279,9 +300,10 @@ def tree(root: Path, commit: str) -> dict[str, str]:
     return {path: blob for _mode, kind, blob, path in tree_entries(root, commit) if kind == "blob"}
 
 
-def tree_entries(root: Path, commit: str) -> list[tuple[str, str, str, str]]:
-    """Committed mode/kind/object/path facts, read once by each metadata consumer."""
-    return _listing(root, commit)
+def tree_entries(root: Path, commit: str, directory: str | None = None) -> list[tuple[str, str, str, str]]:
+    """Committed mode/kind/object/path facts, read once by each metadata consumer; with
+    `directory`, only the entries under it."""
+    return _listing(root, commit, directory)
 
 
 def show(root: Path, commit: str, path: str) -> bytes:

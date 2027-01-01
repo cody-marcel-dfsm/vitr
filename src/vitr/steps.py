@@ -1624,7 +1624,7 @@ def _source_selection(config: Config, path: Path, document, commit: str):
     def entries(at):
         if at not in metadata:
             selected = {}
-            for entry in gitio.tree_entries(config.root, at):
+            for entry in gitio.tree_entries(config.root, at, None if directory == "." else directory):
                 if in_directory(entry[3]):
                     selected.setdefault(entry[3], []).append(entry)
             metadata[at] = selected
@@ -1659,9 +1659,21 @@ def _source_selection(config: Config, path: Path, document, commit: str):
                 if at == commit:
                     current_paths.setdefault(identity, set()).add(name)
 
+    history = []
+
+    def documented():
+        # Only a commit that changes the specification directory can hold a document no later
+        # commit of its line holds, so the walk visits those, in ancestor order.
+        if not history:
+            changing = gitio.directory_commits(config.root, commit, "" if directory == "." else directory)
+            history.extend(at for at in gitio.ancestor_commits(config.root, commit, bounded=True)
+                           if at in changing)
+            history.append(None)
+        return [at for at in history if at is not None]
+
     def lookup(identity):
         if identity not in catalog:
-            for at in gitio.ancestor_commits(config.root, commit, bounded=True):
+            for at in documented():
                 index(at)
                 if identity in catalog:
                     break
