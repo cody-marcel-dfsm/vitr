@@ -1711,7 +1711,33 @@ def _source_selection(config: Config, path: Path, document, commit: str):
     except (VitrError, OSError, ValueError, TypeError, KeyError, AttributeError) as error:
         # A failed historical resolution never masquerades as a proven narrow/empty set.
         return {"mode": "conservative", "rows": [], "proofs": [], "seals": [],
-                "reason": str(error)}
+                "reason": str(error), "bases": _declared_bases(document, lookup)}
+
+
+def _declared_bases(document, lookup) -> list[str]:
+    """Every base the specification and the predecessors still found in history declare.
+
+    A conservative review compares the candidate with each of them, so a predecessor whose
+    commit history no longer holds it (a squashed code line) still keeps the original boundary
+    its found successors declare."""
+    bases, seen, pending = [], set(), [document]
+    while pending:
+        value = pending.pop()
+        identity = value.get("seal") if isinstance(value, dict) else None
+        if identity in seen:
+            continue
+        seen.add(identity)
+        base = value.get("base") if isinstance(value, dict) else None
+        if isinstance(base, str) and gitio.HEX40.fullmatch(base) and base not in bases:
+            bases.append(base)
+        for parent in specs.parent_seals(value):
+            try:
+                found = lookup(parent)
+            except (VitrError, OSError, ValueError, TypeError, KeyError, AttributeError):
+                found = None
+            if found is not None:
+                pending.append(found)
+    return bases
 
 
 def _own_commits(config: Config, path: Path, base: str, commit: str) -> list[tuple[str, list[str]]]:
@@ -1916,7 +1942,13 @@ def assemble_review(config: Config, path: Path, commit: str = "HEAD", request: s
         if owned:
             changed = sorted({p for _, paths in own for p in paths})
         elif selection["mode"] == "conservative":
-            changed = sorted(set(code) | set(_candidate_code(config, document["base"])))
+            # Without authenticated ownership the review covers every code path whose content differs
+            # between a declared base and the candidate: the whole range, never an optimistic subset.
+            changed = set()
+            for declared in selection.get("bases") or [document["base"]]:
+                declared_code = _candidate_code(config, declared) if gitio.exists(config.root, declared) else {}
+                changed |= {p for p in set(code) | set(declared_code) if code.get(p) != declared_code.get(p)}
+            changed = sorted(changed)
         elif selection["mode"] == "declared_scope":
             candidates = set(code) | set(_candidate_code(config, document["base"]))
             changed = sorted(p for p in candidates if any(
@@ -1978,6 +2010,21 @@ def assemble_review(config: Config, path: Path, commit: str = "HEAD", request: s
                     "selected directed lineage's authenticated commits (actual committed Spec blobs/seals). Review these changes, the "
                     "code they rely on and the downstream consumers they affect, in the whole candidate, and "
                     "every open finding; report no defect that only another commit's change introduced.")
+            elif selection["mode"] == "conservative":
+                candidate["conservative_selection"] = (
+                    "The specification's source lineage could not be authenticated from commit history "
+                    "(source_selection.reason), so no ownership proofs or seals exist. changed_code_paths are "
+                    "every code path whose content differs between the declared base(s) "
+                    f"({', '.join(selection.get('bases') or [document['base']])}) and this candidate, and the "
+                    "diff runs from that base. That is this review's complete assignment: review those paths as "
+                    "this specification's changes. The missing lineage is no finding by itself.")
+            if config.seed_paths:
+                candidate["seed_check"] = {
+                    "seed_paths": list(config.seed_paths), **seed_check,
+                    "instruction": "Seeds are exactly the files matching seed_paths. Vitr compares the sealed "
+                                   "seeds with the range's changed seed files deterministically; findings lists "
+                                   "every mismatch. A file outside seed_paths is not a seed, and the "
+                                   "specification's seeds never list it."}
             prompt.data("candidate", candidate)
             prompt.data("native test result", _test_evidence(tested))
             # Read at most one byte past the limit: the prompt carries DIFF_LIMIT characters, and a

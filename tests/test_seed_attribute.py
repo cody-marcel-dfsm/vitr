@@ -332,3 +332,34 @@ def test_failures_before_the_range_is_read_claim_no_seed_check(case, monkeypatch
     outcome = _mcp_review(case, {"spec": "Vault/specs/broken.json"})
     assert outcome["status"] == "ERROR" and outcome["message"] == "timing write failed"
     assert "seed_findings" not in outcome and "run" not in outcome
+
+
+def _candidate_item(engine):
+    prompt = engine.requests[0].prompt
+    start = prompt.index(" candidate>>>\n") + len(" candidate>>>\n")
+    import json
+    return json.loads(prompt[start:prompt.index("\n<<<END ", start)])
+
+
+def test_the_review_prompt_carries_the_seed_paths_and_the_deterministic_seed_check(case):
+    path, name, _engine = case.propose(seeds=["seeds/a.json"])
+    case.change(name, "seeds/a.json", "src/app.py")
+    engine = ScriptedEngine(review_answer())
+    with engine.patch():
+        steps.review(case.config, path, "HEAD", "", "claude")
+    check = _candidate_item(engine)["seed_check"]
+    assert check["seed_paths"] == ["seeds/*.json"] and check["seeds"] == ["seeds/a.json"]
+    assert check["findings"] == [] and "not a seed" in check["instruction"]
+
+
+def test_a_changed_library_outside_the_seed_paths_is_no_seed_finding(case):
+    # A library the seeds use reaches the database through them; only seed_paths files are seeds.
+    case.project.write("seeds/publications/library.bosl", "library\n")
+    case.project.commit("library")
+    path, name, _engine = case.propose(seeds=["seeds/a.json"])
+    case.change(name, "seeds/a.json", "seeds/publications/library.bosl")
+    engine = ScriptedEngine(review_answer())
+    with engine.patch():
+        reviewed = steps.review(case.config, path, "HEAD", "", "claude")
+    assert reviewed["seed_findings"] == []
+    assert _candidate_item(engine)["seed_check"]["findings"] == []

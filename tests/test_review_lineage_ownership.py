@@ -290,6 +290,7 @@ def test_source_metadata_failure_retains_conservative_examination(project, fault
                 selected = project.selection(a)
         else:
             selected = project.selection(a)
+    assert isinstance(selected.pop('bases'), list)
     assert selected == {'mode': 'conservative', 'rows': [], 'proofs': [], 'seals': [],
                         'reason': 'Historical Git command failed' if fault == 'content' else 'Invalid historical path metadata'}
 
@@ -303,5 +304,26 @@ def test_source_metadata_reuse_preserves_current_duplicate_and_conflict_denial(p
     write_json(project.root / 'specs/alias.json', duplicate)
     project.commit('Current alias')
     selected = project.selection(a)
+    assert isinstance(selected.pop('bases'), list)
     assert selected == {'mode': 'conservative', 'rows': [], 'proofs': [], 'seals': [],
         'reason': 'conflicting historical documents for one source seal' if conflicting else 'duplicate current source specification seal'}
+
+
+def test_conservative_review_covers_the_range_from_the_declared_base(project):
+    # A predecessor squashed out of history leaves its found successor's base as the boundary:
+    # the review covers the paths that differ from that base, never every path of both trees.
+    project.write('src/untouched.py', 'UNTOUCHED = 1\n')
+    project.commit('untouched file')
+    a, _ = project.original()
+    project.tagged(a)
+    orphan = spec.sealed({**read_json(a), 'replaces': 'f' * 64})
+    write_json(a, orphan)
+    project.commit('predecessor gone from history')
+    selected = project.selection(a)
+    assert selected['mode'] == 'conservative' and selected['bases'] == [orphan['base']]
+    assembled = steps.assemble_review(project.config(), a)
+    candidate = data(assembled['prompts'][0]['prompt'], 'candidate')
+    assert 'src/app.py' in candidate['changed_code_paths']
+    assert 'src/untouched.py' not in candidate['changed_code_paths']
+    assert orphan['base'] in candidate['conservative_selection']
+    assert 'no finding by itself' in candidate['conservative_selection']

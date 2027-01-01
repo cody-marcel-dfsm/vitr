@@ -53,6 +53,16 @@ success never supply a current approval.
   every open finding. Report no defect that only another commit's change introduced; that commit's
   own specification covers it. An empty `own_commits` means no new own commit since the previous
   round: assess the open findings.
+- When `candidate` carries `conservative_selection`, the specification's lineage could not be
+  authenticated from commit history (a predecessor's commit is gone, as when a code line's commits
+  are squashed), and `source_selection` has no proofs or seals by construction. `changed_code_paths`
+  are then every code path whose content differs between the declared base and the candidate, and
+  the diff runs from that base: review them as the specification's changes. The missing lineage is
+  no finding by itself.
+- When `candidate` carries `seed_check`, seeds are exactly the files matching its `seed_paths`, and
+  its `findings` are Vitr's deterministic comparison of the sealed seeds with the range's changed
+  seed files. A changed file outside `seed_paths`, such as a library the seeds use, is not a seed and
+  is no seed-attribute finding; review how its change reaches the seeds that use it.
 - When a `cohort` item is present, the candidate was split for review. Review that cohort's
   changed paths and every open finding; other reviewers cover the remaining changed paths. You can
   still read any file in the candidate to trace dependencies.
