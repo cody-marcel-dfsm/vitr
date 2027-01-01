@@ -14,7 +14,7 @@ import threading
 import tomllib
 from pathlib import Path
 
-from .. import diagnostics, limits
+from .. import diagnostics, execution_source, limits
 from ..config import Config
 from ..errors import VitrError
 
@@ -130,8 +130,11 @@ def pytest(config: Config, target: str) -> dict:
     timing = ["-p", PLUGIN, f"--vitr-test-time-limit={config.test_time_limit:g}"]
     if place is not None and place.durations is not None:
         timing.append(f"--vitr-durations={place.durations}")
+    # Workers receive the execution-source facts through the plugin's Linux memfd copy, so a target
+    # carrying facts spreads only on Linux.
+    facts_reach = sys.platform.startswith("linux") or execution_source.VARIABLE not in os.environ
     spread = ["-n", str(place.workers), "--dist", "loadfile"] if (
-        place is not None and place.workers >= 2 and found["xdist"]) else []
+        place is not None and place.workers >= 2 and found["xdist"] and facts_reach) else []
     # The slowest tests of one second or more close the output, so the recorded tail names them.
     outcome = _run(config, [python, "-m", "pytest", "-q", "-p", "no:cacheprovider", *pinned, *DURATIONS,
                             *timing, *spread, target], _environment())
