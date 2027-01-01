@@ -441,6 +441,11 @@ def replacement_entries(documents: dict[str, Any], read_problems: dict[str, list
             originals = {}
             for parent in predecessors.get(path, []):
                 matches = identities.get(parent, [])
+                if not matches and allow_missing_retired_bases and history is not None and path in historical:
+                    # A retired document's predecessor that history no longer holds (a code line
+                    # squashed one commit per release) ends its recorded chain; current documents
+                    # still name only known seals.
+                    continue
                 if not matches:
                     problems.append(f"{label(path)}: unknown replaces seal {parent}")
                 elif len(matches) == 1:

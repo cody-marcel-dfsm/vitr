@@ -298,3 +298,22 @@ def test_historical_nonmatching_versions_retain_only_one_decoded_document(projec
         _, peak = tracemalloc.get_traced_memory()
         tracemalloc.stop()
     assert count == 80 and peak < 4 * 1024 * 1024
+
+
+def test_retired_predecessor_whose_own_predecessor_left_history_ends_the_chain(project):
+    # A code line squashed one commit per release keeps a retired revision whose predecessor's
+    # commit is gone; that ends the recorded chain, while a current document still names known seals.
+    base = project.head()
+    first, a = revision(project, target="retired.py")
+    orphan = spec.sealed({**a, "replaces": "f" * 64})
+    write_json(Path(first["spec"]), orphan)
+    project.commit("retired revision whose predecessor was squashed away")
+    final, c = revision(project, Path(first["spec"]))
+    project.commit("final revision")
+    result, ran = check(project, base)
+    assert result["verdict"] == "APPROVED", result
+    assert ran == ["tests/test_app.py"]
+    retired = [entry for entry in result["specs"] if "historical_commit" in entry]
+    assert [entry["seal"] for entry in retired] == [orphan["seal"]] and retired[0]["problems"] == []
+    current = next(entry for entry in result["specs"] if "historical_commit" not in entry)
+    assert current["seal"] == c["seal"] and current["problems"] == []
